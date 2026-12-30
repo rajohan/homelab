@@ -1,6 +1,20 @@
 // One row per file and per set of hosts that share its content.
 use super::{Entry, Rollout};
 
+pub(crate) const ALL: &[&str] = &[
+    "adguard",
+    "db",
+    "edge",
+    "main",
+    "mesh",
+    "monitor",
+    "nas",
+    "nextcloud",
+    "pbs",
+    "pve",
+    "sentinel",
+];
+
 pub(super) const COMPUTER_SITE: &str = "/etc/nginx/sites-available/mira-computer-https";
 pub(super) const COMPUTER_PEERS: &str = "/etc/nginx/conf.d/mira-computer.conf";
 pub(super) const HUB_SIGNINS: &str =
@@ -94,6 +108,19 @@ macro_rules! alloy {
     };
 }
 
+macro_rules! unit {
+    ($file:literal, $hosts:expr) => {
+        Entry {
+            path: concat!("/etc/systemd/system/", $file),
+            mode: 0o644,
+            group: "root",
+            hosts: $hosts,
+            body: include_bytes!(concat!("../../files/all/etc/systemd/system/", $file)),
+            rollout: Rollout::Plain,
+        }
+    };
+}
+
 pub(super) const FILES: &[Entry] = &[
     Entry {
         path: "/etc/homelab-monitoring/monitor-access.nft",
@@ -165,19 +192,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/systemd/system/alloy.service",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!("../../files/all/etc/systemd/system/alloy.service"),
         rollout: Rollout::Plain,
     },
@@ -205,19 +220,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/systemd/system/homelab-host-files.service",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!(
             "../../files/all/etc/systemd/system/homelab-host-files.service"
         ),
@@ -227,19 +230,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/systemd/system/homelab-host-files.timer",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!(
             "../../files/all/etc/systemd/system/homelab-host-files.timer"
         ),
@@ -672,23 +663,13 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/pbs/etc/systemd/system/homelab-https.service"),
         rollout: Rollout::Plain,
     },
+    unit!("homelab-kernel-cleanup.service", &["pbs", "pve"]),
+    unit!("homelab-kernel-cleanup.timer", &["pbs", "pve"]),
     Entry {
         path: "/etc/systemd/system/homelab-log-canary.service",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!(
             "../../files/all/etc/systemd/system/homelab-log-canary.service"
         ),
@@ -698,19 +679,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/systemd/system/homelab-log-canary.timer",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!(
             "../../files/all/etc/systemd/system/homelab-log-canary.timer"
         ),
@@ -954,23 +923,13 @@ pub(super) const FILES: &[Entry] = &[
         ),
         rollout: Rollout::Plain,
     },
+    unit!("homelab-rollback-cleanup.service", ALL),
+    unit!("homelab-rollback-cleanup.timer", ALL),
     Entry {
         path: "/etc/systemd/system/homelab-secrets.service",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!(
             "../../files/all/etc/systemd/system/homelab-secrets.service"
         ),
@@ -1076,6 +1035,8 @@ pub(super) const FILES: &[Entry] = &[
         ),
         rollout: Rollout::Plain,
     },
+    unit!("homelab-trash-cleanup@.service", &["main"]),
+    unit!("homelab-trash-cleanup@.timer", &["main"]),
     Entry {
         path: "/etc/systemd/system/homelab-unifi-threats.service",
         mode: 0o644,
@@ -1116,19 +1077,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/systemd/system/homelab-update-inventory@.service",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!(
             "../../files/all/etc/systemd/system/homelab-update-inventory@.service"
         ),
@@ -1138,19 +1087,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/systemd/system/homelab-update-inventory@.service.d/30-retry.conf",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!(
             "../../files/all/etc/systemd/system/homelab-update-inventory@.service.d/30-retry.conf"
         ),
@@ -1160,19 +1097,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/systemd/system/homelab-update-inventory@.timer",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!(
             "../../files/all/etc/systemd/system/homelab-update-inventory@.timer"
         ),
@@ -2090,19 +2015,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/apt/apt.conf.d/52homelab-package-lists",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!(
             "../../files/all/etc/apt/apt.conf.d/52homelab-package-lists"
         ),
@@ -2128,19 +2041,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/systemd/system/apt-daily.timer.d/20-homelab-refresh.conf",
         mode: 0o644,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!(
             "../../files/all/etc/systemd/system/apt-daily.timer.d/20-homelab-refresh.conf"
         ),
@@ -2354,19 +2255,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/sudoers.d/homelab-updater",
         mode: 0o440,
         group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
+        hosts: ALL,
         body: include_bytes!("../../files/all/etc/sudoers.d/homelab-updater"),
         rollout: Rollout::Guarded {
             check: &["/usr/sbin/visudo", "-cf", "{}"],

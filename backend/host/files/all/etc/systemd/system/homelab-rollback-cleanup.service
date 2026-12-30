@@ -1,0 +1,16 @@
+[Unit]
+Description=Expire completed Homelab rollback copies
+ConditionPathIsDirectory=/var/backups
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/homelab-host cleanup rollbacks --apply
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/backups
+ProtectHome=true
+PrivateNetwork=true
+CapabilityBoundingSet=

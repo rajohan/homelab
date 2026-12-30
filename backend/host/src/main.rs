@@ -5,6 +5,8 @@ mod backup;
 mod certificate_distribute;
 #[cfg(unix)]
 mod certificate_receive;
+#[cfg(target_os = "linux")]
+mod cleanup;
 #[cfg(unix)]
 mod code_server;
 mod command;
@@ -175,6 +177,8 @@ async fn run() -> Result<()> {
         return Ok(());
     }
     let result = match args.as_slice() {
+        #[cfg(target_os = "linux")]
+        [verb, args @ ..] if verb == "cleanup" => cleanup::run(args).await?,
         #[cfg(target_os = "linux")]
         [verb, action] if verb == "meshnet" => {
             meshnet::run(action).await?;

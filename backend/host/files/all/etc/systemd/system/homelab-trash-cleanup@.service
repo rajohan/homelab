@@ -1,0 +1,17 @@
+[Unit]
+Description=Expire old trash items for %i on Main
+ConditionHost=main
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/homelab-host cleanup trash --apply
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=true
+NoNewPrivileges=true
+User=%i
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=-/home/%i/.local/share/Trash
+PrivateNetwork=true
+CapabilityBoundingSet=

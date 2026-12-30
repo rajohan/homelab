@@ -8,6 +8,7 @@ mod plan;
 pub(crate) use plan::plan;
 mod policy;
 mod table;
+pub(crate) use table::ALL;
 #[cfg(unix)]
 mod units;
 #[cfg(unix)]
