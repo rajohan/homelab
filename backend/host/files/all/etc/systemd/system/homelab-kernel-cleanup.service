@@ -1,0 +1,14 @@
+[Unit]
+Description=Retire unused signed Proxmox kernels
+After=apt-daily-upgrade.service
+ConditionPathExists=/usr/sbin/proxmox-boot-tool
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/homelab-host cleanup kernels --apply
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=true
+NoNewPrivileges=true
+TimeoutStartSec=30min
+ProtectHome=true

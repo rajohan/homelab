@@ -2,19 +2,7 @@
 //! accounts and directories Homelab itself created by hand on each host, as they were
 //! found there. `homelab-host bootstrap` creates what is missing on a rebuilt host.
 
-pub(super) const ALL: &[&str] = &[
-    "adguard",
-    "db",
-    "edge",
-    "main",
-    "mesh",
-    "monitor",
-    "nas",
-    "nextcloud",
-    "pbs",
-    "pve",
-    "sentinel",
-];
+use super::ALL;
 
 /// A group without an account of its own.
 pub(super) const GROUPS: &[(&str, &[&str])] = &[("code-workspaces", &["main"])];

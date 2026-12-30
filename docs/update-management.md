@@ -532,7 +532,9 @@ is queued or running. Its completion starts another pass soon, so the packages a
 planned by the new tool. Failures after installation starts are still reported as failures.
 Exact planned versions are passed to APT, existing
 conffiles are retained and no autoremove,
-distribution upgrade or reboot is performed. A reboot-required flag produces a
+distribution upgrade or reboot is performed. PVE and PBS have a separate
+[opt-in kernel cleanup timer](maintenance.md#proxmox-kernels).
+A reboot-required flag produces a
 notification, not a host restart. Docker/native updates retain the host's observed
 restart flag but do not emit an OS-restart notification for an unrelated application
 update. Package scripts may restart their own services.

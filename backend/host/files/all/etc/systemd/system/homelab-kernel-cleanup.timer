@@ -1,0 +1,10 @@
+[Unit]
+Description=Retire unused signed Proxmox kernels daily
+
+[Timer]
+OnCalendar=*-*-* 06:40:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

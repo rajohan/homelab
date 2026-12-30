@@ -454,6 +454,61 @@ Install the native host executable and run `sudo /usr/local/libexec/homelab-host
 
 For Debian and Ubuntu hosts using APT periodic maintenance, `APT::Periodic::CleanInterval "7";` expires downloaded package archives weekly. On the Main development host, use `bun pm cache rm` to clear a regenerable package cache when needed.
 
+## Local cleanup
+
+[Host files](host-recovery.md#host-files) install each timer disabled on a new
+host. Preview the scope on that host before enabling it. Replace USER with the
+owner of the selected trash on Main. Never run the trash job as root.
+
+| Scope       | Read-only preview                                               | Timer                              | Local time |
+| ----------- | --------------------------------------------------------------- | ---------------------------------- | ---------- |
+| Linux hosts | `sudo /usr/local/libexec/homelab-host cleanup rollbacks`        | `homelab-rollback-cleanup.timer`   | 05:45      |
+| Main        | `sudo -H -u USER /usr/local/libexec/homelab-host cleanup trash` | `homelab-trash-cleanup@USER.timer` | 05:45      |
+| PVE and PBS | `sudo /usr/local/libexec/homelab-host cleanup kernels`          | `homelab-kernel-cleanup.timer`     | 06:40      |
+
+After approval, use `sudo systemctl enable --now TIMER` separately for each
+reviewed scope. Daily timers add up to 15 minutes of jitter and can catch up
+immediately after downtime. Each service rechecks eligibility before it applies
+the plan. Inspect the next run with `systemctl list-timers TIMER` and the outcome
+with `journalctl -u SERVICE` using the matching `.service` name. Pause future
+runs with `sudo systemctl disable --now TIMER`. This leaves a running job alone.
+
+### Manual rollback copies
+
+Use a private root-owned directory named `/var/backups/homelab-rollback-ID`.
+Finish the rollout, check recovery and confirm that its copy can expire.
+Run `sudo /usr/local/libexec/homelab-host cleanup complete-rollback NAME` with
+the directory name only. Review the preview again. Registration records a
+fingerprint in the adjacent `.NAME.completed` file. Only registered copies
+qualify. The same review applies to existing cutover and prerelease copies.
+
+Expiry is 30 days after the newest modification or metadata change in the
+tree. Registering an older copy preserves its age. A `.keep` file at the root
+protects a copy. A changed tree, nested mount, link or unexpected ownership
+prevents removal. A registered copy marked `review` needs inspection. To
+withdraw registration, remove only its receipt. Check the entire copy again
+before registering it again. Database rotation, host-file recovery, deployment
+journals and PBS snapshots have separate policies.
+
+### Main trash
+
+The timer runs as the named user and can write only inside that user's
+`~/.local/share/Trash`. It pairs each item with its `.trashinfo` and requires
+a valid local deletion date. The deletion date and both entries must be at
+least 30 days old. Missing or malformed records stay in place. The cleaner
+never follows the original path in a trash record or a trashed symlink.
+
+### Proxmox kernels
+
+Only signed Proxmox images that APT considers unused qualify. Keep the running
+kernel, the closest installed older image, every newer image, held and manually
+installed packages and all Proxmox boot selections. A pinned or saved boot
+target suspends cleanup. Check GRUB entries, kernel files, initrds and configured
+EFI partitions for both retained boot targets before and after removal. APT
+simulates the specific removals and checks the exact transaction again under
+its package lock. Any additional action stops the transaction. The timer
+never runs a general autoremove or reboots the host.
+
 ## UPS shutdown order
 
 Restore the private NUT monitor configurations on PVE and Sentinel and
