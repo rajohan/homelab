@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.0-alpha.23](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.22...v2.0.0-alpha.23) (2026-12-30)
+
+
+### Features
+
+* **chat:** separate automatic task archives from personal chats ([#1009](https://github.com/rajohan/homelab/issues/1009)) ([bcf9ada](https://github.com/rajohan/homelab/commit/bcf9adaa6c830a8fd1337fd01f0dad24f04aad88))
+* **ops:** stage cleanup for old kernels, rollback copies and trash ([#1011](https://github.com/rajohan/homelab/issues/1011)) ([7b6d4d7](https://github.com/rajohan/homelab/commit/7b6d4d77d95ecac8108111dc1080c33482a0cca4))
+
+
+### Bug Fixes
+
+* **ops:** restart the UniFi receiver after verified host updates ([#1008](https://github.com/rajohan/homelab/issues/1008)) ([c509301](https://github.com/rajohan/homelab/commit/c50930155592ec06dde8323a2fabfa4f20557aa5))
+
 ## [2.0.0-alpha.22](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.21...v2.0.0-alpha.22) (2026-12-30)
 
 
