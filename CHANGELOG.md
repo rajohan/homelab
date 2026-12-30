@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.0.0-alpha.21](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.20...v2.0.0-alpha.21) (2026-12-30)
+
+
+### Features
+
+* **ops:** inspect hourly Edge requests and refusals ([#1004](https://github.com/rajohan/homelab/issues/1004)) ([4b97e3c](https://github.com/rajohan/homelab/commit/4b97e3c70ffef0b2aa7679323d817f8209cee9b7))
+
+
+### Bug Fixes
+
+* **mira:** preserve tool results across questions and model handoffs ([#999](https://github.com/rajohan/homelab/issues/999)) ([68f504e](https://github.com/rajohan/homelab/commit/68f504ef9289f9c4969610275f19a81be60581f9))
+* **mira:** review custom host analysis in an isolated session ([#1000](https://github.com/rajohan/homelab/issues/1000)) ([d2dc836](https://github.com/rajohan/homelab/commit/d2dc83644a103b8b89e348ba9f151c5ef528b6b0))
+* **ops:** avoid cancelled Loki searches and isolate log delivery checks ([#1001](https://github.com/rajohan/homelab/issues/1001)) ([52e2331](https://github.com/rajohan/homelab/commit/52e233160e38228e7e32e926b431c82cd6fc9adf))
+* **ops:** preserve Edge traffic counts across log rotation ([#1003](https://github.com/rajohan/homelab/issues/1003)) ([574e7df](https://github.com/rajohan/homelab/commit/574e7dff1120050f9f370e3bb93bbf4feaf21e07))
+
 ## [2.0.0-alpha.20](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.19...v2.0.0-alpha.20) (2026-12-29)
 
 
