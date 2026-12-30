@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-alpha.22](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.21...v2.0.0-alpha.22) (2026-12-30)
+
+
+### Bug Fixes
+
+* **mira:** disambiguate flow state when deleting a conversation ([#1005](https://github.com/rajohan/homelab/issues/1005)) ([38a3293](https://github.com/rajohan/homelab/commit/38a32938eaf2db83f65a38a3d2770a5dac51556c))
+* **ops:** rank a full release page before limiting preview choices ([#1006](https://github.com/rajohan/homelab/issues/1006)) ([5b1daed](https://github.com/rajohan/homelab/commit/5b1daed0b9178e862db452697708103294135242))
+
 ## [2.0.0-alpha.21](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.20...v2.0.0-alpha.21) (2026-12-30)
 
 
