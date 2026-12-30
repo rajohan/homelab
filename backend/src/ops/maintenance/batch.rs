@@ -64,6 +64,9 @@ struct Step {
     /// it needs the restart for as long as the same instance runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     outdated: Option<bool>,
+    /// Only the receiver instance displaced by a verified Monitor tool install.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receiver_version: Option<String>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -99,6 +102,7 @@ pub(in crate::ops) async fn stage(
     tx: &mut Tx<'_>,
     parent: Uuid,
     connection: &config::Target,
+    installed: &str,
     changes: ServiceChanges,
     measured: i64,
 ) -> Result<usize, Error> {
@@ -110,6 +114,10 @@ pub(in crate::ops) async fn stage(
         return Err(Error::bad("Too many services in the restart observation."));
     }
     let host = connection.address();
+    let monitor_tool = connection.id == "monitor-homelab-host"
+        && connection.source == "monitor"
+        && matches!(&connection.driver, config::Driver::Native {item, release, ..}
+            if item == "application:homelab-host" && release == "homelab-host");
     let mut seen = HashSet::new();
     let mut steps = Vec::new();
     for service in changes.services {
@@ -130,6 +138,9 @@ pub(in crate::ops) async fn stage(
             port: Some(connection.port),
             host_label: connection.id.clone(),
             unit: u.clone(),
+            receiver_version: (monitor_tool
+                && u == homelab_versions::targets::UNIFI_RECEIVER)
+                .then(|| installed.to_owned()),
             label: service.unit,
             boot_id: changes.boot_id,
             invocation_id: service.invocation_id,
@@ -318,6 +329,7 @@ pub(in crate::ops) async fn outdated(
             waiting_since: None,
             reason: None,
             outdated: Some(true),
+            receiver_version: None,
         });
     }
     if steps.is_empty() {
@@ -555,8 +567,15 @@ impl Step {
                 return Ok(true);
             }
             let mut attempt = tx.begin().await?;
-            match admission::dispatch(&mut attempt, actor, Uuid::now_v7(), e, !outdated)
-                .await
+            match admission::dispatch(
+                &mut attempt,
+                actor,
+                Uuid::now_v7(),
+                e,
+                !outdated,
+                self.receiver_version.as_deref(),
+            )
+            .await
             {
                 Ok(id) => {
                     attempt.commit().await?;

@@ -173,7 +173,7 @@ async fn request(
         })
         .ok_or_else(|| Error::conflict(CHANGED))?;
     let required_only = entry.plan.discovered;
-    dispatch(tx, actor, input.request_id, &entry, required_only).await
+    dispatch(tx, actor, input.request_id, &entry, required_only, None).await
 }
 
 #[derive(Serialize)]
@@ -187,6 +187,8 @@ struct Payload<'a> {
     unit: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     required_only: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receiver_version: Option<&'a str>,
 }
 
 pub(super) async fn dispatch(
@@ -195,12 +197,25 @@ pub(super) async fn dispatch(
     id: Uuid,
     entry: &Entry,
     required_only: bool,
+    receiver_version: Option<&str>,
 ) -> Result<Uuid, Error> {
     let plan = &entry.plan;
     let r = &entry.target;
     if actor == "system:updates" {
         if entry.plan.discovered {
-            if !required_only || !matches!(entry.main_recovery, Some(Bus::Qualified)) {
+            let receiver = receiver_version.is_some()
+                && r.worker_independent
+                && r.proxmox.is_none()
+                && r.service.as_deref().is_some_and(|unit| {
+                    homelab_versions::targets::monitor_receiver(
+                        &plan.inspect_target,
+                        &r.connection,
+                        unit,
+                    )
+                });
+            if !required_only
+                || !(receiver || matches!(entry.main_recovery, Some(Bus::Qualified)))
+            {
                 return Err(Error::precondition(
                     "A discovered service needs an operator-confirmed restart.",
                 ));
@@ -247,6 +262,7 @@ pub(super) async fn dispatch(
         revision: &plan.revision,
         expected: state,
         required_only: required_only.then_some(true),
+        receiver_version,
         unit: if plan.discovered {
             r.service.as_deref()
         } else {

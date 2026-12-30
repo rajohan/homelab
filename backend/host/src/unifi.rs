@@ -138,7 +138,7 @@ fn event(packet: &[u8], now: DateTime<Utc>) -> Option<Event> {
 }
 
 pub(crate) fn listen() -> crate::Result<()> {
-    let socket = UdpSocket::bind(("10.77.20.3", 5514))?;
+    let socket = UdpSocket::bind(crate::maintenance::UNIFI_LISTENER)?;
     socket.set_read_timeout(Some(Duration::from_secs(10)))?;
     // The extra byte makes a truncated datagram distinguishable from a full one.
     let mut packet = [0; MAX_PACKET + 1];

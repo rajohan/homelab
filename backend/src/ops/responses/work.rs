@@ -54,6 +54,16 @@ pub(super) enum RestartChannel {
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum RestartState {
+    Queued,
+    Running,
+    Succeeded,
+    NeedsReview,
+    Failed,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Restart {
     id: String,
@@ -61,7 +71,7 @@ pub(super) struct Restart {
     #[serde(skip_serializing_if = "Option::is_none")]
     receipt_id: Option<String>,
     label: String,
-    state: JobState,
+    state: RestartState,
     created_at: String,
     finished_at: Option<String>,
     message: Option<String>,

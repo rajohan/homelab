@@ -22,7 +22,7 @@ export function JobStatus({
 }: {
     readonly stale?: boolean;
     readonly run: {
-        readonly state: JobState;
+        readonly state: JobState | "needs_review";
         readonly cancelRequested?: boolean;
         readonly hasWarnings?: boolean;
         readonly action?: string;
@@ -30,6 +30,7 @@ export function JobStatus({
     };
 }) {
     const { state, hasWarnings } = run;
+    if (state === "needs_review") return <Badge tone="warning">Needs review</Badge>;
     if (stale && (state === "queued" || state === "running"))
         return <Badge tone="warning">Stale</Badge>;
     if (run.cancelRequested && (state === "running" || state === "queued"))

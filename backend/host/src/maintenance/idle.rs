@@ -14,6 +14,9 @@ pub(super) async fn check(
         return Err("usage-unknown");
     }
     if let Some(unit) = &intent.unit {
+        if intent.receiver_version.is_some() {
+            return super::receiver::verify(intent.invocation_id.as_deref(), true).await;
+        }
         if !homelab_versions::targets::main_bus_unit(unit)
             || approved.unit.as_ref() != Some(unit)
             || intent.authority["id"] != "main-host"
@@ -71,7 +74,7 @@ pub(crate) async fn idle_exporter() -> Result<String, &'static str> {
 }
 
 /// A process ID alone can belong to a replacement instance of the same service.
-fn listener(status: &str) -> Result<(u32, &str), &'static str> {
+pub(super) fn listener(status: &str) -> Result<(u32, &str), &'static str> {
     let service = fields(status);
     if service.get("ActiveState") != Some(&"active") {
         return Err("usage-unknown");

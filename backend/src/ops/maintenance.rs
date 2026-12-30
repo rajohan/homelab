@@ -145,6 +145,42 @@ pub(super) fn active_step<'a>(
 fn child(step: &Value) -> Option<Uuid> {
     step["child"].as_str()?.parse().ok()
 }
+
+pub(super) struct RestartChecks(std::collections::HashSet<Uuid>);
+
+impl RestartChecks {
+    /// A child job can expire in the queue without ever issuing a restart.
+    pub(super) async fn load<'a>(
+        conn: &mut PgConnection,
+        steps: impl Iterator<Item = &'a Value>,
+    ) -> Result<Self, Error> {
+        let ids = steps
+            .filter(|s| {
+                s["channel"] == "job" && s["state"] == "failed" && s["notStarted"] != true
+            })
+            .filter_map(child)
+            .collect::<Vec<_>>();
+        let expired = if ids.is_empty() {
+            Default::default()
+        } else {
+            sqlx::query_scalar("SELECT id FROM job_runs WHERE id=ANY($1)
+                AND (starts_with(action,'maintenance.reported.') OR starts_with(action,'maintenance.restart.'))
+                AND state='failed' AND attempt=1 AND NOT retry_safe AND results='[]'::jsonb AND started_at>created_at+interval '5 minutes'")
+                .bind(&ids).fetch_all(&mut *conn).await?.into_iter().collect()
+        };
+        Ok(Self(expired))
+    }
+    pub(super) fn attempted(&self, step: &Value) -> bool {
+        step["notStarted"] != true && child(step).is_some_and(|id| !self.0.contains(&id))
+    }
+    pub(super) fn reason<'a>(&self, step: &'a Value) -> &'a str {
+        if child(step).is_some_and(|id| self.0.contains(&id)) {
+            "Confirmation expired in the worker queue before the restart was sent."
+        } else {
+            step["reason"].as_str().unwrap_or("Review restart status.")
+        }
+    }
+}
 fn label(step: &Value) -> String {
     format!(
         "{} · {}",
@@ -161,26 +197,12 @@ async fn progress(
     let steps = batch["steps"]
         .as_array()
         .ok_or_else(|| Error::conflict("Invalid restart batch."))?;
-    let mut running = Vec::new();
-    let mut failures = Vec::new();
-    for step in steps.iter().filter(|s| s["channel"] == "job") {
-        if let Some(id) = child(step) {
-            if step["state"] == "failed" && step["notStarted"] != true {
-                failures.push(id);
-            }
-            if live && step["state"] == "running" {
-                running.push(id);
-            }
-        }
-    }
-    let expired: std::collections::HashSet<Uuid> = if failures.is_empty() {
-        Default::default()
-    } else {
-        sqlx::query_scalar("SELECT id FROM job_runs WHERE id=ANY($1)
-            AND (starts_with(action,'maintenance.reported.') OR starts_with(action,'maintenance.restart.'))
-            AND state='failed' AND attempt=1 AND NOT retry_safe AND results='[]'::jsonb AND started_at>created_at+interval '5 minutes'")
-            .bind(&failures).fetch_all(&mut *conn).await?.into_iter().collect()
-    };
+    let running = steps
+        .iter()
+        .filter(|s| live && s["channel"] == "job" && s["state"] == "running")
+        .filter_map(child)
+        .collect::<Vec<_>>();
+    let checks = RestartChecks::load(conn, steps.iter()).await?;
     let messages = messages(conn, &running).await?;
     let mut failed = 0;
     let mut skipped = Vec::new();
@@ -198,13 +220,7 @@ async fn progress(
             Some("waiting") => pending += 1,
             Some("running") => active.push(step["label"].as_str().unwrap_or_default()),
             Some("failed" | "skipped") => {
-                let id = child(step);
-                let late = id.is_some_and(|id| expired.contains(&id));
-                let reason = if late {
-                    "Confirmation expired in the worker queue before the restart was sent."
-                } else {
-                    step["reason"].as_str().unwrap_or("Review restart status.")
-                };
+                let reason = checks.reason(step);
                 let target =
                     sha256(&serde_json::to_vec(&[&step["host"], &step["unit"]])?);
                 let details =
@@ -212,7 +228,7 @@ async fn progress(
                 if step["state"] == "skipped" {
                     skipped.push(details);
                 } else {
-                    if id.is_some() && step["notStarted"] != true && !late {
+                    if checks.attempted(step) {
                         failed += 1;
                     }
                     follow_up.push(details);

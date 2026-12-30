@@ -4,7 +4,8 @@ import { CheckCircle2, CircleAlert, Clock3, LoaderCircle, X } from "lucide-react
 
 import { JobStatus } from "./JobStatus";
 
-const descriptions: Partial<Record<JobSummary["state"], string>> = {
+type State = JobSummary["state"] | "needs_review";
+const descriptions: Partial<Record<State, string>> = {
     failed: "Open the run for details.",
     timed_out: "Execution exceeded its time limit.",
 };
@@ -14,6 +15,7 @@ const presentation = {
     running: { icon: LoaderCircle, color: "text-accent-400 motion-safe:animate-spin" },
     succeeded: { icon: CheckCircle2, color: "text-emerald-400" },
     failed: { icon: CircleAlert, color: "text-red-400" },
+    needs_review: { icon: CircleAlert, color: "text-amber-400" },
     timed_out: { icon: CircleAlert, color: "text-red-400" },
     cancelled: { icon: Clock3, color: "text-primary-400" },
 } as const;
@@ -28,11 +30,9 @@ export function JobActivityItem({
     onSelect,
     onDismiss,
 }: {
-    readonly run: Pick<
-        JobSummary,
-        "label" | "state" | "message" | "createdAt" | "finishedAt"
-    > &
-        Partial<
+    readonly run: Pick<JobSummary, "label" | "message" | "createdAt" | "finishedAt"> & {
+        readonly state: State;
+    } & Partial<
             Pick<
                 JobSummary,
                 "startedAt" | "cancelRequested" | "hasWarnings" | "action" | "attempt"

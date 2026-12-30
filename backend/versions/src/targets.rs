@@ -23,6 +23,14 @@ pub fn network_unit(s: &str) -> bool {
     )
 }
 
+/// The UDP receiver is a long-running instance of the host tool itself.
+pub const UNIFI_RECEIVER: &str = "homelab-unifi-threats.service";
+
+/// Match the registered inspection recipe on both sides of a local restart.
+pub fn monitor_receiver(host: &str, connection: &str, unit: &str) -> bool {
+    host == "monitor-host" && connection == "monitor-apt" && unit == UNIFI_RECEIVER
+}
+
 /// The only discovered units covered by Main's unattended system bus recovery.
 pub fn main_bus_unit(unit: &str) -> bool {
     matches!(
