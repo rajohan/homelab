@@ -6,6 +6,9 @@ mod idle;
 pub(crate) use idle::idle_exporter;
 pub mod journal;
 mod physical;
+mod receiver;
+#[cfg(unix)]
+pub(crate) use receiver::UNIFI_LISTENER;
 pub mod report;
 use crate::{Result, command, files};
 use homelab_versions::targets::{network_unit, valid_invocation as invocation};
@@ -38,6 +41,8 @@ pub struct Intent {
     required_only: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     idle_only: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receiver_version: Option<String>,
     was_required: bool,
     expires: i64,
 }
@@ -456,6 +461,25 @@ impl Intent {
             }
             _ => return Err("unsupported_maintenance_target".into()),
         };
+        if self.receiver_version.is_some()
+            && !(local
+                && self.idle_only == Some(true)
+                && self.required_only
+                && self.was_required
+                && self.receiver_version.as_deref() == Some(env!("CARGO_PKG_VERSION"))
+                && recipe.worker_independent
+                && recipe.proxmox.is_none()
+                && self.unit.as_deref().is_some_and(|unit| {
+                    homelab_versions::targets::monitor_receiver(
+                        raw["id"].as_str().unwrap_or_default(),
+                        raw["connection"].as_str().unwrap_or_default(),
+                        unit,
+                    )
+                })
+                && crate::short_hostname()? == "monitor")
+        {
+            return Err("unverified_receiver_update".into());
+        }
         let mut configured_services = Vec::new();
         if local && let Some(reported) = self.unit.as_deref() {
             configured_services = policies
@@ -677,7 +701,9 @@ impl Approved {
         } else if request.scope.is_none() && matches!(loc, Location::Local) {
             physical::recover(guests).await?;
         }
-        if request.idle_only == Some(true)
+        if request.receiver_version.is_some() {
+            receiver::verify(now.invocation_id.as_deref(), false).await?;
+        } else if request.idle_only == Some(true)
             && !self.system_bus()
             && let Some(client) = &request.unit
         {

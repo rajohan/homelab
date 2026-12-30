@@ -9882,7 +9882,7 @@ export interface Activity {
          * Present only in the original operator's worker activity.
          */
         receiptId?: string | null;
-        state: "cancelled" | "failed" | "queued" | "running" | "succeeded" | "timed_out";
+        state: "queued" | "running" | "succeeded" | "needs_review" | "failed";
         [k: string]: unknown;
     }[];
     runs: {

@@ -93,7 +93,13 @@ pub async fn submit(intent: Intent) -> Result<Value> {
         None,
     )?;
     let mut r = json!({"id":intent.id,"requestHash":hash(&intent)?,"state":"accepted"});
-    if authority.system_bus() || intent.idle_only == Some(true) && intent.unit.is_some() {
+    if authority.system_bus()
+        || intent.idle_only == Some(true)
+            && intent
+                .unit
+                .as_deref()
+                .is_some_and(homelab_versions::targets::main_bus_unit)
+    {
         r["busOperator"] = bus::login_uid()?.into();
     }
     store(&dir, &r, None)?;

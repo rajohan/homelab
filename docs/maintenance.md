@@ -203,6 +203,12 @@ activity leaves the restart for review. The measurement is a point-in-time
 sample. It cannot exclude a new connection after the sample. Upgrade host tools
 before enabling this worker. Older tools refuse the new idle-only request.
 
+On Monitor only, a verified host tool update can restart the active UniFi
+receiver instance whose executable it replaced. The host checks its own
+version, the installed unit, the process and its empty UDP receive queue.
+Afterwards the new process must own the socket and use the installed executable.
+A datagram arriving during the switch can be lost. A stopped receiver stays off.
+
 Main has one additional rule for an update's affected service instances.
 Only `dbus.service`, `networkd-dispatcher.service`, `polkit.service` and
 `unattended-upgrades.service` can use its Ubuntu system bus profile. The worker
@@ -353,7 +359,9 @@ service is visible. Its confirmation lists the services by host and counts
 matches hidden by filters. A changed plan requires a new review.
 
 Worker activity groups restarts by batch and shows the current service and queue
-reason. Its detail distinguishes completed services, failed attempts and work
+reason. **Needs review** means a remaining restart did not start. **Failed**
+takes priority if an attempted restart failed or could not be verified.
+The detail distinguishes completed services, failed attempts and work
 that never started. A follow-up notification opens the affected batch directly.
 When a host check expires or fails, the list distinguishes earlier readings
 from current measurements. Only fresh measurements authorize batch actions.

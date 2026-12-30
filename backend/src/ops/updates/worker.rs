@@ -306,6 +306,7 @@ pub(in crate::ops) async fn record(
                 &mut tx,
                 claim.id,
                 target,
+                version,
                 serde_json::from_value(value.clone())?,
                 observed.timestamp_millis(),
             )

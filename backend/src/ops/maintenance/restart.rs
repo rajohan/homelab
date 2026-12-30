@@ -36,6 +36,7 @@ struct Request {
     unit: Option<String>,
     #[serde(default)]
     required_only: bool,
+    receiver_version: Option<String>,
 }
 
 async fn refusal<T>(
@@ -97,7 +98,14 @@ impl Run<'_> {
         .fetch_one(&mut *tx)
         .await?;
         if submit && row.1 {
-            if row.2 && self.request.unit.is_some() && agent_busy(&mut tx).await? {
+            if row.2
+                && self
+                    .request
+                    .unit
+                    .as_deref()
+                    .is_some_and(|u| self.base.main_bus_follow_up(u))
+                && agent_busy(&mut tx).await?
+            {
                 tx.rollback().await?;
                 return refusal(
                     self.pool,
@@ -145,6 +153,16 @@ impl Run<'_> {
         let (expires, fresh, automatic) = self.confirmation(false).await?;
         let reported = request.unit.as_deref();
         let unattended = match reported {
+            Some(unit) if request.receiver_version.is_some() => {
+                self.base.restart_reported_services == Some(true)
+                    && !ha
+                    && self.target.proxmox.is_none()
+                    && homelab_versions::targets::monitor_receiver(
+                        &self.base.id,
+                        &self.base.connection,
+                        unit,
+                    )
+            }
             Some(unit) => self.base.main_bus_follow_up(unit),
             None => self.target.idle_restart(),
         };
@@ -187,7 +205,9 @@ impl Run<'_> {
         self.claim
             .progress(
                 self.pool,
-                if automatic && reported.is_some() {
+                if automatic && request.receiver_version.is_some() {
+                    "Checking the UniFi receiver process and UDP queue on Monitor."
+                } else if automatic && reported.is_some() {
                     "Checking Main's system bus clients, sessions, package locks and network."
                 } else if automatic {
                     "Asking the host to check that Node Exporter is idle before restarting."
@@ -206,6 +226,9 @@ impl Run<'_> {
         let mut intent = json!({"id":self.claim.id,"scope":if ha{"home-assistant"}else{"local"},"authority":self.base,"unit":request.unit,"bootId":expected.boot_id,"invocationId":expected.invocation_id,"requiredOnly":required,"wasRequired":if unit.is_some(){expected.service_restart_required==Some(true)}else{expected.reboot_required==Some(true)},"expires":expires});
         if automatic {
             intent["idleOnly"] = json!(true);
+            if let Some(version) = &request.receiver_version {
+                intent["receiverVersion"] = json!(version);
+            }
         }
         intent.sort_all_objects();
         let hash = sha256(&serde_json::to_vec(&intent)?);
@@ -268,6 +291,14 @@ impl Run<'_> {
                     }
                     if automatic {
                         let message = match r["reason"].as_str() {
+                            Some("receiver-busy") => {
+                                "The UniFi receiver has pending datagrams. Review the restart on Monitor."
+                            }
+                            Some("usage-unknown")
+                                if request.receiver_version.is_some() =>
+                            {
+                                "Monitor could not verify the UniFi receiver and its socket. Review the restart manually."
+                            }
                             Some("service-in-use") => {
                                 "Node Exporter was in use. Check the service before confirming a restart."
                             }
@@ -438,6 +469,7 @@ pub(in crate::ops) async fn planned(
         revision: sha256(claim.id.as_bytes()),
         expected,
         unit: None,
+        receiver_version: None,
         required_only: false,
     };
     Run {
@@ -495,7 +527,8 @@ pub(in crate::ops) async fn controlled(
     else {
         return Ok(Some(UNCONFIRMED));
     };
-    match admission::dispatch(&mut tx, &actor, Uuid::now_v7(), &entry, false).await {
+    match admission::dispatch(&mut tx, &actor, Uuid::now_v7(), &entry, false, None).await
+    {
         Ok(_) => {
             tx.commit().await?;
             Ok(None)

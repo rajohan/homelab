@@ -11,7 +11,7 @@ fn state_message(phase: &str) -> Result<(&'static str, &'static str), Error> {
         "waiting" => ("queued", "Waiting for active work to finish."),
         "submitted" => ("running", "Proxmox is verifying the restart."),
         "verified" => ("succeeded", "Recovery verified by Proxmox."),
-        "refused" => ("failed", "Restart was not started."),
+        "refused" => ("needs_review", "Restart was not started."),
         "unverified" => (
             "failed",
             "Recovery could not be verified. Inspect the target before retrying.",
@@ -88,10 +88,12 @@ pub(super) async fn read(
         ) visible ORDER BY active DESC,visible.changed DESC,id DESC"#);
     let rows: Vec<(String, Value, String)> =
         query.build_query_as().fetch_all(&mut *tx).await?;
-    let ids: Vec<Uuid> = rows
+    let steps = rows
         .iter()
         .filter(|(kind, _, _)| kind == "batch")
-        .flat_map(|(_, data, _)| data["steps"].as_array().into_iter().flatten())
+        .flat_map(|(_, data, _)| data["steps"].as_array().into_iter().flatten());
+    let checks = super::maintenance::RestartChecks::load(&mut tx, steps.clone()).await?;
+    let ids: Vec<Uuid> = steps
         .filter(|s| s["state"] == "running" && s["channel"] == "job")
         .filter_map(|s| s["child"].as_str()?.parse().ok())
         .collect();
@@ -145,16 +147,22 @@ pub(super) async fn read(
             let state = match phase {
                 "complete" => "succeeded",
                 "attention" => {
-                    if let Some(step) = steps.iter().find(|s| s["state"] == "failed") {
-                        lines.push(format!(
-                            "{} · {}",
-                            step["label"].as_str().unwrap_or("Service"),
-                            step["reason"]
-                                .as_str()
-                                .unwrap_or("Review the restart status.")
-                        ));
+                    // A real failure takes priority over a manual prerequisite.
+                    let step = steps
+                        .iter()
+                        .filter(|s| s["state"] == "failed")
+                        .min_by_key(|s| !checks.attempted(s))
+                        .ok_or_else(|| Error::conflict("Missing restart outcome."))?;
+                    lines.push(format!(
+                        "{} · {}",
+                        step["label"].as_str().unwrap_or("Service"),
+                        checks.reason(step)
+                    ));
+                    if checks.attempted(step) {
+                        "failed"
+                    } else {
+                        "needs_review"
                     }
-                    "failed"
                 }
                 "waiting" => "queued",
                 "running" => "running",
