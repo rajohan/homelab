@@ -4,11 +4,13 @@ import { useState } from "react";
 
 import { AskMira } from "../operator/AskMira";
 import { ClientDialog } from "./ClientDialog";
+import { ClientText } from "./ClientText";
 import "./country-flag.css";
 import type { SecurityFact, SecurityRow } from "./securityRows";
 
 function renderFact(fact: SecurityFact, router = false) {
     if (fact.time) return <Timestamp value={fact.value} />;
+    if (fact.address) return <ClientText text={fact.value} />;
     if (!fact.countryCode) return fact.value;
 
     // Map the two validated letters to regional indicators, starting at U+1F1E6 for A.
@@ -74,6 +76,7 @@ export function SecurityDetail({
 }) {
     const [confirming, setConfirming] = useState(false);
     const action = row.target && actions[row.target.action];
+    const edgeService = row.request ? "traefik-edge" : "CrowdSec";
     return (
         <Inspector
             compactTitle={row.router ? "UniFi" : row.heading}
@@ -85,9 +88,9 @@ export function SecurityDetail({
                 <AskMira
                     subject={{
                         kind: "security record",
-                        name: row.heading,
+                        name: row.request ? row.title : row.heading,
                         host: row.router ? "monitor" : "edge",
-                        service: row.router ? "homelab-unifi-threats" : "CrowdSec",
+                        service: row.router ? "homelab-unifi-threats" : edgeService,
                         id: row.id,
                         at: checkedAt,
                         status: unavailable ? "Last known " + row.state : row.state,

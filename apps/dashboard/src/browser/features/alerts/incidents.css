@@ -448,10 +448,13 @@ button.incident-line[aria-pressed="true"] {
     color: var(--color-primary-300);
     font-variant-numeric: tabular-nums;
 }
-.security-legend > span {
+.security-legend > :is(span, button) {
     display: flex;
     align-items: center;
     gap: 0.25rem;
+}
+.security-legend > button[aria-pressed="true"] {
+    color: var(--color-accent-300);
 }
 .security-legend i {
     width: 0.4rem;
@@ -586,12 +589,13 @@ button.incident-line[aria-pressed="true"] {
     .security-links time {
         display: none;
     }
-    .security-legend > span {
+    .security-legend > :is(span, button) {
         display: grid;
         grid-template-columns: auto 1fr;
         row-gap: 0;
     }
     .security-legend strong {
+        text-align: start;
         grid-column: 1 / -1;
         font-size: 0.875rem;
     }

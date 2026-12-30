@@ -25,6 +25,7 @@ use std::{net::IpAddr, time::Duration};
 use uuid::Uuid;
 
 mod country;
+pub(super) mod requests;
 
 pub(super) const STATUS: &str = "security.status";
 pub(super) const CONTROL: &str = "security.control";
@@ -286,6 +287,15 @@ pub(super) fn schema(op: &str) -> Value {
     let request = json!({"type":"string","format":"uuid"});
     let reason = json!({"type":"string","minLength":1,"maxLength":500,"description":"Why, as it will stand in the security history."});
     match op {
+        "ops_security_requests" => object(
+            json!({
+                "hour":{"type":"string","format":"date-time","description":"Start of a whole UTC hour in the last 24 chart hours."},
+                "refused":{"type":"boolean","description":"Only refusals recorded by the local block or blocklist route. Other HTTP 403 responses are excluded."},
+                "before":{"type":"string","pattern":"^[0-9a-f]{48}$","description":"Cursor from the preceding page."},
+                "search":{"type":"string","maxLength":64,"pattern":"^[ -~]*$","description":"IP, public host, HTTP method or status, across the selected hour."}
+            }),
+            &["hour"],
+        ),
         "ops_security_control" => {
             let change = object(
                 json!({
@@ -506,8 +516,12 @@ async fn enqueue(
 }
 
 fn parse(reply: Value) -> Result<Status, Error> {
+    #[cfg(unix)]
+    let supported = reply["requestLog"] == true;
     let mut status: Status =
         serde_json::from_value(reply).map_err(|_| Error::precondition(UNREADABLE))?;
+    #[cfg(unix)]
+    requests::support(supported);
     status.explain();
     let countries = country::current(status.connected());
     status.locate(|client| countries.as_ref()?.lookup(client));

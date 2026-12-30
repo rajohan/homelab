@@ -16,12 +16,13 @@ function intervalKey(key: string, index: number, count: number) {
     return typeof next === "number" ? Math.min(count - 1, Math.max(0, next)) : null;
 }
 
+type Activate = (index: number, lower: boolean) => void;
 type Action =
-    | { onSelect: (index: number | null) => void; onOpen?: never }
-    | { onOpen: (index: number, lower: boolean) => void; onSelect?: never };
+    | { onSelect: (index: number | null) => void; onOpen?: Activate }
+    | { onOpen: Activate; onSelect?: never };
 
 /** Give a time series one tab stop and a fixed hit area per interval, even as its bars grow.
- * @param props - Chronological readings with a pinned selection or an action opening the interval.
+ * @param props - Chronological readings with a pinned selection, an action for either half of an interval, or both.
  * @returns A row of labelled buttons navigated by pointer, touch and keyboard.
  */
 export function IntervalTrack<T>({
@@ -81,7 +82,7 @@ export function IntervalTrack<T>({
                     type="button"
                     aria-label={describe(item)}
                     aria-pressed={onSelect ? selected === i : undefined}
-                    aria-expanded={onOpen ? selected === i : undefined}
+                    aria-expanded={onOpen && !onSelect ? selected === i : undefined}
                     aria-describedby={current === i ? detailsId : undefined}
                     data-current={current === i || undefined}
                     tabIndex={i === tab ? 0 : -1}
@@ -116,7 +117,7 @@ export function IntervalTrack<T>({
                                 event.detail > 0 &&
                                     event.clientY >= box.top + box.height / 2
                             );
-                        } else {
+                        } else if (onSelect) {
                             onSelect(selected === target && target === i ? null : target);
                         }
                     }}

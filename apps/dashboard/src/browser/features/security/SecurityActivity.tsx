@@ -54,16 +54,21 @@ function describe(slot: Slot) {
 
 /** Show total and refused requests for each of the last 24 hours, with an hour Edge did
  * not read drawn as unread instead of as zero.
- * @param props - What Edge read from the access log of the public apps.
- * @returns Hourly bars with totals, or a statement that no hour was read.
+ * @param props - The public access log totals and the hour open below the chart.
+ * @returns Hourly buttons that open the corresponding requests without changing page.
  */
 export function SecurityActivity({
     traffic,
+    selected,
+    refusedOnly,
+    onSelect,
 }: {
     readonly traffic: SecurityStatus["traffic"];
+    readonly selected: number | null;
+    readonly refusedOnly: boolean;
+    readonly onSelect: (hour: number | null, refused?: boolean) => void;
 }) {
     const [hovered, setHovered] = useState<number | null>(null);
-    const [selected, setSelected] = useState<number | null>(null);
     const newest = Math.floor(useClock("minute").getTime() / HOUR) * HOUR;
     const records = new Map(traffic.hours.map((hour) => [Date.parse(hour.hour), hour]));
     const slots: Slot[] = Array.from({ length: SPAN }, (_, index) => {
@@ -78,6 +83,13 @@ export function SecurityActivity({
             </div>
         );
     const selectedIndex = slots.findIndex((slot) => slot.start === selected);
+    const latest = slots.findLast((slot) => slot.read?.requests)?.start ?? newest;
+    const latestRefusal =
+        slots.findLast((slot) => slot.read && (slot.read.rejected || slot.read.listed))
+            ?.start ?? newest;
+    function toggle(hour: number, only: boolean) {
+        onSelect(selected === hour && refusedOnly === only ? null : hour, only);
+    }
     const current = slots[hovered ?? selectedIndex];
     const missing = current && !current.read;
     const listActivity = read.some((hour) => hour.listed > 0 || hour.matched > 0);
@@ -103,14 +115,25 @@ export function SecurityActivity({
             </div>
             <IntervalTrack
                 className="incident-plot"
-                label="Requests on the public apps by hour"
+                label="Choose an hour to inspect public Edge requests"
                 items={slots}
                 selected={selectedIndex === -1 ? null : selectedIndex}
                 hovered={hovered}
                 onPreview={setHovered}
                 onSelect={(index) =>
-                    setSelected(index === null ? null : (slots[index]?.start ?? null))
+                    onSelect(
+                        index === null ? null : (slots[index]?.start ?? null),
+                        refusedOnly
+                    )
                 }
+                onOpen={(index, lower) => {
+                    const slot = slots[index];
+                    if (slot)
+                        toggle(
+                            slot.start,
+                            lower && !!(slot.read?.rejected || slot.read?.listed)
+                        );
+                }}
                 describe={describe}
             >
                 {(slot) =>
@@ -135,14 +158,35 @@ export function SecurityActivity({
                 }
             </IntervalTrack>
             <div className="security-legend">
-                <span>
+                <button
+                    type="button"
+                    className="record-link"
+                    title={
+                        selected === null
+                            ? "View the latest hour with requests"
+                            : "Toggle all requests this hour"
+                    }
+                    aria-pressed={selected !== null && !refusedOnly}
+                    onClick={() => toggle(selected ?? latest, false)}
+                >
                     <i className="bg-accent-400" />
-                    Requests <strong>{value(sum("requests"))}</strong>
-                </span>
-                <span>
+                    Requests
+                    <strong>{value(sum("requests"))}</strong>
+                </button>
+                <button
+                    type="button"
+                    className="record-link"
+                    title={
+                        selected === null
+                            ? "View the latest hour with refusals"
+                            : "Toggle refused requests this hour"
+                    }
+                    aria-pressed={refusedOnly}
+                    onClick={() => toggle(selected ?? latestRefusal, true)}
+                >
                     <i className="bg-rose-400" />
                     Refused <strong>{value(sum("rejected") + sum("listed"))}</strong>
-                </span>
+                </button>
                 <span>
                     Alerts <strong>{value(sum("detections"))}</strong>
                 </span>

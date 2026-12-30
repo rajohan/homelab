@@ -34,6 +34,7 @@ import { SecurityDetail } from "./SecurityDetail";
 import { SecurityLine } from "./SecurityLine";
 import { SecurityMode } from "./SecurityMode";
 import { routerReport, securityOverview } from "./securityQuery";
+import { type RequestLoader, SecurityRequests } from "./SecurityRequests";
 import {
     securityCount,
     securityRows,
@@ -78,20 +79,30 @@ const lists = {
 } as const;
 
 /** Follow what CrowdSec detects on the public apps and what Edge does about it.
- * @param props - An optional row prefix when several panels share the same document.
+ * @param props - Optional row prefix and request source for isolated previews.
  * @returns The mode with its controls, what is still to set up, the connection to external lists, hourly traffic, and searchable lists of detections, blocks, list hits, exemptions, changes and data coverage.
  */
 export function SecurityPanel({
     triggerPrefix = "security",
+    loadRequests,
 }: {
     readonly triggerPrefix?: string;
+    readonly loadRequests?: RequestLoader;
 }) {
     const triggerId = (key: string) => triggerPrefix + "-" + key;
     const [search, setSearch] = useState("");
     const [requested, setList] = useState<SecurityView>("detections");
     const [selection, select] = useInspectorSelection<string>();
-    function setView(next: SecurityView) {
+    const [opened, setOpened] = useState<{ hour: number; refused: boolean } | null>(null);
+    const expiredHour = useExpired((opened?.hour ?? 0) + 86_400_000);
+    const requestHour = expiredHour ? null : (opened?.hour ?? null);
+    const refusedOnly = requestHour !== null && !!opened?.refused;
+    function showRequests(next: number | null, refused = false) {
         select(undefined);
+        setOpened(next === null ? null : { hour: next, refused });
+    }
+    function setView(next: SecurityView) {
+        showRequests(null);
         setList(next);
     }
     const query = useQuery(securityOverview);
@@ -231,7 +242,9 @@ export function SecurityPanel({
                                     <button
                                         type="button"
                                         key={key}
-                                        aria-pressed={view === key}
+                                        aria-pressed={
+                                            requestHour === null && view === key
+                                        }
                                         onClick={() => setView(key)}
                                     >
                                         <span>
@@ -249,77 +262,100 @@ export function SecurityPanel({
                                 );
                             })}
                         </fieldset>
-                        <SecurityActivity traffic={status.traffic} />
+                        <SecurityActivity
+                            traffic={status.traffic}
+                            selected={requestHour}
+                            refusedOnly={refusedOnly}
+                            onSelect={showRequests}
+                        />
                     </div>
                 </>
             )}
-            <InventoryToolbar
-                icon={Icon}
-                title={network ? "UniFi · 24h" : title(view)}
-                badge={!showProgress && badge}
-                order={<SortControl label="security records" {...control} />}
-                search={
-                    <ViewSearch
-                        views={{
-                            section: "security",
-                            order: control,
-                            choices: { list: choice(view, securityViews, setView) },
-                        }}
-                        label="Search security records"
-                        placeholder="Search records…"
-                        clearLabel="Clear security search"
-                        value={search}
-                        onChange={setSearch}
-                    />
-                }
-            />
-            {showProgress && (
-                <div className="p-4 sm:p-5">
-                    <QueryStatus
-                        query={router}
-                        label="Reading UniFi reports…"
-                        source="UniFi"
-                    />
-                </div>
-            )}
-            {rows.length > 0 ? (
-                <ScrollList
-                    key={view}
+            {status && requestHour !== null ? (
+                <SecurityRequests
+                    key={requestHour + (refusedOnly ? "-refused" : "-all")}
+                    hour={requestHour}
+                    refusedOnly={refusedOnly}
                     triggerPrefix={triggerPrefix}
-                    label={title(view)}
-                    framed
-                    className="rounded-none border-0 bg-transparent"
-                    rows={ordered}
-                    getKey={(row) => row.id}
-                    renderItem={(row) => (
-                        <SecurityLine
-                            triggerId={triggerId(row.id)}
-                            row={row}
-                            selected={row.id === selection}
-                            onOpen={() => select(row.id)}
-                        />
-                    )}
+                    traffic={status.traffic}
+                    load={loadRequests}
+                    onClose={() => showRequests(null)}
                 />
             ) : (
-                !showProgress && (
-                    <div className="p-4 sm:p-5">
-                        <EmptyState
-                            icon={Icon}
-                            message={needle ? "No matching security records." : empty}
+                <>
+                    <InventoryToolbar
+                        icon={Icon}
+                        title={network ? "UniFi · 24h" : title(view)}
+                        badge={!showProgress && badge}
+                        order={<SortControl label="security records" {...control} />}
+                        search={
+                            <ViewSearch
+                                views={{
+                                    section: "security",
+                                    order: control,
+                                    choices: {
+                                        list: choice(view, securityViews, setView),
+                                    },
+                                }}
+                                label="Search security records"
+                                placeholder="Search records…"
+                                clearLabel="Clear security search"
+                                value={search}
+                                onChange={setSearch}
+                            />
+                        }
+                    />
+                    {showProgress && (
+                        <div className="p-4 sm:p-5">
+                            <QueryStatus
+                                query={router}
+                                label="Reading UniFi reports…"
+                                source="UniFi"
+                            />
+                        </div>
+                    )}
+                    {rows.length > 0 ? (
+                        <ScrollList
+                            key={view}
+                            triggerPrefix={triggerPrefix}
+                            label={title(view)}
+                            framed
+                            className="rounded-none border-0 bg-transparent"
+                            rows={ordered}
+                            getKey={(row) => row.id}
+                            renderItem={(row) => (
+                                <SecurityLine
+                                    triggerId={triggerId(row.id)}
+                                    row={row}
+                                    selected={row.id === selection}
+                                    onOpen={() => select(row.id)}
+                                />
+                            )}
                         />
-                    </div>
-                )
-            )}
-            {selected && checkedAt && (
-                <SecurityDetail
-                    key={selected.id}
-                    triggerId={triggerId(selected.id)}
-                    row={selected}
-                    checkedAt={checkedAt}
-                    unavailable={stale}
-                    controls={!network && controls}
-                    onClose={() => select(undefined)}
-                />
+                    ) : (
+                        !showProgress && (
+                            <div className="p-4 sm:p-5">
+                                <EmptyState
+                                    icon={Icon}
+                                    message={
+                                        needle ? "No matching security records." : empty
+                                    }
+                                />
+                            </div>
+                        )
+                    )}
+                    {selected && checkedAt && (
+                        <SecurityDetail
+                            key={selected.id}
+                            triggerId={triggerId(selected.id)}
+                            row={selected}
+                            checkedAt={checkedAt}
+                            unavailable={stale}
+                            controls={!network && controls}
+                            onClose={() => select(undefined)}
+                        />
+                    )}
+                </>
             )}
         </div>
     );

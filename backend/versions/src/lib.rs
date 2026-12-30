@@ -1,4 +1,5 @@
 //! Shared package versions and release identities for dashboard and host verification.
+pub mod edge_requests;
 pub mod editor;
 pub mod editor_sync;
 pub mod exporter;

@@ -54,6 +54,21 @@ other request for Auth, the dashboard, or private names. The **Coverage** list i
 names every source as covered or not covered. A source that is not covered is never shown as
 zero.
 
+### Inspect a request
+
+In **Incidents → Security**, choose a blue bar to see requests for that hour. The red
+part opens only the requests Edge refused through a local block or a blocklist. An app's
+own 403 is in **Requests** only. Choose **Requests** or **Refused** to switch within the
+same hour. With no hour selected, either opens the latest hour with that kind of traffic.
+
+Search the hour by client IP, host, method or HTTP status. Open a row to see the time,
+duration, response size, country when available and the source of a refusal. Refresh to
+pick up new arrivals. The list reads the log on demand, so it can be newer than the
+chart. A warning marks incomplete reads. If fewer entries remain than the chart
+counted, the list shows both counts. For example, a request that started before the
+first recorded hour can count toward a later hour in the chart. Its log entry always
+belongs to the hour it started.
+
 ### Incoming threats at the router
 
 **Incidents → Security → UniFi** shows up to 100 incoming IDS/IPS reports from the last
@@ -579,6 +594,12 @@ there or left unused.
   returns the last status the worker stored and says when it is out of date.
 - `ops_security_router` reads the separate UniFi reports and receiver status from Loki.
   It requires `logs:read`. The Edge controls do not depend on this log source.
+- `ops_security_requests` requires `logs:read` and returns up to 50 rows at a time for
+  one of the 24 chart hours. Dashboard and the worker share a private Unix socket
+  (`HOMELAB_EDGE_REQUESTS_SOCKET`). Only the worker connects to Edge. A regular status
+  check must first confirm that the host tool can read requests. The read scans at most
+  48 MiB of uncompressed log data for up to four seconds, including rotations. It neither
+  stores a second log nor renews the safety heartbeat.
 - `ops_security_control` starts a trial, confirms Block, lifts a block, removes an exemption,
   runs the setup, connects and disconnects the Central API, and decides what happens to the
   exemptions of an earlier installation. It needs a signed-in operator with a recent security

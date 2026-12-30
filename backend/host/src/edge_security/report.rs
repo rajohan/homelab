@@ -262,6 +262,7 @@ pub(super) async fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Val
     let steps = setup::steps(site, now).await;
     json!({
         "checkedAt": now,
+        "requestLog": true,
         "installation": state.installation,
         "revision": state.revision,
         "actual": actual,

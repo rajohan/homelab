@@ -88,6 +88,7 @@ services:
         restart: "no"
         environment:
             HOMELAB_TERMINAL_SOCKET: /run/homelab-terminal/terminal.sock
+            HOMELAB_EDGE_REQUESTS_SOCKET: /run/homelab-requests/edge.sock
             HOMELAB_MIRA_OPENAI_API_KEY: ${HOMELAB_MIRA_OPENAI_API_KEY:-}
             NODE_ENV: production
             HOMELAB_DASHBOARD_HOST: "::"
@@ -170,6 +171,7 @@ services:
             driver: journald
         volumes:
             - terminal-socket:/run/homelab-terminal:ro
+            - edge-requests:/run/homelab-requests:ro
             - /etc/localtime:/etc/localtime:ro
             - type: bind
               source: /var/lib/homelab-mira/files
@@ -196,6 +198,7 @@ services:
             NODE_ENV: production
             HOMELAB_DASHBOARD_WORKER_HOST: "::"
             HOMELAB_DASHBOARD_WORKER_PORT: "3112"
+            HOMELAB_EDGE_REQUESTS_SOCKET: /run/homelab-requests/edge.sock
             HOMELAB_MIRA_DASHBOARD_OWNER: ${HOMELAB_MIRA_DASHBOARD_OWNER:?Set the Homelab account ID Mira acts for in the dashboard}
             HOMELAB_DASHBOARD_DATABASE_URL: null
             HOMELAB_DASHBOARD_METRICS_URL: null
@@ -258,6 +261,7 @@ services:
             - /etc/localtime:/etc/localtime:ro
             - /run/homelab-dashboard/updates:/run/secrets/updates:ro
             - /etc/homelab-dashboard/update-known-hosts:/run/secrets/update-known-hosts:ro
+            - edge-requests:/run/homelab-requests
         command:
             - worker
         stop_grace_period: 35s
@@ -590,5 +594,6 @@ networks:
                   gateway: ${HOMELAB_MIRA_BROWSER_OUTBOUND_GATEWAY_V6:-fd55:d90d:e31d:1::1}
 volumes:
     terminal-socket: {}
+    edge-requests: {}
     mira-workspace-socket: {}
     mira-workspace-checkpoints: {}
