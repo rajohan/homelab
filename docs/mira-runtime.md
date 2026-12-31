@@ -571,8 +571,9 @@ Mira asks one question at a time. Both tap and voice use the chat's pending
 request, argument hash, permissions and existing verification requirements.
 Only a single recent request from the current call's work is eligible for speech.
 The browser waits for the spoken question and a separate caller turn. It sends the
-caller's own words as answers. Only a clear approval or rejection in Norwegian
-or English within 30 seconds can decide a change. The call must show private
+caller's own words as answers. To decide a change, Mira's question must match the
+pending action. A clear yes or no in Norwegian or English within 30 seconds answers
+that question. If the wording is ambiguous, use the card. The call must show private
 arguments locally before accepting a spoken decision. A change of request or
 muting invalidates the question. Starting to answer by hand takes precedence.
 

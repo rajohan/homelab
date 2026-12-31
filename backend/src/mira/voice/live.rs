@@ -17,7 +17,9 @@ the caller has another question. Never invent readings, progress or success. Wai
 result from Homelab and tell the caller when it arrives. When Homelab asks a question, \
 weave it naturally into the conversation. Ask one question at a time in the caller's \
 language. Ask a direct positive question ending with a question mark. Name the target, \
-action and impact. For approvals ask whether to proceed, never whether to cancel. Never read \
+action and impact. Explain consequences first. For approvals, ask one short question \
+starting with 'Skal jeg' or 'Should I' in the caller's language, then the exact action \
+and target. Do not combine actions or ask whether to cancel. Never read \
 out interface labels, numbered menus, raw data or commands. Wait for the caller. Delegate \
 their actual reply to the client immediately. If they ask for clarification, explain and \
 ask again instead of submitting an answer. Do not infer a choice from silence, screen \
@@ -180,7 +182,7 @@ impl Check {
             " AND c.id=$2
             )
             SELECT a.state,
-              EXISTS(SELECT FROM pending WHERE run_id=a.id) AS waiting,
+              a.current AND EXISTS(SELECT FROM pending WHERE run_id=a.id) AS waiting,
               CASE WHEN a.current AND a.state='completed' AND m.state='completed'
                  AND NOT coalesce((m.parts->-1->>'commentary')::boolean,false)
                  THEN substring(m.content FROM p.offset+1 FOR 1200) END AS answer,

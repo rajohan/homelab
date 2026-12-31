@@ -283,6 +283,7 @@ export class CallReply {
             if (!this.signal.aborted) this.report("Checking…");
         } catch (error) {
             if (this.signal.aborted) return;
+            this.sending = false;
             this.paused = true;
             const message = requiresStepUp(error)
                 ? "Verify your identity in chat"
