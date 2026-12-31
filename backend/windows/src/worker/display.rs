@@ -175,8 +175,8 @@ impl Driver {
         Ok(())
     }
     fn observe(&mut self, args: &Value) -> Result<Value> {
-        // Return a smaller verification image with the action. Explicit reads
-        // retain the full resolution for text and fine positioning.
+        // A compact overview or verification image starts at the second size.
+        // The default keeps the full resolution for text and fine positioning.
         const LIMITS: [i32; 3] = [3200, 1600, 1024];
         let start = if args == &json!({"compact":true}) {
             1

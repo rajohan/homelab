@@ -84,6 +84,13 @@ async fn execute(
             {
                 return Ok(outcome);
             }
+            if let Some(outcome) = Box::pin(super::computer::navigate(
+                pool, &claim, &principal, &mut reply,
+            ))
+            .await?
+            {
+                return Ok(outcome);
+            }
             // Keep one checkout through work, review, corrections and fallback.
             // A delegated editor can join it but cannot issue a publication.
             let tree = workspace::Worktree::for_run(pool, &claim, &principal).await?;
@@ -256,8 +263,19 @@ async fn admit(
     pool: &PgPool,
     worker: Uuid,
     capacity: usize,
+    foreground_only: bool,
     claimed: &mpsc::UnboundedSender<Claim>,
 ) -> Result<(), Error> {
+    // A computer hint may advance one normal foreground claim. Keep queue order
+    // and capacity. Never tick schedules or steal a reserved slot on a hint.
+    if foreground_only {
+        if capacity > 0
+            && let Some(claim) = leases::claim(pool, worker, "foreground").await?
+        {
+            let _ = claimed.send(claim);
+        }
+        return Ok(());
+    }
     leases::reconcile(pool).await?;
     crate::mira::automations::tick(pool).await?;
     let mut count = 0;
@@ -317,13 +335,14 @@ pub(super) async fn run(
     let (claimed, mut claims) = mpsc::unbounded_channel();
     let mut failed = None;
     loop {
-        tokio::select! {
-            _=poll.tick()=>{},
+        let foreground_only = tokio::select! {
+            _=poll.tick()=>false,
+            _=crate::companion::foreground(),if !once=>true,
             Some(result)=pending.next(),if !pending.is_empty()=>{
                 settled(result,once,&mut failed)?;
                 continue
             }
-        }
+        };
         // Runs stay polled during admission: a finishing run holds its owner's controls lock, which
         // the scheduler waits for, and it can release that lock only while it is being driven.
         let started = std::time::Instant::now();
@@ -332,7 +351,7 @@ pub(super) async fn run(
                 .len()
                 .saturating_sub(assignments.load(Ordering::Relaxed));
             let capacity = 8usize.saturating_sub(own);
-            let admission = admit(pool, worker, capacity, &claimed);
+            let admission = admit(pool, worker, capacity, foreground_only, &claimed);
             tokio::pin!(admission);
             loop {
                 tokio::select! {

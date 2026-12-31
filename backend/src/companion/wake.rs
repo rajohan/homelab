@@ -2,13 +2,37 @@
 //! The receiver and executor may run in different processes behind session pooling.
 use sqlx::{PgConnection, PgPool, postgres::PgListener};
 use tokio::{
-    sync::{Mutex, broadcast},
+    sync::{Mutex, Notify, broadcast},
     time::{Duration, Instant, sleep_until, timeout, timeout_at},
 };
 use uuid::Uuid;
 
 const CHANNEL: &str = "mira_computer";
 static LISTENER: Mutex<Option<broadcast::WeakSender<String>>> = Mutex::const_new(None);
+static FOREGROUND: Notify = Notify::const_new();
+
+/// Hint to the executor that has just been serving computer tools. Do not
+/// reserve another database connection or keep a listener alive while idle.
+pub(crate) async fn expedite(
+    db: &mut PgConnection,
+    chat: Uuid,
+) -> Result<(), crate::Error> {
+    sqlx::query(
+        "SELECT pg_notify($1,'foreground') WHERE EXISTS(
+        SELECT FROM mira_computer_access g JOIN mira_runs r ON r.id=g.run_id
+        WHERE r.conversation_id=$2 AND g.keep_open AND g.state='active'
+        AND g.mode='control' AND g.scope='displays' AND g.expires_at>clock_timestamp())",
+    )
+    .bind(CHANNEL)
+    .bind(chat)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn foreground() {
+    FOREGROUND.notified().await;
+}
 
 fn key(id: Uuid) -> String {
     crate::ops::sha256(id.as_bytes())
@@ -38,7 +62,9 @@ async fn subscribe(pool: &PgPool) -> Result<broadcast::Receiver<String>, sqlx::E
         loop {
             match timeout(Duration::from_secs(15), listener.try_recv()).await {
                 Ok(Ok(Some(note))) => {
-                    if note.payload().len() == 64 {
+                    if note.payload() == "foreground" {
+                        FOREGROUND.notify_one();
+                    } else if note.payload().len() == 64 {
                         let _ = tx.send(note.payload().to_owned());
                     }
                 }

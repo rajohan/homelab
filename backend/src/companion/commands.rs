@@ -194,11 +194,27 @@ pub(super) async fn claim(
     let (dev, owner) = device::require(&mut tx, token, Some(b.connection_id)).await?;
     reconcile(&mut tx, &owner).await?;
     let mut command = Value::Null;
-    if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some(row)=sqlx::query("SELECT id,payload FROM mira_computer_commands WHERE owner=$1 AND access_id=$2 AND connection_id=$3 AND target_id=$4 AND state='queued' AND expires_at>clock_timestamp() FOR UPDATE")
+    if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some(row)=sqlx::query(
+        "SELECT c.id,c.payload,(c.action='press' AND r.provider_turn='computer:'||r.id::text
+            AND (r.created_at<=clock_timestamp()-interval '3 seconds'
+                OR EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=r.id))) IS TRUE AS stale
+         FROM mira_computer_commands c JOIN mira_runs r ON r.id=c.run_id
+         WHERE c.owner=$1 AND c.access_id=$2 AND c.connection_id=$3 AND c.target_id=$4
+            AND c.state='queued' AND c.expires_at>clock_timestamp() FOR UPDATE OF c")
         .bind(&owner).bind(b.access_id).bind(b.connection_id).bind(b.target_id).fetch_optional(&mut *tx).await?{
         let op:Operation=serde_json::from_value(row.try_get("payload")?)?;
         if op.permitted(grant.try_get("mode")?,grant.try_get("scope")?){
             let id:Uuid=row.try_get("id")?;
+            if row.try_get::<bool,_>("stale")? {
+                // A short navigation command became obsolete before pickup.
+                // It never reached Windows. Keep the existing sharing session.
+                sqlx::query("UPDATE mira_computer_commands SET state='completed',payload=NULL,
+                    result=jsonb_build_object('effect','refused'),finished_at=clock_timestamp() WHERE id=$1")
+                    .bind(id).execute(&mut *tx).await?;
+                super::wake::signal(&mut tx,id).await?;
+                tx.commit().await?;
+                return Ok(json!({"command": null}));
+            }
             // Until completion, this distinguishes a comparison from an ordinary read
             // after the queued payload is wiped. Only a consumed row can authorize input.
             let compare = match op {

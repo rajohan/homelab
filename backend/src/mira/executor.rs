@@ -1,4 +1,5 @@
 pub(in crate::mira) mod collaboration;
+pub(super) mod computer;
 mod fallback;
 mod guidance;
 use super::health;

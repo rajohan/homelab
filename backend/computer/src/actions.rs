@@ -9,6 +9,9 @@ pub(super) struct Observe {
     /// Prefer labeled controls for a single window. Fall back to a fresh frame when needed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub elements_only: bool,
+    /// Request a smaller all-displays frame when fine detail is unnecessary.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compact: bool,
     /// For an explicit monitoring request, wake the model on a change or after this many seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 120))]
@@ -176,12 +179,15 @@ impl Operation {
         let input = match self {
             Self::Input(input) => input,
             Self::Observe(options) => {
-                return options
-                    .watch_seconds
-                    .is_none_or(|seconds| (1..=120).contains(&seconds))
+                return (!options.compact
+                    || (scope == "displays" && !options.elements_only))
+                    && options
+                        .watch_seconds
+                        .is_none_or(|seconds| (1..=120).contains(&seconds))
                     && options.changes_since.is_none_or(|id| {
                         !id.is_nil()
                             && !options.elements_only
+                            && !options.compact
                             && options.watch_seconds.is_none()
                     });
             }
