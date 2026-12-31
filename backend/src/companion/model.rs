@@ -36,7 +36,7 @@ fn inactive() -> Error {
 
 enum Access {
     Active(PgRow),
-    Pending,
+    Pending(Uuid),
     Stopped,
     Offline,
     Waiting,
@@ -50,7 +50,7 @@ impl Access {
                 mode: serde_json::from_value(json!(row.try_get::<&str, _>("mode")?))?,
                 scope: SharedScope::from_row(row.try_get("scope")?)?,
             },
-            Self::Pending => Status::Pending,
+            Self::Pending(_) => Status::Pending,
             Self::Stopped => Status::Stopped,
             Self::Offline => Status::Offline,
             Self::Waiting => Status::Waiting,
@@ -86,7 +86,7 @@ async fn access(db: &mut PgConnection, who: &RunPrincipal) -> Result<Access, Err
             return Ok(if row.get::<&str, _>("state") == "active" {
                 Access::Active(row)
             } else {
-                Access::Pending
+                Access::Pending(row.try_get("id")?)
             });
         }
         if last.get::<Option<bool>, _>("final_decision") == Some(true) {
@@ -130,14 +130,14 @@ async fn status(
         {
             let request =
                 Request::displays(pc.get("id"), pc.get("version"), who.id(), mode);
-            operator::reserve(
+            let request = operator::reserve(
                 &mut tx,
                 who.owner(),
                 &format!("mira:{}", who.id()),
                 request,
             )
             .await?;
-            state = Access::Pending;
+            state = Access::Pending(serde_json::from_value(request["id"].clone())?);
         } else {
             state = Access::Choose;
         }
@@ -153,13 +153,26 @@ async fn wait(pool: &PgPool, who: &RunPrincipal, options: Wait) -> Result<Value,
     }
     let until = Instant::now() + Duration::from_secs(seconds.into());
     let mut invite = options.request_mode;
+    let mut wake = if seconds > 0 {
+        Some(super::wake::Wake::listen(pool).await)
+    } else {
+        None
+    };
     loop {
         let access = status(pool, who, invite.take()).await?;
-        if !matches!(access, Access::Pending | Access::Waiting) || Instant::now() >= until
-        {
+        if Instant::now() >= until {
             return Ok(json!(access.summary()?));
         }
-        sleep_until(until.min(Instant::now() + Duration::from_millis(250))).await;
+        match (&access, &mut wake) {
+            (Access::Pending(id), Some(wake)) => {
+                wake.wait(*id, until.min(Instant::now() + Duration::from_secs(1)))
+                    .await
+            }
+            (Access::Waiting, _) => {
+                sleep_until(until.min(Instant::now() + Duration::from_millis(250))).await
+            }
+            _ => return Ok(json!(access.summary()?)),
+        }
     }
 }
 
@@ -222,6 +235,7 @@ async fn enqueue(
             "The computer is busy or has reached its command limit.",
         ));
     }
+    super::wake::signal(&mut tx, id).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -289,12 +303,14 @@ async fn command(
     rid: Uuid,
     action: Operation,
 ) -> Result<Value, Error> {
+    let mut wake = super::wake::Wake::listen(pool).await;
     let grant = enqueue(pool, who, rid, &action).await?;
     loop {
         if let Some(result) = take(pool, who, rid, grant).await? {
             return Ok(result);
         }
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wake.wait(rid, Instant::now() + Duration::from_millis(500))
+            .await;
     }
 }
 /// Recheck consent during the idle period. An earlier grant alone never starts a continuation.
@@ -317,7 +333,7 @@ pub(crate) async fn continue_assistance(
         }
         match status(pool, who, None).await? {
             Access::Active(_) if Instant::now() >= next => return Ok(true),
-            Access::Active(_) | Access::Waiting | Access::Pending => (),
+            Access::Active(_) | Access::Waiting | Access::Pending(_) => (),
             _ => return Ok(false),
         }
         tokio::time::sleep(Duration::from_secs(1)).await;

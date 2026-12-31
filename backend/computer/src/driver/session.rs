@@ -84,6 +84,7 @@ pub(super) struct Session {
     grant: Grant,
     target: Value,
     observed: Option<Admitted>,
+    capture: Option<capture::Helper>,
 }
 impl Session {
     pub(super) fn open(params: Value) -> Result<Self> {
@@ -128,9 +129,11 @@ impl Session {
             grant,
             target,
             observed: None,
+            capture: None,
         })
     }
     pub(super) fn close(&mut self) -> Result<()> {
+        self.capture = None;
         self.driver.native.shutdown()
     }
     pub(super) fn execute(
@@ -143,7 +146,13 @@ impl Session {
         if method == "observe" && params == json!({}) {
             let o = match &self.grant {
                 Grant::Desktop(_) => self.desktop(stop)?,
-                Grant::Window(w) => self.window(w, stop)?,
+                Grant::Window(w) => {
+                    // Put back only after success; any failure drops and ends it.
+                    let mut helper = self.capture.take();
+                    let o = self.window(w, &mut helper, stop)?;
+                    self.capture = helper;
+                    o
+                }
             };
             let desktop = matches!(self.grant, Grant::Desktop(_));
             self.observed = Some(Admitted {
@@ -278,8 +287,15 @@ impl Session {
         }
         Err(invalid)
     }
-    fn window(&self, w: &Window, stop: &Arc<AtomicBool>) -> Result<Observation> {
+    fn window(
+        &self,
+        w: &Window,
+        helper: &mut Option<capture::Helper>,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<Observation> {
         let invalid = "Invalid selected window frame.";
+        // Starts before the accessibility read so both initialize in parallel.
+        let helper = capture::Helper::ensure(helper, w)?;
         let mut snapshot = Uuid::new_v4().to_string();
         let mut elements = Vec::new();
         if self.grant.control() {
@@ -320,7 +336,7 @@ impl Session {
         if stop.load(Ordering::Acquire) {
             return Err("Window selection ended.");
         }
-        let (data, size) = capture::read(w, stop)?;
+        let (data, size) = helper.read(stop)?;
         Ok(Observation {
             snapshot,
             size,

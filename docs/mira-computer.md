@@ -201,7 +201,14 @@ claim an already dispatched OS action was undone.
 
 ## Local consent controller
 
-The companion transport now reads consent requests, accepts one opaque target,
+The companion holds an outbound request open for up to two seconds while waiting
+for an invitation or a command. A committed change wakes the other side through
+PostgreSQL. Each process shares one listener from its existing connection pool.
+Only a digest of a correlation ID travels on the channel. Every wakeup, timeout
+or listener disconnect leads back to the authenticated database checks. The
+queue owns delivery and results. Waiting holds no transaction or owner lock.
+
+The companion transport reads consent requests, accepts one opaque target,
 checks a short `access/permit` receipt and records stop on the private listener.
 Pending metadata includes the original server consent deadline; discovering a request late never starts a new one-minute consent window.
 A permit rechecks pause versions, device generation, target and scope. Job-only
@@ -217,6 +224,14 @@ observation, after confirmed cleanup, using the same immutable target and fresh
 server/readiness checks. The five-minute worker and one-minute idle limits remain;
 old observation tokens cannot cross driver replacement. No new local prompt is
 needed while that explicit retained consent remains valid.
+
+For a selected window, the worker can reuse its private capture helper and
+graphics device for 45 seconds between reads. The helper checks the same
+process, creation time, window and bounds and starts a fresh capture for each
+request. A nonce ties each bounded reply to one request. The helper does not
+capture while idle. Closing the window, losing consent or ending the worker
+ends capture.
+
 Its host must show the requested job and view/control scope, obtain explicit local
 consent, resolve one exact native target, and independently check OS readiness.
 Only an opaque UUID leaves the PC during consent; executable, PID and window
