@@ -1,6 +1,7 @@
 import { ErrorNotice, FeedRow, SectionPanel, Timestamp } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
 import { Archive, Download, ListChecks, PackageSearch, Radio } from "lucide-react";
+import type { ReactNode } from "react";
 
 import type { OverviewReadings } from "./useOverviewReadings";
 
@@ -13,7 +14,7 @@ const colors = {
 
 type Reading = {
     value: string;
-    detail: string;
+    detail: ReactNode;
     time?: string | undefined;
     tone: keyof typeof colors;
 };
@@ -129,17 +130,25 @@ function jobReading(r: OverviewReadings): Reading {
     const waiting = queued ? `${queued} queued` : "Idle";
     const activity = running ? `${running} running` : waiting;
     const activityTone = queued || running ? "info" : "neutral";
+    const counts = [
+        condition && running > 0 && `${running} running`,
+        (condition || running) && queued > 0 && `${queued} queued`,
+    ]
+        .filter(Boolean)
+        .join(" · ");
     return {
         value: condition ?? activity,
         detail:
-            [
-                condition && running > 0 && `${running} running`,
-                (condition || running) && queued > 0 && `${queued} queued`,
-                failures > 0 && `${failures} failed or timed out in\u00A024h`,
-            ]
-                .filter(Boolean)
-                .join(" · ") || `${online} ${online === 1 ? "worker" : "workers"} online`,
-        tone: condition || failures ? "warning" : activityTone,
+            failures > 0 ? (
+                <>
+                    {counts && `${counts} · `}
+                    <span className={colors.warning}>{failures}</span>&nbsp;failed or
+                    timed out in&nbsp;24h
+                </>
+            ) : (
+                counts || `${online} ${online === 1 ? "worker" : "workers"} online`
+            ),
+        tone: condition ? "warning" : activityTone,
     };
 }
 
