@@ -29,6 +29,13 @@ pub(super) enum Comparison {
     Expired,
 }
 
+/// An identified window can be minimized or have unstable bounds.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "unavailable", rename_all = "lowercase", deny_unknown_fields)]
+pub(super) enum Unavailable {
+    Window,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Operation {

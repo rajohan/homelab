@@ -1,5 +1,5 @@
 use super::{
-    actions::{Comparison, Operation, element},
+    actions::{Comparison, Operation, Unavailable, element},
     consent, device,
 };
 use crate::{Error, browser::image::Image};
@@ -54,6 +54,7 @@ struct Observation<'a> {
 enum ReadResult<'a> {
     Frame(#[serde(borrow)] Observation<'a>),
     Comparison(Comparison),
+    Unavailable(Unavailable),
 }
 
 pub(super) fn observation_schema() -> Value {
@@ -84,6 +85,12 @@ fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
     let o = if action == "observe" {
         match ReadResult::deserialize(data)? {
             ReadResult::Frame(frame) => frame,
+            ReadResult::Unavailable(value) => {
+                if data != &json!(value) {
+                    return Err(invalid());
+                }
+                return Ok(None);
+            }
             ReadResult::Comparison(value) => {
                 if data != &json!(value) {
                     return Err(invalid());
@@ -244,9 +251,10 @@ pub(super) async fn finish(
     let mut tx = pool.begin().await?;
     let (dev, owner) = device::require(&mut tx, token, Some(b.connection_id)).await?;
     let mut accepted = false;
-    if bound(&mut tx,&owner,dev,&b).await?.is_some() && let Some((action,comparison))=sqlx::query_as::<_,(String,bool)>("SELECT action, observation_id IS NOT NULL FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
+    if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some((action,comparison))=sqlx::query_as::<_,(String,bool)>("SELECT action, observation_id IS NOT NULL FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
        .bind(f.command_id).bind(&owner).bind(b.access_id).bind(b.connection_id).bind(b.target_id).fetch_optional(&mut *tx).await?{
-        if comparison != f.result.get("comparison").is_some() {
+        if comparison != f.result.get("comparison").is_some() ||
+           (f.result.get("unavailable").is_some() && grant.try_get::<&str,_>("scope")? != "window") {
             return Err(Error::bad("The result does not match the computer request."));
         }
         let observed=result(&action,&f.result)?;

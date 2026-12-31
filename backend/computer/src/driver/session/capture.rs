@@ -18,12 +18,18 @@ const INVALID: &str = "Window-only capture is unavailable.";
 // Warm protocol, mirrored in backend/windows/src/capture/mod.rs.
 const REQUEST_MAGIC: &[u8; 4] = b"MWQ1";
 const RESPONSE_MAGIC: &[u8; 4] = b"MWR1";
+const BUSY_MAGIC: &[u8; 4] = b"MWB1";
 // Shorter than the helper's own idle limit, so a reused helper is never mid-exit.
 const REUSE_LIMIT: Duration = Duration::from_secs(45);
 
 struct Frame {
     nonce: [u8; 16],
-    bytes: Vec<u8>,
+    bytes: Option<Vec<u8>>,
+}
+
+pub(super) struct Image {
+    pub data: String,
+    pub size: (usize, usize),
 }
 
 /// A capture process bound to one window grant. Dropping it ends the process.
@@ -133,7 +139,7 @@ impl Helper {
     }
 }
 impl Pending<'_> {
-    pub(super) fn finish(self, stop: &AtomicBool) -> Result<(String, (usize, usize))> {
+    pub(super) fn finish(self, stop: &AtomicBool) -> Result<Option<Image>> {
         let Self {
             helper,
             nonce,
@@ -152,10 +158,13 @@ impl Pending<'_> {
             }
         };
         helper.used = start;
-        let bytes = frame.bytes;
-        if stop.load(Ordering::Acquire)
-            || frame.nonce != nonce
-            || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        if stop.load(Ordering::Acquire) || frame.nonce != nonce {
+            return Err(INVALID);
+        }
+        let Some(bytes) = frame.bytes else {
+            return Ok(None);
+        };
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
             || !bytes.ends_with(b"IEND\xae\x42\x60\x82")
         {
             return Err(INVALID);
@@ -167,7 +176,10 @@ impl Pending<'_> {
         {
             return Err(INVALID);
         }
-        Ok((STANDARD.encode(&bytes), (d.width, d.height)))
+        Ok(Some(Image {
+            data: STANDARD.encode(&bytes),
+            size: (d.width, d.height),
+        }))
     }
 }
 // Validates each length before allocating. The channel holds one frame, so unsolicited
@@ -175,8 +187,7 @@ impl Pending<'_> {
 fn receive(mut output: ChildStdout, sender: &SyncSender<Frame>) {
     loop {
         let mut header = [0; 24];
-        if output.read_exact(&mut header).is_err() || !header.starts_with(RESPONSE_MAGIC)
-        {
+        if output.read_exact(&mut header).is_err() {
             return;
         }
         let mut nonce = [0; 16];
@@ -184,13 +195,20 @@ fn receive(mut output: ChildStdout, sender: &SyncSender<Frame>) {
         let mut length = [0; 4];
         length.copy_from_slice(&header[20..]);
         let length = u32::from_le_bytes(length) as usize;
-        if !(1..=MAX_PNG_BYTES).contains(&length) {
-            return;
-        }
-        let mut bytes = vec![0; length];
-        if output.read_exact(&mut bytes).is_err()
-            || sender.send(Frame { nonce, bytes }).is_err()
+        let bytes = if header.starts_with(BUSY_MAGIC) && length == 0 {
+            None
+        } else if header.starts_with(RESPONSE_MAGIC)
+            && (1..=MAX_PNG_BYTES).contains(&length)
         {
+            let mut bytes = vec![0; length];
+            if output.read_exact(&mut bytes).is_err() {
+                return;
+            }
+            Some(bytes)
+        } else {
+            return;
+        };
+        if sender.send(Frame { nonce, bytes }).is_err() {
             return;
         }
     }
