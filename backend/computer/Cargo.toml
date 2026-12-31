@@ -34,11 +34,15 @@ secret-service.workspace = true
 [target.'cfg(windows)'.dependencies]
 imagesize.workspace = true
 regex.workspace = true
+schemars.workspace = true
 windows-sys = { workspace = true, features = [
     "Win32_Security_Credentials",
     "Win32_Foundation",
     "Win32_UI_Shell",
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
     "Win32_Storage_FileSystem",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
 ] }

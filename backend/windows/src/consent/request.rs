@@ -35,7 +35,8 @@ pub(super) struct State {
     pub active: bool,
     pub consent_deadline: Instant,
     pub session_deadline: Instant,
-    layout: Layout,
+    pub layout: Layout,
+    pub background: bool,
     desktop: DesktopSession,
 }
 impl State {
@@ -89,6 +90,7 @@ impl State {
             windows: vec![],
             destroyed: HashSet::new(),
             selected: None,
+            background: false,
             active: false,
             desktop,
             layout,
@@ -135,9 +137,11 @@ impl State {
         let ["allow", pick, answer] = parts.as_slice() else {
             return Ok(None);
         };
+        let background = *answer == "background";
         if self.active
-            || !matches!(*answer, "yes" | "no")
-            || self.control && !self.displays && *answer != "yes"
+            || !matches!(*answer, "yes" | "no" | "background")
+            || background && (self.whole || !self.control)
+            || self.control && !self.displays && *answer == "no"
         {
             return Ok(None);
         }
@@ -164,7 +168,8 @@ impl State {
                 return Err("Selected window changed".into());
             }
             self.selected = Some(i);
-            json!({"executable":w.exe,"pid":w.pid,"windowId":w.hwnd.to_string(),"startedAt":w.started.to_string(),"delivery":"foreground"})
+            self.background = background;
+            json!({"executable":w.exe,"pid":w.pid,"windowId":w.hwnd.to_string(),"startedAt":w.started.to_string(),"delivery":if background{"background"}else{"foreground"}})
         };
         self.active = true;
         Ok(Some(target))
@@ -211,7 +216,14 @@ impl State {
                     }
                 )
             } else {
-                "Computer access is active".into()
+                if self.background {
+                    "Mira · Background control"
+                } else if self.control {
+                    "Mira · Window control"
+                } else {
+                    "Mira · Viewing window"
+                }
+                .into()
             }
         } else {
             format!(
@@ -227,55 +239,44 @@ impl State {
             }
             .to_owned()
         } else if self.whole {
-            format!(
-                "Everything visible on {label} is shared, including other apps and notifications."
-            )
+            format!("Mira can see all apps and notifications on {label}.")
         } else {
-            "Choose a window to share. Its contents, including tabs, may be visible to Mira.".into()
+            "Mira can see this window, including its tabs.".into()
         };
         if !self.active {
             if self.displays && self.control {
-                detail.push_str(&format!(
-                    " Allow control lets Mira click and type across {label}."
-                ));
+                detail.push_str(" She can use your mouse and keyboard.");
             }
             detail.push_str(if self.keep_open {
-                " Access stays open between replies until you stop it, lock the PC or disconnect."
+                " Sharing continues between replies until you stop, lock the PC or disconnect."
             } else {
                 " Access ends with this run, within five minutes."
             });
         }
         let status = if self.active {
             if self.keep_open {
-                "Access stays open between replies. Use Stop access to take over.".into()
+                if self.selected.is_some() {
+                    "Ongoing"
+                } else {
+                    "Shared between replies"
+                }
+                .into()
             } else {
-                format!(
-                    "Access allowed · {seconds} seconds remaining. Use Stop access to take over."
-                )
+                format!("{seconds}s left")
             }
         } else {
             format!("This request expires in {seconds} seconds.")
         };
         let selected = self
             .selected
-            .map(|i| {
-                format!(
-                    "{} · {}",
-                    self.windows[i].label(),
-                    if self.control {
-                        "View and control"
-                    } else {
-                        "View only"
-                    }
-                )
-            })
+            .map(|i| self.windows[i].label())
             .unwrap_or_default();
         let permission = if !self.control || self.displays {
             ""
         } else if self.whole {
             "Allow Mira to click and type across apps on my primary display."
         } else {
-            "Allow Mira to bring this window forward while clicking or typing."
+            "Bring this window forward to click and type. Leave unchecked for background clicks only."
         };
         let windows = self
             .windows

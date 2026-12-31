@@ -891,7 +891,83 @@ export type Input4 =
           action: "type";
           observationId: string;
           text: string;
+      }
+    | {
+          action: "move";
+          observationId: string;
+          x: number;
+          y: number;
+      }
+    | {
+          action: "double_click";
+          observationId: string;
+          x: number;
+          y: number;
+      }
+    | {
+          action: "right_click";
+          observationId: string;
+          x: number;
+          y: number;
+      }
+    | {
+          action: "scroll";
+          direction: Direction1;
+          observationId: string;
+          ticks: number;
+          x: number;
+          y: number;
+      }
+    | {
+          action: "drag";
+          observationId: string;
+          toX: number;
+          toY: number;
+          x: number;
+          y: number;
+      }
+    | {
+          action: "press";
+          key: Key1;
+          observationId: string;
+      }
+    /**
+     * Show the operator where to look. Never moves the system pointer.
+     */
+    | {
+          action: "point";
+          observationId: string;
+          x: number;
+          y: number;
+      }
+    /**
+     * Outline a region of the observed frame, without sending input.
+     */
+    | {
+          action: "highlight";
+          height: number;
+          observationId: string;
+          width: number;
+          x: number;
+          y: number;
       };
+export type Direction1 = "up" | "down" | "left" | "right";
+export type Key1 =
+    | "enter"
+    | "tab"
+    | "shift_tab"
+    | "escape"
+    | "space"
+    | "backspace"
+    | "delete"
+    | "home"
+    | "end"
+    | "page_up"
+    | "page_down"
+    | "left"
+    | "right"
+    | "up"
+    | "down";
 export type Mode1 = "view" | "control";
 export type Status1 =
     | {
@@ -1520,7 +1596,7 @@ export type Asked = {
     requestId: string;
     state: "awaiting_answer";
 };
-export type Direction1 = "ascending" | "descending";
+export type Direction2 = "ascending" | "descending";
 export type Period = "7d" | "30d" | "90d";
 /**
  * The model work moves to when its own model cannot run it, as a list of one model or
@@ -1983,7 +2059,7 @@ export type ChangeFilter =
     | "automated"
     | "incidents"
     | "issues";
-export type Direction2 = "ascending" | "descending";
+export type Direction3 = "ascending" | "descending";
 export type ArrayOf_Match = {
     detail: string;
     key: string;
@@ -2390,7 +2466,7 @@ export interface ToolContracts {
         output: Effect;
     };
     mira_computer_observe: {
-        input: Empty;
+        input: Observe;
         output: Observation;
     };
     mira_computer_wait: {
@@ -6037,24 +6113,68 @@ export interface Exchange {
 }
 export interface Effect {
     effect: "confirmed" | "partial" | "unverified" | "refused";
+    observation?: {
+        background?: boolean | null;
+        /**
+         * @minItems 1
+         * @maxItems 1
+         */
+        content?:
+            | [
+                  {
+                      data: string;
+                      mediaType: "image/png" | "image/jpeg";
+                      type: "image";
+                  },
+                  ...{
+                      data: string;
+                      mediaType: "image/png" | "image/jpeg";
+                      type: "image";
+                  }[],
+              ]
+            | null;
+        coordinateInput?: boolean | null;
+        /**
+         * @maxItems 200
+         */
+        elements?:
+            | {
+                  label: string;
+                  role: string;
+                  token: string;
+              }[]
+            | null;
+        height?: number | null;
+        observationId: string;
+        width?: number | null;
+    } | null;
+}
+export interface Observe {
+    /**
+     * Prefer labeled controls for a single window. Fall back to a fresh frame when needed.
+     */
+    elementsOnly?: boolean;
 }
 export interface Observation {
+    background?: boolean | null;
     /**
      * @minItems 1
      * @maxItems 1
      */
-    content: [
-        {
-            data: string;
-            mediaType: "image/png" | "image/jpeg";
-            type: "image";
-        },
-        ...{
-            data: string;
-            mediaType: "image/png" | "image/jpeg";
-            type: "image";
-        }[],
-    ];
+    content?:
+        | [
+              {
+                  data: string;
+                  mediaType: "image/png" | "image/jpeg";
+                  type: "image";
+              },
+              ...{
+                  data: string;
+                  mediaType: "image/png" | "image/jpeg";
+                  type: "image";
+              }[],
+          ]
+        | null;
     coordinateInput?: boolean | null;
     /**
      * @maxItems 200
@@ -6066,9 +6186,9 @@ export interface Observation {
               token: string;
           }[]
         | null;
-    height: number;
+    height?: number | null;
     observationId: string;
-    width: number;
+    width?: number | null;
 }
 export interface Wait1 {
     requestMode?: Mode1 | null;
@@ -8582,7 +8702,7 @@ export interface Cursor6 {
     value: number | string | boolean | null;
 }
 export interface Sort1 {
-    direction: Direction1;
+    direction: Direction2;
     id: string;
 }
 export interface Page15 {
@@ -12193,7 +12313,7 @@ export interface View2 {
     sort?: Sort2 | null;
 }
 export interface Sort2 {
-    direction: Direction2;
+    direction: Direction3;
     id: string;
 }
 export interface SavedViews {

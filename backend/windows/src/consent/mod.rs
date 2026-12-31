@@ -1,3 +1,4 @@
+mod guide;
 mod request;
 mod window;
 use crate::{
@@ -57,7 +58,12 @@ enum Decision {
 }
 fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Result<()> {
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+    let previous = unsafe { GetForegroundWindow() };
     let window = Window::new(&state)?;
+    // Window creation established this thread's message queue. Wake the UI as
+    // soon as a permit check or guide arrives, even when no frame is animating.
+    let owner = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+    let mut mark: Option<guide::Guide> = None;
     state.inventory()?;
     // The permit monitor and the current command can each have one check in flight.
     // Each check needs its own reply. Stop if both queue slots are already full.
@@ -91,9 +97,13 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
         let mut reader = io::stdin().lock();
         let mut sequence = initialized;
         while let Ok(Some(message)) = protocol::read(&mut reader, &mut sequence, 8192) {
-            if protocol::keys(&message.params, &[]).is_err()
-                || message.method != "check"
-                || checks.try_send(message.id).is_err()
+            if !matches!(
+                message.method.as_str(),
+                "check" | "point" | "highlight" | "feedback"
+            ) || message.method == "check"
+                && protocol::keys(&message.params, &[]).is_err()
+                || checks.try_send(message).is_err()
+                || unsafe { PostThreadMessageW(owner, WM_NULL, 0, 0) } == 0
             {
                 break;
             }
@@ -191,21 +201,32 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
                 return Ok(());
             }
             if let Some(target) = state.select(&action)? {
+                window.title(&state);
+                window.share(&state, previous, dialog.is_some())?;
                 life.touch()?;
                 life.send(
                     &json!({"method":"consent/selected","params":{"target":target}}),
                 )?;
-                window.title(&state);
                 refresh = true;
             }
         }
-        while let Ok(id) = requests.try_recv() {
+        if mark.as_mut().is_some_and(|m| !m.tick()) {
+            mark = None
+        }
+        while let Ok(request) = requests.try_recv() {
             if !state.active {
                 return Ok(());
             }
             state.check()?;
             life.touch()?;
-            life.send(&json!({"id":id,"result":{"ready":true}}))?;
+            let result = if request.method == "check" {
+                json!({"ready":true})
+            } else {
+                drop(mark.take());
+                mark = guide::Guide::show(&state, &request.method, request.params);
+                json!({"effect":if mark.is_some() {"confirmed"}else{"refused"}})
+            };
+            life.send(&json!({"id":request.id,"result":result}))?;
         }
         let now = Instant::now();
         if now >= next || refresh {
@@ -221,7 +242,17 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
             }
             next = now + Duration::from_millis(250);
         }
-        thread::sleep(Duration::from_millis(10));
+        let wait_ms = if mark.is_some() { 12 } else { 80 };
+        // Always service Stop, lock and session notifications before requests.
+        unsafe {
+            MsgWaitForMultipleObjectsEx(
+                0,
+                null_mut(),
+                wait_ms,
+                QS_ALLINPUT,
+                MWMO_INPUTAVAILABLE,
+            );
+        }
     }
     Ok(())
 }
