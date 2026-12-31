@@ -39,9 +39,11 @@ pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 // Warm protocol, mirrored in backend/computer/src/driver/session/capture.rs:
 //   request:  "MWQ1" + 16-byte nonce
 //   response: "MWR1" + echoed nonce + little-endian u32 PNG length + PNG
-// There is no error response: any failure ends the process.
+//   moving:   "MWB1" + echoed nonce + little-endian zero, no image
+// All other failures terminate the helper.
 const REQUEST_MAGIC: &[u8; 4] = b"MWQ1";
 const RESPONSE_MAGIC: &[u8; 4] = b"MWR1";
+const BUSY_MAGIC: &[u8; 4] = b"MWB1";
 const REQUEST_BYTES: usize = 20;
 // Longer than the parent's reuse limit, so the parent never races this exit.
 const IDLE_LIMIT: Duration = Duration::from_secs(60);
@@ -175,7 +177,7 @@ fn capture(
     target: &Target,
     gpu: &Gpu,
     connected: impl Fn() -> Result<()>,
-) -> Result<Vec<u8>> {
+) -> Result<Option<Vec<u8>>> {
     target.check()?;
     if !GraphicsCaptureSession::IsSupported()? {
         return Err("Window capture unavailable".into());
@@ -189,9 +191,12 @@ fn capture(
     let (w, h) = dimensions(&bounds);
     let whole = dimensions(&outer) == size_pair;
     let visible = (w, h) == size_pair;
-    if !(whole || visible)
-        || whole && visible && (bounds.left, bounds.top) != (outer.left, outer.top)
-    {
+    // DWM and Windows Graphics Capture can observe different steps
+    // of a resize, even when both caller-side bounds checks agree.
+    if !(whole || visible) {
+        return Ok(None);
+    }
+    if whole && visible && (bounds.left, bounds.top) != (outer.left, outer.top) {
         return Err("Unknown window capture origin".into());
     }
     let origin = if whole { outer } else { bounds };
@@ -231,7 +236,10 @@ fn capture(
         std::thread::sleep(Duration::from_millis(5));
     };
     if frame.ContentSize()? != size {
-        return Err("Window resized".into());
+        frame.Close()?;
+        session.Close()?;
+        pool.Close()?;
+        return Ok(None);
     }
     let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
     let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
@@ -285,9 +293,10 @@ fn capture(
     pool.Close()?;
     target.check()?;
     if item.Size()? != size || target.bounds()? != (bounds, outer) {
-        return Err("Window geometry changed".into());
+        return Ok(None);
     }
     image::encode(&pixels, width, height, false, 1792 * 1024)?
+        .map(Some)
         .ok_or_else(|| "PNG exceeds capture budget".into())
 }
 fn pending(input: &File) -> Result<usize> {
@@ -348,7 +357,11 @@ fn serve(target: &Target, mut gpu: Gpu) -> Result<()> {
         unsafe { gpu.context.Flush() };
         target.check()?;
         let mut header = Vec::with_capacity(24);
-        header.extend_from_slice(RESPONSE_MAGIC);
+        let (magic, bytes) = match bytes {
+            Some(bytes) => (RESPONSE_MAGIC, bytes),
+            None => (BUSY_MAGIC, Vec::new()),
+        };
+        header.extend_from_slice(magic);
         header.extend_from_slice(&nonce);
         header.extend_from_slice(&u32::try_from(bytes.len())?.to_le_bytes());
         output.write_all(&header)?;
@@ -413,7 +426,7 @@ pub fn run() -> Result<()> {
     if warm {
         return serve(&target, gpu);
     }
-    let bytes = capture(&target, &gpu, || Ok(()))?;
+    let bytes = capture(&target, &gpu, || Ok(()))?.ok_or("Window geometry changed")?;
     target.check()?;
     io::stdout().lock().write_all(&bytes)?;
     Ok(())

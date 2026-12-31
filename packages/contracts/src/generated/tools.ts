@@ -1015,6 +1015,9 @@ export type ReadResult =
       }
     | {
           comparison: "expired";
+      }
+    | {
+          unavailable: "window";
       };
 export type Mode1 = "view" | "control";
 /**

@@ -156,8 +156,8 @@ impl Grant<'_> {
                 {
                     return Err(Failure::Rejected);
                 }
-                if observe && self.request.keep_open && driver.rotate_due() {
-                    driver.close().await?;
+                if observe && driver.rotate_due() {
+                    driver.close_worker().await?;
                     self.check(surface).await?;
                     driver.open(self.device, &selection).await?;
                     self.check(surface).await?;
@@ -166,6 +166,7 @@ impl Grant<'_> {
                 let mut result = driver
                     .perform(&command.operation, surface, &selection)
                     .await?;
+                let delivered = Instant::now();
                 self.check(surface).await?;
                 // Inspect on the PC, without another model turn. Never repeat an
                 // action on an uncertain result. Guide marks do not send input.
@@ -177,7 +178,13 @@ impl Grant<'_> {
                     )
                     && !driver.rotate_due()
                 {
-                    result["observation"] = driver
+                    // Let the window process queued Windows input. Count the
+                    // permit round trip towards this short repaint interval.
+                    if result["effect"] == "unverified" {
+                        tokio::time::sleep_until(delivered + Duration::from_millis(32))
+                            .await;
+                    }
+                    let after = driver
                         .observe(
                             &selection,
                             host::Read::AfterInput {
@@ -186,6 +193,11 @@ impl Grant<'_> {
                         )
                         .await?;
                     self.check(surface).await?;
+                    // A minimized or resizing target cannot provide a stable
+                    // readback. The reported input effect still matters.
+                    if after.get("unavailable").is_none() {
+                        result["observation"] = after;
+                    }
                 }
                 let unknown = result["effect"] == "unknown";
                 let mut receipt = self.binding();
