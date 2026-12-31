@@ -711,7 +711,7 @@ impl Claim {
              WHERE id=$1 AND owner=$3",
         )
         .bind(self.chat)
-        .bind(state=="completed")
+        .bind(state=="completed" && !answer.local_turn)
         .bind(&self.owner)
         .bind(title)
         .execute(&mut *tx)

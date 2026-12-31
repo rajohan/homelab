@@ -84,6 +84,8 @@ pub(in crate::mira) struct Reply {
     parts: Vec<Part>,
     characters: usize,
     pub dirty: bool,
+    /// The turn is in chat history but absent from the provider's saved thread.
+    pub local_turn: bool,
     /// Set when the provider said the model cannot run the work, rather than that the
     /// work failed.
     pub unavailable: Option<super::Unavailable>,
