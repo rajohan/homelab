@@ -7,15 +7,24 @@ import { useRef, useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
+import type { CallCardState } from "./call/callReply";
 
 /**
  * Collect one answer at a time while preserving drafts during navigation. The answers go
  * back to the agent whose turn asked, or to Mira.
  * @returns Immediate choice actions and a right-aligned send action for free text.
  */
-export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }) {
-    const [index, setIndex] = useState(0);
-    const [answers, setAnswers] = useState(() => new Map<string, string>());
+export function QuestionReview({
+    proposal,
+    spoken,
+}: {
+    readonly proposal: MiraProposal;
+    readonly spoken?: CallCardState;
+}) {
+    const [index, setIndex] = useState(spoken?.answers.size ?? 0);
+    const [answers, setAnswers] = useState(
+        () => new Map<string, string>(spoken?.answers)
+    );
     const [writing, setWriting] = useState(false);
     const legend = useRef<HTMLLegendElement>(null);
     const field = useRef<HTMLTextAreaElement>(null);
@@ -25,6 +34,7 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
             id: proposal.id,
             inputHash: proposal.inputHash,
             answers: values,
+            ...(spoken?.answers.size ? { call: spoken.call } : {}),
         })
     );
     const request = proposal.input;

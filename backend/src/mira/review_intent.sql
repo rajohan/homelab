@@ -20,7 +20,7 @@ WITH active AS (
                 JOIN mira_messages next ON next.id=i.id AND next.conversation_id=c.id
                 WHERE i.run_id=r.id AND i.owner=r.owner AND i.conversation_id=c.id
                   AND i.state='delivered' AND NOT i.handoff AND next.created_at>d.finished_at
-                  AND next.role='user' AND next.sender IS NULL AND next.state='completed'
+                  AND next.role='user' AND next.sender IS NULL AND next.speech_id IS NULL AND next.state='completed'
             )
       )
       AND r.manual AND r.automation_id IS NULL
@@ -44,7 +44,7 @@ WITH active AS (
     FROM active a JOIN mira_chat_inputs i ON i.run_id=a.run AND i.owner=a.owner
     JOIN mira_messages m ON m.id=i.id AND m.conversation_id=a.chat
     WHERE i.conversation_id=a.chat AND i.state='delivered' AND NOT i.handoff
-      AND m.id<>a.root AND m.role='user' AND m.sender IS NULL AND m.state='completed'
+      AND m.id<>a.root AND m.speech_id IS NULL AND m.role='user' AND m.sender IS NULL AND m.state='completed'
     ORDER BY created_at DESC,id DESC LIMIT 21
 )
 SELECT a.version,a.provider,a.model,a.input_hash,a.epoch,

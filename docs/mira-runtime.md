@@ -567,8 +567,18 @@ settings. A client delegation uses
 recent caller words from the input transcript. It follows the chat's model, partner,
 fallback, specialist and permission settings. External actions such as sending mail
 require a one-use decision even in channels, task chats and delegated work.
-Chat handles questions and approvals.
-A spoken yes cannot confirm a pending action or record a verified decision.
+Mira asks one question at a time. Both tap and voice use the chat's pending
+request, argument hash, permissions and existing verification requirements.
+Only a single recent request from the current call's work is eligible for speech.
+The browser waits for the spoken question and a separate caller turn. It sends the
+caller's own words as answers. Only a clear approval or rejection in Norwegian
+or English within 30 seconds can decide a change. The call must show private
+arguments locally before accepting a spoken decision. A change of request or
+muting invalidates the question. Starting to answer by hand takes precedence.
+
+The microphone does not identify speakers. A nearby voice can answer or approve
+an action. A confirmed decision applies only to that request. Speech grants no
+lasting permission and never counts as a verified Knowledge decision.
 The client tracks the original request and returns only a brief public answer
 to the call. If the chat needs input or the result is uncertain, inspect it there.
 Hanging up leaves accepted work in Chat. Use **Stop** there to cancel it.
@@ -577,7 +587,7 @@ Each speaker's words appear as a text message marked with a phone icon.
 **Chat settings → Save calls as chat messages** is on by default and applies
 to new calls in that chat across devices. Saved speech is searchable history
 subject to the chat’s context settings.
-Speech alone never queues work or generates unread replies. Each utterance has a
+Saving a transcript never queues work or generates unread replies. Each utterance has a
 stable identifier shared by the saved message and any delegated request. The browser
 sends completed messages in batches and flushes remaining text on hang-up. After a
 connection failure, retry unsaved text before dismissing the call. Abruptly closing

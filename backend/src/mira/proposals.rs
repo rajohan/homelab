@@ -12,6 +12,7 @@ struct Decision {
     #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
     input_hash: String,
     approve: bool,
+    call: Option<voice::Check>,
 }
 
 pub(super) const OPS: &[Operation] = &[Operation::operator::<Decision>(
@@ -340,6 +341,10 @@ pub(super) async fn decide(
         ));
     }
     let payload = payload.ok_or_else(changed)?;
+    if let Some(call) = &decision.call {
+        call.require_card(&mut tx, owner, decision.id, &hash)
+            .await?;
+    }
     let mut retained = None;
     let (result, message) = if !decision.approve {
         if payload["oneUse"] == true
@@ -453,6 +458,11 @@ pub(super) async fn decide(
                 return Err(Error::bad("Answer this question using its answer form."));
             }
         }
+    };
+    let message = if decision.call.is_some() {
+        format!("{message} Decision received by voice.")
+    } else {
+        message
     };
     sqlx::query("UPDATE mira_tool_receipts SET state=$2,proposal=$3,message=$4,finished_at=clock_timestamp() WHERE id=$1")
         .bind(decision.id)

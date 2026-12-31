@@ -15,6 +15,8 @@ export interface SpokenLine {
     readonly speaker: Speaker;
 }
 
+export type CallerTurn = SpokenLine & { readonly start: number; readonly end: number };
+
 const gap = 2400;
 const maxLength = 32_000;
 
@@ -110,7 +112,7 @@ export class CallTranscript {
      * @param offset - Delegation boundary, or infinity on hang-up.
      * @returns The exact spoken request for one delegation, if complete and recent.
      */
-    collect(save?: (line: SpokenLine) => void, offset?: number): SpokenLine | undefined {
+    collect(save?: (line: SpokenLine) => void, offset?: number): CallerTurn | undefined {
         if (offset !== undefined && offset <= this.through) return;
         const now = this.latestEnd + performance.now() - this.latestAt;
         const cutoff = offset ?? now - 5500;
@@ -124,7 +126,7 @@ export class CallTranscript {
             if (open) count = this.parts.indexOf(open.first);
         }
         const ready = groups(this.parts.splice(0, count));
-        let request: SpokenLine | undefined;
+        let request: CallerTurn | undefined;
         for (const group of ready) {
             const { first } = group;
             const line = {
@@ -141,7 +143,7 @@ export class CallTranscript {
                     first.start_ms > this.through &&
                     !group.clipped &&
                     line.text.length <= 8000
-                        ? line
+                        ? { ...line, start: first.start_ms, end: group.end }
                         : undefined;
         }
         if (offset !== undefined) this.through = offset;

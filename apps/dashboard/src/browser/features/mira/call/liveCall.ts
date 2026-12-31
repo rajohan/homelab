@@ -14,6 +14,7 @@ import {
     type VideoSource,
 } from "./callMedia";
 import { CallNotes } from "./callNotes";
+import type { CallCardState } from "./callReply";
 import { watchCallSession } from "./callSession";
 import { CallTranscript } from "./callTranscript";
 import { CallWork } from "./callWork";
@@ -42,6 +43,7 @@ const initial = {
     sharing: undefined as Sharing | undefined,
     capturing: undefined as VideoSource | undefined,
     work: "",
+    card: undefined as CallCardState | undefined,
     error: "",
     noteFailed: false,
 };
@@ -102,7 +104,12 @@ export class LiveCall {
                 return request;
             },
             (kind, id, text) => this.append(kind, id, text),
-            (status) => this.update({ work: status })
+            (status, card) => this.update({ work: status, card }),
+            () =>
+                this.state.phase === "live" &&
+                !this.state.muted &&
+                !this.state.audioBlocked &&
+                !this.media.signal.aborted
         );
     }
 
@@ -153,6 +160,7 @@ export class LiveCall {
         watchCallSession(this.queries, signal, () => {
             this.update({
                 phase: "ended",
+                card: undefined,
                 sharing: undefined,
                 capturing: undefined,
                 noteFailed: false,
@@ -260,9 +268,15 @@ export class LiveCall {
     async play() {
         try {
             await this.audio.play();
-            this.update({ audioBlocked: false });
+            if (this.state.audioBlocked) {
+                this.update({ audioBlocked: false });
+                this.work.audioChanged();
+            }
         } catch {
-            if (!this.media.signal.aborted) this.update({ audioBlocked: true });
+            if (!this.media.signal.aborted) {
+                this.update({ audioBlocked: true });
+                this.work.audioChanged();
+            }
         }
     }
 
@@ -272,6 +286,7 @@ export class LiveCall {
         const muted = !this.state.muted;
         for (const track of this.mic?.getAudioTracks() ?? []) track.enabled = !muted;
         this.update({ muted });
+        this.work.audioChanged();
     }
 
     /** Use a caller-selected video source on the existing call.
@@ -298,16 +313,19 @@ export class LiveCall {
     private append(kind: string, id: string | null, content: string) {
         if (this.media.signal.aborted || this.channel?.readyState !== "open") return;
         try {
+            const event = crypto.randomUUID();
             this.channel.send(
                 JSON.stringify({
                     type: "session." + kind + ".append",
-                    event_id: crypto.randomUUID(),
+                    event_id: event,
                     delegation_id: id,
                     content,
                 })
             );
+            return event;
         } catch {
             void this.finish("Call disconnected.");
+            return;
         }
     }
 
@@ -381,7 +399,13 @@ export class LiveCall {
                     const caller = message.type === "session.input_transcript.delta";
                     const speaker = caller ? "caller" : "mira";
                     this.words.append(speaker, fragment);
+                    this.work.observe(caller, fragment);
                     this.notify();
+                    break;
+                }
+                case "session.commentary.appended": {
+                    if (v.is(v.object({ client_event_id: v.string() }), message))
+                        this.work.acknowledge(message.client_event_id);
                     break;
                 }
                 case "session.delegation.created": {
@@ -439,7 +463,7 @@ export class LiveCall {
         if (this.media.signal.aborted) return;
         const live = this.state.phase === "live";
         this.silence();
-        this.update({ phase: "ending" });
+        this.update({ phase: "ending", card: undefined });
         if (live && this.channel?.readyState === "open") {
             try {
                 this.channel.send(
@@ -467,7 +491,13 @@ export class LiveCall {
         this.channel?.close();
         this.peer?.close();
         const seconds = this.elapsed();
-        this.update({ phase: "ending", seconds, error, audioBlocked: false });
+        this.update({
+            phase: "ending",
+            seconds,
+            error,
+            audioBlocked: false,
+            card: undefined,
+        });
         this.words.collect(this.notes?.append, Infinity);
         const saved = !this.notes || (await this.notes.save(this.lifetime.signal));
         this.update({ phase: "ended", noteFailed: !saved });

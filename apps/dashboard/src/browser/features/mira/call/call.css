@@ -207,6 +207,37 @@
             var(--color-surface-heading);
     }
 }
+.mira-call-card {
+    margin: 0 0.75rem 0.75rem;
+    padding: 0.875rem;
+    background: var(--color-surface-card);
+    border: 1px solid var(--color-primary-700);
+    border-radius: 0.875rem;
+    overflow-wrap: anywhere;
+    min-width: 0;
+    container: call-card / inline-size;
+    & [aria-label="Review proposed change"] dl {
+        background: var(--color-surface-panel);
+    }
+}
+@container call-card (width < 17rem) {
+    .mira-call-decide button:not([aria-busy="true"]) svg {
+        display: none;
+    }
+}
+.mira-call[data-prompt] {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: hidden;
+    & .mira-call-card {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+    &:not([data-compact]) {
+        max-height: min(52dvh, 27rem);
+    }
+}
 .mira-call-body {
     display: flex;
     align-items: center;
@@ -361,6 +392,32 @@
     & .mira-call-preview[data-expanded] {
         width: 100%;
         height: clamp(4rem, 40dvh - 5.75rem, 10rem);
+    }
+}
+.mira-call[data-compact][data-prompt] {
+    justify-content: safe center;
+    & .mira-call-body {
+        gap: 0.75rem;
+        padding: 1rem 0.75rem;
+        flex-shrink: 0;
+    }
+    & .mira-call-now {
+        gap: 0.875rem;
+        flex-direction: row;
+        text-align: left;
+    }
+    & .mira-call-pulse {
+        width: 2.75rem;
+        height: 2.75rem;
+        box-shadow: inset 0 0 0 1px #83b3fa45;
+        & .mira-wave {
+            height: 1.25rem;
+            gap: 3px;
+        }
+    }
+    & .mira-call-preview {
+        width: 5rem;
+        border-radius: 0.5rem;
     }
 }
 .mira-call[data-compact] {

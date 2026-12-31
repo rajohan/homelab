@@ -98,6 +98,8 @@ function onVisibilityChange(notify: () => void) {
 const pageVisible = () => !document.hidden;
 const NO_REACTIONS: readonly MiraReaction[] = [];
 
+const withoutCall = () => () => {};
+
 /**
  * Send durable messages, observe streamed text and stop or manage an owned conversation.
  * @returns A responsive chat panel with shared controls and viewport-bounded dialogs.
@@ -156,6 +158,9 @@ export function ChatPanel({
     const navigate = useNavigate();
     const identity = useIdentityClient();
     const { call } = useContext(CallContext);
+    const callRequest = useSyncExternalStore(call?.subscribe ?? withoutCall, () =>
+        call?.id === id && !compact ? call.snapshot().card?.proposal.id : undefined
+    );
     const [voice] = useState(
         () =>
             new MiraVoiceConnection(id, identity, () => {
@@ -518,7 +523,14 @@ export function ChatPanel({
                 },
             ],
         });
-    const waiting = [...connections, ...failures, ...computer, ...requests.items];
+    const waiting = [
+        ...connections,
+        ...failures,
+        ...computer,
+        ...requests.items.filter(
+            (item) => !callRequest || item.id !== `proposal:${callRequest}`
+        ),
+    ];
     const attention = <AttentionSlot items={waiting} preferred={focusRequest} />;
 
     const callBar = !compact && call?.id === id && <CallPanel call={call} />;

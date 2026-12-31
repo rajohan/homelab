@@ -161,6 +161,14 @@ struct Answer {
     id: Uuid,
     input_hash: String,
     answers: BTreeMap<String, String>,
+    call: Option<CallAnswer>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CallAnswer {
+    request: voice::Check,
+    lines: BTreeMap<String, Uuid>,
 }
 
 pub(super) const OPS: &[Operation] = &[
@@ -381,6 +389,17 @@ pub(super) async fn answer(
         ));
     }
     let request = Request::normalize(row.try_get("proposal")?)?;
+    if let Some(call) = &q.call {
+        call.request
+            .require_card(&mut tx, owner, q.id, &q.input_hash)
+            .await?;
+        if call.lines.is_empty()
+            || call.lines.keys().any(|key| !q.answers.contains_key(key))
+            || call.lines.values().collect::<HashSet<_>>().len() != call.lines.len()
+        {
+            return Err(Error::bad("Each spoken answer needs its own utterance."));
+        }
+    }
     if q.answers.len() != request.questions.len() {
         return Err(Error::bad("Answer every question before submitting."));
     }
@@ -398,6 +417,15 @@ pub(super) async fn answer(
             .answers
             .get(&item.id)
             .ok_or_else(|| Error::bad("Answer every question before submitting."))?;
+        let line = q.call.as_ref().and_then(|call| call.lines.get(&item.id));
+        let in_transcript = if let Some(line) = line {
+            sqlx::query_scalar::<_,bool>(
+                "SELECT EXISTS(SELECT FROM mira_messages WHERE conversation_id=$1 AND speech_id=$2
+                    AND role='user' AND state='completed' AND content=$3)"
+            ).bind(chat).bind(line).bind(answer).fetch_one(&mut *tx).await?
+        } else {
+            false
+        };
         for (role, body) in [("assistant", &item.title), ("user", answer)] {
             let mut part = json!({"id":Uuid::now_v7(),"offset":text.chars().count(),"createdAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"role":role});
             // A question names the agent that asked it. Mira's own questions name none.
@@ -405,6 +433,9 @@ pub(super) async fn answer(
                 && let Some(agent) = &original
             {
                 part["agent"] = json!(agent);
+            }
+            if in_transcript {
+                part["inTranscript"] = json!(true);
             }
             parts.push(part);
             // Keep the note inside the first assistant span. In particular, it
@@ -417,13 +448,20 @@ pub(super) async fn answer(
                 text.push_str("\n\n");
             }
             text.push_str(body);
+            if role == "assistant" && line.is_some() && !item.options.is_empty() {
+                // Keep the choices for replies such as "the second one".
+                for (i, option) in item.options.iter().enumerate() {
+                    text.push_str(&format!("\n{}. {option}", i + 1));
+                }
+            }
             text.push_str("\n\n");
         }
     }
     steering::send_response(&mut tx, owner, chat, q.id, text, Some(&asker)).await?;
-    sqlx::query("UPDATE mira_messages SET parts=$1 WHERE conversation_id=$2 AND id IN
+    // Mark the whole response as speech, including queued continuations.
+    sqlx::query("UPDATE mira_messages SET parts=$1,speech_id=$5 WHERE conversation_id=$2 AND id IN
              (SELECT user_message_id FROM mira_runs WHERE request_key=$3 AND owner=$4 UNION SELECT id FROM mira_chat_inputs WHERE request_key=$3 AND owner=$4)")
-        .bind(json!(parts)).bind(chat).bind(&key).bind(owner).execute(&mut *tx).await?;
+        .bind(json!(parts)).bind(chat).bind(&key).bind(owner).bind(q.call.map(|_|q.id)).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM mira_messages WHERE conversation_id=$1 AND id=$2 AND role='assistant' AND attachment_ids='[]'::jsonb").bind(chat).bind(q.id).execute(&mut *tx).await?;
     let answers = serde_json::to_string(&q.answers.iter().collect::<Vec<_>>())?;
     sqlx::query("UPDATE mira_tool_receipts SET state='succeeded',message=$2,command_record=$3,proposal=NULL,finished_at=clock_timestamp() WHERE id=$1").bind(q.id).bind(answers).bind(request.activity(true)).execute(&mut *tx).await?;

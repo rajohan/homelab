@@ -511,6 +511,11 @@ impl RunPrincipal {
                 SELECT FROM limits l JOIN mira_runs parent ON parent.id=l.parent_run_id AND parent.owner=l.owner
                 JOIN mira_messages request ON request.id=parent.user_message_id AND request.conversation_id=parent.conversation_id
                 WHERE request.speech_id IS NOT NULL
+            ) OR EXISTS(
+                SELECT FROM (SELECT r.id UNION ALL SELECT parent_run_id FROM limits) source
+                JOIN mira_chat_inputs i ON i.run_id=source.id AND i.owner=r.owner
+                JOIN mira_messages m ON m.id=i.id AND m.conversation_id=i.conversation_id
+                WHERE i.state='delivered' AND m.speech_id IS NOT NULL
             )) AS from_call,r.task_id,r.automation_id,r.automation_kind,r.budget_seconds,
             EXISTS(SELECT FROM mira_messages input WHERE input.id=r.user_message_id
               AND input.conversation_id=r.conversation_id AND jsonb_typeof(input.work_context->'investigation')='object') AS investigation,
