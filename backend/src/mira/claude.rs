@@ -673,7 +673,7 @@ impl Runtime {
                                                   answer = reply.parts_len();
                                                   progress.stage("working", None);
                                               } else {
-                                                  match continuation::next(pool, principal, &outcome).await? {
+                                                  match continuation::next(pool, claim, principal, &turn, &outcome).await? {
                                                       None => break Leg::Done(outcome),
                                                       Some(continuation::Next::Visual) => break Leg::Again,
                                                       Some(next) => {

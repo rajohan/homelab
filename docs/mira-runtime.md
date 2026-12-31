@@ -415,12 +415,13 @@ abort race. Record results against the runtime version being qualified.
 ## Visual tool output
 
 The [visual adapter](../backend/src/mira/runtime/visual.rs) turns a browser or
-computer observation into a text item followed by one validated PNG or JPEG.
+computer observation with pixels into text and one validated PNG or JPEG.
+Windows controls-only reads and local comparisons return text alone.
 Text that resembles JSON stays text. The [Codex adapter](../backend/src/mira/codex/mod.rs)
 passes images as `inputImage` data URLs. It never fetches a URL or reads a
 caller-supplied file to assemble a tool result.
 
-Each observation carries one image of up to two MiB, dimensions up to 8192 per side and at most 16,777,216 pixels. The Rust adapter bounds metadata to 256 KiB and the serialized result to three MiB. The `imagesize` crate checks the format and dimensions from image headers. This is a metadata
+Each image can be up to two MiB, 8192 pixels per side and 16,777,216 pixels in total. The Rust adapter bounds metadata to 256 KiB and the serialized result to three MiB. The `imagesize` crate checks the format and dimensions from image headers. This is a metadata
 and resource boundary, not a guarantee that every compressed image can decode.
 Invalid output produces a fixed failure response without returning input bytes.
 Cancellation is checked after the host tool completes, before images are emitted.
@@ -491,9 +492,10 @@ images, the tool result asks for a completed model turn and the next screen obse
 is refused until then. The executor continues the same product run once the provider
 has dropped the earlier images: Codex compacts its thread, and Claude starts a new
 process. No existing action is replayed. Maintenance never starts while a tool or
-provider turn is active. A run that observed the operator's screen and has not finished
-assistance continues the same way while the operator's assistance goes on, and the
-instruction to finish it is given to both providers.
+provider turn is active. Both providers can request [a bounded watch](mira-computer.md#computer-access-protocol)
+after an observation. A watch compares content on the PC. The operator's next
+message, a change or the deadline can resume the model. Keeping the PC shared
+between replies does not schedule another turn.
 
 Chat distinguishes connection setup, context preparation and native compaction. `Compacting context…` is reported only after maintenance selects a compaction path or Codex emits a `contextCompaction` item; completion returns the status to ordinary work. Both pre-turn maintenance and automatic compaction during a model turn feed the same persisted activity used by web and Windows.
 

@@ -968,6 +968,54 @@ export type Key1 =
     | "right"
     | "up"
     | "down";
+/**
+ * A comparison never returns control handles, coordinates or pixels.
+ */
+export type ReadResult =
+    | {
+          background?: boolean | null;
+          /**
+           * @minItems 1
+           * @maxItems 1
+           */
+          content?:
+              | [
+                    {
+                        data: string;
+                        mediaType: "image/png" | "image/jpeg";
+                        type: "image";
+                    },
+                    ...{
+                        data: string;
+                        mediaType: "image/png" | "image/jpeg";
+                        type: "image";
+                    }[],
+                ]
+              | null;
+          coordinateInput?: boolean | null;
+          /**
+           * @maxItems 200
+           */
+          elements?:
+              | {
+                    label: string;
+                    role: string;
+                    token: string;
+                }[]
+              | null;
+          height?: number | null;
+          observationId: string;
+          width?: number | null;
+      }
+    | {
+          comparison: "changed";
+      }
+    | {
+          comparison: "unchanged";
+      }
+    | {
+          comparison: "expired";
+      };
 export type Mode1 = "view" | "control";
 /**
  * New invitations can target one window or the complete display layout.
@@ -2471,7 +2519,7 @@ export interface ToolContracts {
     };
     mira_computer_observe: {
         input: Observe;
-        output: Observation;
+        output: ReadResult;
     };
     mira_computer_wait: {
         input: Wait1;
@@ -2595,7 +2643,7 @@ export interface ToolContracts {
     };
     mira_git_result: {
         input: Poll;
-        output: Observation1;
+        output: Observation;
     };
     mira_git_source: {
         input: Source2;
@@ -6155,44 +6203,17 @@ export interface Effect {
 }
 export interface Observe {
     /**
+     * Compare with the last observation on the PC. Returns only a status and invalidates input.
+     */
+    changesSince?: string | null;
+    /**
      * Prefer labeled controls for a single window. Fall back to a fresh frame when needed.
      */
     elementsOnly?: boolean;
-}
-export interface Observation {
-    background?: boolean | null;
     /**
-     * @minItems 1
-     * @maxItems 1
+     * For an explicit monitoring request, wake the model on a change or after this many seconds.
      */
-    content?:
-        | [
-              {
-                  data: string;
-                  mediaType: "image/png" | "image/jpeg";
-                  type: "image";
-              },
-              ...{
-                  data: string;
-                  mediaType: "image/png" | "image/jpeg";
-                  type: "image";
-              }[],
-          ]
-        | null;
-    coordinateInput?: boolean | null;
-    /**
-     * @maxItems 200
-     */
-    elements?:
-        | {
-              label: string;
-              role: string;
-              token: string;
-          }[]
-        | null;
-    height?: number | null;
-    observationId: string;
-    width?: number | null;
+    watchSeconds?: number | null;
 }
 export interface Wait1 {
     requestMode?: Mode1 | null;
@@ -7207,7 +7228,7 @@ export interface Poll {
     id: string;
     target: Target5;
 }
-export interface Observation1 {
+export interface Observation {
     data: {
         additions: number;
         base: string;

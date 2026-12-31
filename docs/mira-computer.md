@@ -147,7 +147,23 @@ continue between replies and after the task finishes. Stop sharing in Chat or
 on the PC. A disconnected companion, locked PC or unavailable shared window
 ends access. Reconnecting requires new consent.
 
-Requested computer assistance starts continued work only after a successful screen observation, using the selected image-capable model. Retained consent alone never starts observation. The executor waits at least fifteen seconds between continued replies. Each reply has its own timestamped bubble; new messages steer the current turn or its next continuation. `mira_live_assistance_finish` ends work without revoking computer consent. Task-linked chats and automations keep their normal completion rules. This is periodic assistance, not a continuous video stream.
+A single observation does not start a monitoring loop. When the operator
+asks Mira to watch for a change, Mira sets `watchSeconds` (1–120) on the
+observation. After that reply, the authorized run checks for a change on the
+same PC. Each check uses a fresh read in the same mode. Windows compares the
+image and ordered control labels and roles locally, ignoring refreshed tokens.
+The comparison sends only `changed`, `unchanged` or `expired`. It invalidates
+input based on the previous observation. No screenshot stream is maintained.
+
+Checks start after 750 ms and back off to eight seconds. A short-lived change
+between samples can be missed. A clock or animation in the frame can count as a
+change. An unchanged window does not trigger further model turns until the
+requested interval expires. New operator guidance can wake the model earlier.
+On change, Mira needs a fresh observation to inspect the result or send input.
+Another interval needs another explicit watch request. Stopping access, losing
+the grant or finishing with `mira_live_assistance_finish` stops further checks.
+Stopping assistance leaves the operator's sharing choice intact. Task-linked
+chats and automations keep their normal completion rules.
 
 Attachments arriving during assistance wait for a new turn. Unverified tool outcomes
 prevent further continuations and remain visible for review; interrupted work is

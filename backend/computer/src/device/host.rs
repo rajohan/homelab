@@ -6,6 +6,7 @@ use super::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path, time::Duration};
 use tempfile::TempDir;
 use tokio::{sync::mpsc, time::Instant};
@@ -148,14 +149,40 @@ struct Observation {
     from_tree: bool,
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Read {
     Requested { elements_only: bool },
     AfterInput { confirmed: bool },
 }
 
+/// Kept in this grant only. Snapshot IDs and accessibility tokens change on
+/// every read, so compare the visible data rather than their wire encoding.
+struct Baseline {
+    id: Uuid,
+    read: Read,
+    digest: [u8; 32],
+}
+
+fn digest(frame: &Value) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    let mut field = |s: &str| {
+        hash.update((s.len() as u64).to_le_bytes());
+        hash.update(s.as_bytes());
+    };
+    field(&frame["width"].to_string());
+    field(&frame["height"].to_string());
+    field(frame["content"][0]["data"].as_str().unwrap_or_default());
+    for element in frame["elements"].as_array().into_iter().flatten() {
+        field(element["role"].as_str().unwrap_or_default());
+        field(element["label"].as_str().unwrap_or_default());
+    }
+    hash.finalize().into()
+}
+
 pub(super) struct Driver {
     worker: Option<(Rpc, TempDir)>,
     observation: Option<Observation>,
+    baseline: Option<Baseline>,
     opened: Instant,
     last_use: Instant,
 }
@@ -165,6 +192,7 @@ impl Driver {
         Self {
             worker: None,
             observation: None,
+            baseline: None,
             opened: now,
             last_use: now,
         }
@@ -201,6 +229,7 @@ impl Driver {
     }
     pub async fn close(&mut self) -> Result<()> {
         self.observation = None;
+        self.baseline = None;
         if let Some((mut worker, temp)) = self.worker.take() {
             if let Err(error) = worker.close().await {
                 // A process with unconfirmed exit might still own files under this directory.
@@ -220,6 +249,7 @@ impl Driver {
         let (worker, _) = self.worker.as_ref().ok_or(Failure::InvalidReceipt)?;
         self.last_use = Instant::now();
         self.observation = None;
+        self.baseline = None;
         let args = if elements_only {
             json!({"elementsOnly":true})
         } else if matches!(read, Read::AfterInput { .. })
@@ -239,8 +269,32 @@ impl Driver {
             }
             public["background"] = json!(true);
         }
+        self.baseline = Some(Baseline {
+            id: observation.id,
+            read,
+            digest: digest(&public),
+        });
         self.observation = Some(observation);
         Ok(public)
+    }
+
+    async fn compare(&mut self, selection: &Value, id: Uuid) -> Result<Value> {
+        use actions::Comparison;
+        self.observation = None;
+        let Some(previous) = self.baseline.take().filter(|b| b.id == id) else {
+            return Ok(json!(Comparison::Expired));
+        };
+        // Use the same resolution and read mode. Neither these pixels nor
+        // the fresh control handles are disclosed or available for input.
+        self.observe(selection, previous.read).await?;
+        self.observation = None;
+        let current = self.baseline.take().ok_or(Failure::InvalidReceipt)?;
+        Ok(if current.digest == previous.digest {
+            self.baseline = Some(previous);
+            json!(Comparison::Unchanged)
+        } else {
+            json!(Comparison::Changed)
+        })
     }
 
     pub async fn perform(
@@ -252,6 +306,9 @@ impl Driver {
         let background = selection["delivery"] == "background";
         let input = match operation {
             Operation::Observe(options) => {
+                if let Some(id) = options.changes_since {
+                    return self.compare(selection, id).await;
+                }
                 return self
                     .observe(
                         selection,

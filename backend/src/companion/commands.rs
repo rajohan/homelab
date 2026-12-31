@@ -1,5 +1,5 @@
 use super::{
-    actions::{Operation, element},
+    actions::{Comparison, Operation, element},
     consent, device,
 };
 use crate::{Error, browser::image::Image};
@@ -48,10 +48,16 @@ struct Observation<'a> {
     elements: Option<Vec<Element<'a>>>,
     coordinate_input: Option<bool>,
 }
-/// The device result is returned without reserializing it. Optional fields may be
-/// missing or explicitly null, exactly as accepted by the command validator.
+/// A comparison never returns control handles, coordinates or pixels.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+enum ReadResult<'a> {
+    Frame(#[serde(borrow)] Observation<'a>),
+    Comparison(Comparison),
+}
+
 pub(super) fn observation_schema() -> Value {
-    crate::mcp::input_schema::<Observation>()
+    crate::mcp::input_schema::<ReadResult>()
 }
 
 #[derive(Deserialize, Serialize, schemars::JsonSchema)]
@@ -76,7 +82,15 @@ pub(super) type CompletedEffect<'a> = Effect<'a, Delivered>;
 fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
     let invalid = || Error::bad("Invalid companion command result.");
     let o = if action == "observe" {
-        Observation::deserialize(data)?
+        match ReadResult::deserialize(data)? {
+            ReadResult::Frame(frame) => frame,
+            ReadResult::Comparison(value) => {
+                if data != &json!(value) {
+                    return Err(invalid());
+                }
+                return Ok(None);
+            }
+        }
     } else {
         let outcome = Effect::<&str>::deserialize(data)?;
         if outcome.effect != "unknown" {
@@ -122,7 +136,7 @@ pub(super) async fn withdraw(
     owner: &str,
     id: Uuid,
 ) -> Result<bool, Error> {
-    let retired=sqlx::query("UPDATE mira_computer_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
+    let retired=sqlx::query("UPDATE mira_computer_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,observation_id=NULL,finished_at=clock_timestamp()
            WHERE owner=$1 AND access_id=$2 AND state IN ('queued','claimed','completed')").bind(owner).bind(id).execute(&mut *db).await?.rows_affected();
     Ok(retired > 0)
 }
@@ -185,8 +199,14 @@ pub(super) async fn claim(
         let op:Operation=serde_json::from_value(row.try_get("payload")?)?;
         if op.permitted(grant.try_get("mode")?,grant.try_get("scope")?){
             let id:Uuid=row.try_get("id")?;
-            let ttl:Option<i32>=sqlx::query_scalar("UPDATE mira_computer_commands SET state='claimed',payload=NULL,claimed_at=clock_timestamp(),expires_at=least(expires_at,clock_timestamp()+interval '10 seconds') WHERE id=$1 AND state='queued' AND expires_at>clock_timestamp()
-                RETURNING greatest(0,floor(extract(epoch FROM (expires_at-clock_timestamp()))*1000))::int").bind(id).fetch_optional(&mut *tx).await?;
+            // Until completion, this distinguishes a comparison from an ordinary read
+            // after the queued payload is wiped. Only a consumed row can authorize input.
+            let compare = match op {
+                Operation::Observe(ref options) => options.changes_since,
+                Operation::Input(_) => None,
+            };
+            let ttl:Option<i32>=sqlx::query_scalar("UPDATE mira_computer_commands SET state='claimed',payload=NULL,observation_id=$2,claimed_at=clock_timestamp(),expires_at=least(expires_at,clock_timestamp()+interval '10 seconds') WHERE id=$1 AND state='queued' AND expires_at>clock_timestamp()
+                RETURNING greatest(0,floor(extract(epoch FROM (expires_at-clock_timestamp()))*1000))::int").bind(id).bind(compare).fetch_optional(&mut *tx).await?;
             if let Some(ms)=ttl.filter(|ms|*ms>0){command=json!({"commandId":id,"accessId":b.access_id,"connectionId":b.connection_id,"targetId":b.target_id,"validForMs":ms.min(10_000),"operation":op});}
             else{retire(&mut tx,&owner,b.access_id).await?;}
         }
@@ -208,8 +228,11 @@ pub(super) async fn finish(
     let mut tx = pool.begin().await?;
     let (dev, owner) = device::require(&mut tx, token, Some(b.connection_id)).await?;
     let mut accepted = false;
-    if bound(&mut tx,&owner,dev,&b).await?.is_some() && let Some(action)=sqlx::query_scalar::<_,String>("SELECT action FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
+    if bound(&mut tx,&owner,dev,&b).await?.is_some() && let Some((action,comparison))=sqlx::query_as::<_,(String,bool)>("SELECT action, observation_id IS NOT NULL FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
        .bind(f.command_id).bind(&owner).bind(b.access_id).bind(b.connection_id).bind(b.target_id).fetch_optional(&mut *tx).await?{
+        if comparison != f.result.get("comparison").is_some() {
+            return Err(Error::bad("The result does not match the computer request."));
+        }
         let observed=result(&action,&f.result)?;
         if f.result["effect"]!="unknown"{accepted=sqlx::query("UPDATE mira_computer_commands SET state='completed',result=$1,observation_id=$2,finished_at=clock_timestamp() WHERE id=$3 AND state='claimed' AND expires_at>clock_timestamp()")
             .bind(f.result).bind(observed).bind(f.command_id).execute(&mut *tx).await?.rows_affected()==1;}
