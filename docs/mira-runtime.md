@@ -534,15 +534,24 @@ project. Background chat work uses the conversation's connected provider account
 ### Call Mira
 
 The authenticated dashboard tab owns one `gpt-live-1.2` call in an active top-level
-chat. **Start call** opens the microphone. **Share last 8 messages** supplies up to
-eight completed messages from that chat, up to 1,200 characters per entry. Files,
+chat. The phone button starts an audio call. When **Use conversation history**
+is on, Live receives up to eight completed messages from that chat at connection
+time, up to 1,200 characters per entry. Files,
 tool traces, private memory and other chats are outside this initial context.
 Camera and screen sharing are opt-in and use one H.264 video sender. Changing the
 source replaces the previous stream. Minimizing the panel or navigating within the
 dashboard keeps the call and any sharing active. The floating control shows sharing
 and can stop it. Hanging up or leaving the dashboard releases all capture tracks.
+The dashboard keeps checking the signed-in session in hidden tabs without extending
+its lifetime. A sign-in change, a frozen page or 30 seconds without a verified
+session ends the call and discards unsent speech.
 
-Live can answer directly or delegate work to the chat. A client delegation uses
+Live answers directly or delegates to the selected chat model when it needs tools
+or missing context. The model checks relevant earlier messages and preferences
+as questions arise during work, without waiting for an explicit request to search.
+Searching other conversations requires
+history to be enabled on both sides. Memory and Knowledge follow the chat's context
+settings. A client delegation uses
 recent caller words from the input transcript. It follows the chat's model, partner,
 fallback, specialist and permission settings. Chat handles questions and approvals.
 A spoken yes cannot confirm a pending action or record a verified decision.
@@ -550,8 +559,10 @@ The client tracks the original request and returns only a brief public answer
 to the call. If the chat needs input or the result is uncertain, inspect it there.
 Hanging up leaves accepted work in Chat. Use **Stop** there to cancel it.
 
-With **Save to chat** on, each speaker's words appear as a text message marked with
-a phone icon. Speech is searchable history subject to the chat’s context settings.
+Each speaker's words appear as a text message marked with a phone icon.
+**Chat settings → Save calls as chat messages** is on by default and applies
+to new calls in that chat across devices. Saved speech is searchable history
+subject to the chat’s context settings.
 Speech alone never queues work or generates unread replies. Each utterance has a
 stable identifier shared by the saved message and any delegated request. The browser
 sends completed messages in batches and flushes remaining text on hang-up. After a

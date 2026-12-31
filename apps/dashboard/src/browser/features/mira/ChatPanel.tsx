@@ -740,7 +740,6 @@ export function ChatPanel({
                     {!archived && !asker && (
                         <CallButton
                             chat={{ id, title: conversation.title }}
-                            hasHistory={messages.length > 0}
                             disabled={uploading || send.isPending}
                         />
                     )}

@@ -56,7 +56,8 @@ export function ChatSettings(
         (draft.useMemory ?? true) !== (original.useMemory ?? true) ||
         (draft.useKnowledge ?? draft.useMemory ?? true) !==
             (original.useKnowledge ?? original.useMemory ?? true) ||
-        (draft.useHistory ?? true) !== (original.useHistory ?? true);
+        (draft.useHistory ?? true) !== (original.useHistory ?? true) ||
+        (draft.saveCalls ?? true) !== (original.saveCalls ?? true);
     const dirty = settingsChanged || displayChanged || voiceChanged;
     async function saveSettings() {
         if (settingsChanged) await submit();
@@ -133,6 +134,12 @@ export function ChatSettings(
                     settings={draft}
                     onChange={setDraft}
                     disabled={save.isPending}
+                />
+                <Switch
+                    label="Save calls as chat messages"
+                    checked={draft.saveCalls !== false}
+                    disabled={save.isPending}
+                    onChange={(saveCalls) => setDraft({ ...draft, saveCalls })}
                 />
                 <Switch
                     label="Show activity"

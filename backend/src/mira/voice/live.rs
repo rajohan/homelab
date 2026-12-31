@@ -9,6 +9,9 @@ You are Mira talking with your operator in Homelab. Speak naturally, briefly, in
 caller's language. Default to Norwegian Bokmål. Pronounce Mira as Mee-rah. \
 Answer ordinary questions and describe visible things directly. For any request needing \
 tools, records, current system state, changes or sustained work, delegate to the client. \
+Also delegate when the answer depends on prior conversations, preferences, local setup \
+or decisions missing here. Do this even if the caller did not ask for a lookup. \
+Never guess at missing context or ask the caller to repeat what the chat can check. \
 Briefly acknowledge what you will check once, in the caller's language. Keep talking if \
 the caller has another question. Never invent readings, progress or success. Wait for a \
 result from Homelab and tell the caller when it arrives. A pending decision must be made \
@@ -20,9 +23,6 @@ Only delegate on the caller's own request. Include no secrets in spoken answers.
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct CallOffer {
     conversation_id: Uuid,
-    /// Share the last few visible messages with the voice provider.
-    #[serde(default)]
-    include_history: bool,
     #[schemars(length(min = 1, max = 65536))]
     sdp: String,
 }
@@ -49,6 +49,7 @@ async fn history(pool: &PgPool, owner: &str, chat: Uuid) -> Result<Vec<Value>, E
          FROM mira_conversations c JOIN mira_message_replies p ON p.conversation_id=c.id
          JOIN mira_messages m ON m.id=p.message_id AND m.conversation_id=c.id
          WHERE c.id=$1 AND c.owner=$2 AND c.deleted_at IS NULL AND c.archived_at IS NULL
+           AND c.settings->>'useHistory' IS DISTINCT FROM 'false'
            AND c.parent_run_id IS NULL AND m.state='completed' AND p.end_offset IS NULL
            AND m.sender IS NULL AND length(m.content)>p.offset
          ORDER BY p.id DESC LIMIT 8",
@@ -80,22 +81,17 @@ pub(super) async fn connect(
     if !q.sdp.starts_with("v=0") || q.sdp.len() > 65536 {
         return Err(Error::bad("Invalid call offer."));
     }
-    let active: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT FROM mira_conversations WHERE owner=$1 AND id=$2
-            AND deleted_at IS NULL AND archived_at IS NULL AND parent_run_id IS NULL)",
+    let save_calls: bool = sqlx::query_scalar(
+        "SELECT settings->>'saveCalls' IS DISTINCT FROM 'false'
+         FROM mira_conversations WHERE owner=$1 AND id=$2
+         AND deleted_at IS NULL AND archived_at IS NULL AND parent_run_id IS NULL",
     )
     .bind(owner)
     .bind(q.conversation_id)
-    .fetch_one(pool)
-    .await?;
-    if !active {
-        return Err(Error::missing("Open an active chat before calling Mira."));
-    }
-    let input = if q.include_history {
-        history(pool, owner, q.conversation_id).await?
-    } else {
-        Vec::new()
-    };
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| Error::missing("Open an active chat before calling Mira."))?;
+    let input = history(pool, owner, q.conversation_id).await?;
     let voice = preference(pool, owner).await?;
     let session = json!({
         "model":"gpt-live-1.2",
@@ -122,7 +118,10 @@ pub(super) async fn connect(
     if transport.kind != "webrtc" || !transport.sdp.starts_with("v=0") {
         return Err(http::failed());
     }
-    Ok(json!(SessionAnswer { sdp: transport.sdp }))
+    Ok(json!(CallAnswer {
+        sdp: transport.sdp,
+        save_calls
+    }))
 }
 
 #[derive(Deserialize, JsonSchema)]

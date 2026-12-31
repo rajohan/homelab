@@ -203,6 +203,13 @@ Mira can search completed replies in other included conversations with source
 links and dates. Read tools recheck ownership, deletion, archives and opt-outs.
 The current conversation is excluded from that search.
 
+For a manual chat or task, the selected model checks enabled context before work.
+Written requests and requests from a call follow the same path. A local word search
+selects up to two short excerpts from different related chats. At least two terms
+from the request must match the same reply. The model can look up more detail
+when needed, including partway through a check. History is reference material
+and cannot approve actions.
+
 The run history tool `mira_runs_list`, shows a run's
 conversation title only where the asking run may read that conversation: its own,
 or one this search reaches when the run also holds the dashboard's

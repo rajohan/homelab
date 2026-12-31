@@ -146,6 +146,13 @@ pub(super) struct VoiceModels {
 }
 
 #[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct CallAnswer {
+    sdp: String,
+    save_calls: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SessionAnswer {
     sdp: String,

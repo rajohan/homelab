@@ -115,12 +115,7 @@ export function CornerChat({ minimize }: { readonly minimize: () => void }) {
                             />
                         ))}
                 </button>
-                {id && available && !choosing && (
-                    <CallButton
-                        chat={{ id, title }}
-                        hasHistory={!!chat?.messages.length}
-                    />
-                )}
+                {id && available && !choosing && <CallButton chat={{ id, title }} />}
                 <IconButton
                     icon={Maximize2}
                     label="Open full chat"

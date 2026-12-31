@@ -2888,7 +2888,7 @@ export interface ToolContracts {
     };
     mira_voice_live: {
         input: CallOffer;
-        output: SessionAnswer;
+        output: CallAnswer;
     };
     mira_voice_models: {
         input: Empty;
@@ -4729,6 +4729,10 @@ export interface Settings {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -4934,6 +4938,10 @@ export interface Schedules {
              */
             flow?: string | null;
             model: string | null;
+            /**
+             * Save spoken turns in this chat. A delegated task still keeps its own request.
+             */
+            saveCalls?: boolean;
             serviceTier: string | null;
             useHistory?: boolean;
             useKnowledge?: boolean;
@@ -5088,6 +5096,10 @@ export interface Settings1 {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -5256,6 +5268,10 @@ export interface Settings2 {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -6367,6 +6383,10 @@ export interface Transcript {
              */
             flow?: string | null;
             model: string | null;
+            /**
+             * Save spoken turns in this chat. A delegated task still keeps its own request.
+             */
+            saveCalls?: boolean;
             serviceTier: string | null;
             useHistory?: boolean;
             useKnowledge?: boolean;
@@ -8872,6 +8892,10 @@ export interface Settings3 {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -8976,6 +9000,10 @@ export interface Settings4 {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -9083,6 +9111,10 @@ export interface Settings5 {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -9090,10 +9122,10 @@ export interface Settings5 {
 }
 export interface CallOffer {
     conversationId: string;
-    /**
-     * Share the last few visible messages with the voice provider.
-     */
-    includeHistory?: boolean;
+    sdp: string;
+}
+export interface CallAnswer {
+    saveCalls: boolean;
     sdp: string;
 }
 export interface VoiceModels {
@@ -12323,6 +12355,10 @@ export interface Edit2 {
          */
         flow?: string | null;
         model: string | null;
+        /**
+         * Save spoken turns in this chat. A delegated task still keeps its own request.
+         */
+        saveCalls?: boolean | null;
         serviceTier: string | null;
         useHistory?: boolean | null;
         useKnowledge?: boolean | null;
@@ -12510,6 +12546,10 @@ export interface Update4 {
          */
         flow?: string | null;
         model: string | null;
+        /**
+         * Save spoken turns in this chat. A delegated task still keeps its own request.
+         */
+        saveCalls?: boolean | null;
         serviceTier: string | null;
         useHistory?: boolean | null;
         useKnowledge?: boolean | null;
@@ -12584,6 +12624,11 @@ export const taskFields = {
                 type: ["string", "null"],
             },
             model: { type: ["string", "null"] },
+            saveCalls: {
+                description:
+                    "Save spoken turns in this chat. A delegated task still keeps its own request.",
+                type: ["boolean", "null"],
+            },
             serviceTier: { type: ["string", "null"] },
             useHistory: { type: ["boolean", "null"] },
             useKnowledge: { type: ["boolean", "null"] },

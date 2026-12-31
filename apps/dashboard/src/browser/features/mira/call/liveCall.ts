@@ -14,6 +14,7 @@ import {
     type VideoSource,
 } from "./callMedia";
 import { CallNotes } from "./callNotes";
+import { watchCallSession } from "./callSession";
 import { CallTranscript } from "./callTranscript";
 import { CallWork } from "./callWork";
 
@@ -135,15 +136,23 @@ export class LiveCall {
     }
 
     /** Open the microphone and a single WebRTC session after a deliberate call gesture.
-     * @param keepText - Save each spoken turn as a message in this chat.
-     * @param history - Share recent visible chat text with the voice provider.
      * @returns Completion of offer negotiation. Audio starts at session.started.
      */
-    async start(keepText: boolean, history: boolean) {
+    async start() {
         if (this.state.phase !== "ready" || this.lifetime.signal.aborted) return;
         const signal = this.media.signal;
         this.update({ phase: "connecting" });
-        if (keepText) this.notes = new CallNotes(this.id, this.queries);
+        watchCallSession(this.queries, signal, () => {
+            this.update({
+                phase: "ended",
+                sharing: undefined,
+                capturing: undefined,
+                noteFailed: false,
+                error: "Call ended. Check your sign-in and try again.",
+            });
+            this.dispose();
+        });
+        if (signal.aborted) return;
         this.timeout = setTimeout(
             () => void this.finish("Call timed out. Try again."),
             90_000
@@ -219,14 +228,15 @@ export class LiveCall {
             const answer = await this.identity.verifiedOperation(
                 (proof) =>
                     api.mira.voice.live.mutate(
-                        { conversationId: this.id, sdp, includeHistory: history },
+                        { conversationId: this.id, sdp },
                         { signal: AbortSignal.any([signal, proof]) }
                     ),
                 requiresStepUp,
                 signal
             );
-            if (!signal.aborted)
-                await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+            if (signal.aborted) return;
+            if (answer.saveCalls) this.notes = new CallNotes(this.id, this.queries);
+            await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
         } catch (error) {
             if (signal.aborted) return;
             const fallback = this.mic

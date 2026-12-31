@@ -10,7 +10,8 @@ import {
     useState,
 } from "react";
 
-import { CallContext, type CallRequest } from "./callContext";
+import { CallContext } from "./callContext";
+import type { LiveCall } from "./liveCall";
 import { MiraOrb } from "./MiraOrb";
 
 const CornerChat = lazy(async () => {
@@ -24,8 +25,7 @@ const CornerChat = lazy(async () => {
 export function MiraCompanion({ children, ...shell }: ComponentPropsWithRef<"div">) {
     const router = useRouter();
     const path = useLocation({ select: (location) => location.pathname });
-    const [request, setRequest] = useState<CallRequest>();
-    const call = request?.call;
+    const [call, setCall] = useState<LiveCall>();
     const [openedOn, setOpenedOn] = useState<string>();
     const button = useRef<HTMLButtonElement>(null);
     const windowRef = useRef<HTMLElement>(null);
@@ -39,17 +39,16 @@ export function MiraCompanion({ children, ...shell }: ComponentPropsWithRef<"div
         button.current?.focus({ preventScroll: true });
     }
     useEffect(() => {
-        if (!request) return;
-        const { call } = request;
+        if (!call) return;
         const unsubscribe = call.subscribe(() => {
             const state = call.snapshot();
             if (state.phase === "ended" && !state.noteFailed && !state.error)
-                setRequest((current) => (current === request ? undefined : current));
+                setCall((current) => (current === call ? undefined : current));
         });
-        void call.start(request.save, request.history);
+        void call.start();
         const leave = () => {
             call.dispose();
-            setRequest(undefined);
+            setCall(undefined);
         };
         window.addEventListener("pagehide", leave);
         return () => {
@@ -57,7 +56,7 @@ export function MiraCompanion({ children, ...shell }: ComponentPropsWithRef<"div
             unsubscribe();
             call.dispose();
         };
-    }, [request]);
+    }, [call]);
     useEffect(
         () =>
             router.subscribe("onBeforeNavigate", ({ toLocation }) => {
@@ -90,8 +89,8 @@ export function MiraCompanion({ children, ...shell }: ComponentPropsWithRef<"div
         <CallContext
             value={{
                 call,
-                open: (next) => setRequest((current) => current ?? next),
-                dismiss: () => setRequest(undefined),
+                open: (next) => setCall((current) => current ?? next),
+                dismiss: () => setCall(undefined),
             }}
         >
             <div {...shell} inert={open && fullscreen}>

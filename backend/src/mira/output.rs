@@ -72,7 +72,8 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_source_prepare" => crate::tasks::output_schema("tasks.create"),
         "mira_source_offer" => serialized_schema::<Option<source::Offer>>(),
         "mira_source_accept" => serialized_schema::<StartedRun>(),
-        "mira_voice_connect" | "mira_voice_preview" | "mira_voice_live" => {
+        "mira_voice_live" => serialized_schema::<voice::CallAnswer>(),
+        "mira_voice_connect" | "mira_voice_preview" => {
             serialized_schema::<voice::SessionAnswer>()
         }
         "mira_voice_models" => serialized_schema::<voice::VoiceModels>(),
