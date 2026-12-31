@@ -788,8 +788,12 @@ map into the same physical monitor. Empty areas between displays reject input.
 Full display control supports pointing, moving, single, right and double clicks,
 scrolling by one to eight ticks, dragging within one window, literal text and
 individual navigation or editing keys. A drag checks the path and each target
-checks the windows above it. The worker rechecks foreground, input activity and
-held modifiers before dispatch. Keystrokes also require the same focused control.
+checks the windows above it. Before a click or drag, Windows compares the
+area around the target with the original observation. Drags check both
+ends. The extra pixels stay on the PC. If a menu or list changes at the
+target, Mira must observe again. A moving image can also prevent a click.
+The worker rechecks foreground, input activity and held modifiers before
+dispatch. Keystrokes also require the same focused control.
 Post-action display images and observations with `compact: true` use up to
 1600 pixels on the longest side. The default observation supports finer
 detail up to 3200 pixels. Use the dimensions of the

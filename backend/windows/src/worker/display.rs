@@ -1,4 +1,5 @@
 mod input;
+mod tiles;
 use super::{
     layout::{Layout, Rect},
     protocol::{self, Result},
@@ -11,6 +12,7 @@ use std::{
     ptr::null_mut,
     time::{Duration, Instant},
 };
+use tiles::Tiles;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows_sys::Win32::Graphics::Gdi::*;
 struct ScreenDc(HDC);
@@ -35,35 +37,47 @@ impl Drop for Surface {
         }
     }
 }
-fn capture(layout: &Layout, limit: i32) -> Result<(Vec<u8>, (i32, i32))> {
+fn capture<T>(
+    layout: &Layout,
+    frame: (i32, i32),
+    area: Option<Rect>,
+    inspect: impl FnOnce(&[u8]) -> Result<T>,
+) -> Result<T> {
     let source = unsafe { GetDC(null_mut()) };
     if source.is_null() {
         return Err("No display context".into());
     }
     let source = ScreenDc(source);
     // SAFETY: The RAII guard holds the source DC for this call.
-    unsafe { render(source.0, layout, limit) }
+    unsafe { render(source.0, layout, frame, area, inspect) }
 }
-/// Scale the virtual layout directly into the top-down buffer read by WIC.
+/// Scale the virtual layout directly into a temporary top-down BGRA buffer.
 ///
 /// # Safety
 /// `source` must be a live DC for the duration of this call.
-unsafe fn render(
+unsafe fn render<T>(
     source: HDC,
     layout: &Layout,
-    limit: i32,
-) -> Result<(Vec<u8>, (i32, i32))> {
-    let frame = layout.frame(limit);
-    let len = frame
-        .0
+    frame: (i32, i32),
+    area: Option<Rect>,
+    inspect: impl FnOnce(&[u8]) -> Result<T>,
+) -> Result<T> {
+    let area = area.unwrap_or(Rect {
+        x: 0,
+        y: 0,
+        w: frame.0,
+        h: frame.1,
+    });
+    let len = area
+        .w
         .checked_mul(4)
-        .and_then(|row| row.checked_mul(frame.1))
-        .filter(|_| frame.0 > 0 && frame.1 > 0)
+        .and_then(|row| row.checked_mul(area.h))
+        .filter(|_| area.w > 0 && area.h > 0)
         .ok_or("Unsupported display frame")? as usize;
     let mut info = BITMAPINFO::default();
     info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as _;
-    info.bmiHeader.biWidth = frame.0;
-    info.bmiHeader.biHeight = -frame.1;
+    info.bmiHeader.biWidth = area.w;
+    info.bmiHeader.biHeight = -area.h;
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
     info.bmiHeader.biCompression = BI_RGB;
@@ -92,7 +106,7 @@ unsafe fn render(
             previous,
         };
         // Every gap in the virtual layout is explicitly black.
-        if PatBlt(dc, 0, 0, frame.0, frame.1, BLACKNESS) == 0
+        if PatBlt(dc, 0, 0, area.w, area.h, BLACKNESS) == 0
             || SetStretchBltMode(dc, HALFTONE) == 0
             || SetBrushOrgEx(dc, 0, 0, null_mut()) == 0
         {
@@ -100,12 +114,21 @@ unsafe fn render(
         }
         for &Rect { x, y, w, h } in &layout.monitors {
             let d = layout.project(Rect { x, y, w, h }, frame);
+            // Translate the original scale and let the DIB clip it. Scaling
+            // a smaller source rectangle would round the target differently.
+            if d.x >= area.x + area.w
+                || d.y >= area.y + area.h
+                || d.x + d.w <= area.x
+                || d.y + d.h <= area.y
+            {
+                continue;
+            }
             if d.w <= 0
                 || d.h <= 0
                 || StretchBlt(
                     dc,
-                    d.x,
-                    d.y,
+                    d.x - area.x,
+                    d.y - area.y,
                     d.w,
                     d.h,
                     source,
@@ -123,25 +146,15 @@ unsafe fn render(
             return Err("Display frame unavailable".into());
         }
         // SAFETY: The section holds `len` initialized bytes, lives until `_surface` drops, and
-        // nothing draws to it after the flush. WIC copies the pixels before encoding.
+        // nothing draws to it after the flush. The callback cannot retain this borrow.
         let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), len);
-        Ok((
-            crate::capture::image::encode(
-                pixels,
-                frame.0 as _,
-                frame.1 as _,
-                true,
-                1_500_000,
-            )?
-            .unwrap_or_default(),
-            frame,
-        ))
+        inspect(pixels)
     }
 }
 struct Observation {
     when: Instant,
     frame: (i32, i32),
-    stamp: Option<input::Stamp>,
+    control: Option<(input::Stamp, Tiles)>,
 }
 struct Driver {
     layout: Layout,
@@ -186,7 +199,20 @@ impl Driver {
         };
         let before = self.control.then(input::Stamp::read).flatten();
         for &limit in &LIMITS[start..] {
-            let (jpg, frame) = capture(&self.layout, limit)?;
+            let frame = self.layout.frame(limit);
+            let (jpg, tiles) = capture(&self.layout, frame, None, |pixels| {
+                let jpg = crate::capture::image::encode(
+                    pixels,
+                    frame.0 as _,
+                    frame.1 as _,
+                    true,
+                    1_500_000,
+                )?
+                .unwrap_or_default();
+                let tiles = (before.is_some() && !jpg.is_empty())
+                    .then(|| Tiles::new(pixels, frame.0 as usize));
+                Ok((jpg, tiles))
+            })?;
             if jpg.is_empty() {
                 continue;
             }
@@ -194,10 +220,10 @@ impl Driver {
             self.observed = Some(Observation {
                 when: Instant::now(),
                 frame,
-                stamp: before.filter(input::Stamp::current),
+                control: before.filter(input::Stamp::current).zip(tiles),
             });
             return Ok(
-                json!({"snapshot":uuid::Uuid::new_v4(),"width":frame.0,"height":frame.1,"coordinateInput":self.observed.as_ref().is_some_and(|o|o.stamp.is_some()),
+                json!({"snapshot":uuid::Uuid::new_v4(),"width":frame.0,"height":frame.1,"coordinateInput":self.observed.as_ref().is_some_and(|o|o.control.is_some()),
                 "content":{"content":[{"type":"image","mediaType":"image/jpeg","data":STANDARD.encode(jpg)}]}}),
             );
         }
@@ -207,16 +233,34 @@ impl Driver {
         if method == "observe" {
             return self.observe(args);
         }
-        let Some((stamp, frame)) = self
+        let Some(((stamp, tiles), frame)) = self
             .observed
             .take()
             .filter(|o| self.control && o.when.elapsed() <= Duration::from_secs(60))
-            .and_then(|o| Some((o.stamp?, o.frame)))
+            .and_then(|o| Some((o.control?, o.frame)))
         else {
             return Ok(json!({"effect":"refused"}));
         };
         let effect =
-            input::perform(method, args, &stamp, &self.layout, frame, || self.check())?;
+            input::perform(method, args, &stamp, &self.layout, frame, |targets| {
+                self.check()?;
+                // A list can reorder while the window itself stays still.
+                for &target in targets {
+                    let Some(area) = tiles::region(target, frame) else {
+                        return Ok(false);
+                    };
+                    let same = capture(&self.layout, frame, Some(area), |pixels| {
+                        Ok(tiles.matches(pixels, area))
+                    });
+                    if !matches!(same, Ok(true)) {
+                        return Ok(false);
+                    }
+                }
+                if !targets.is_empty() {
+                    self.check()?;
+                }
+                Ok(true)
+            })?;
         if matches!(effect, input::Effect::Partial { released: false }) {
             // A button or key may still be down, so this grant must not inject again.
             self.control = false;
