@@ -2100,6 +2100,7 @@ dependencies = [
  "reqwest 0.13.5",
  "rpassword",
  "rustls",
+ "schemars 1.2.3",
  "secret-service",
  "serde",
  "serde_json",

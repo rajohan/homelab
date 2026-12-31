@@ -1,8 +1,8 @@
 //! Manual chat may invite local consent. Only the paired Windows app supplies the target and grants access.
 use super::{
     Empty,
-    commands::{self, Operation},
-    consent, device,
+    actions::Operation,
+    commands, consent, device,
     operator::{self, Mode, Request},
 };
 use crate::{Error, mira::authority::RunPrincipal};
@@ -182,14 +182,11 @@ async fn enqueue(
     rid: Uuid,
     op: &Operation,
 ) -> Result<Uuid, Error> {
-    if !op.valid() {
-        return Err(Error::bad("Invalid computer input."));
-    }
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:computer-command-capacity',0))").execute(&mut *tx).await?;
     device::lock_owner(&mut tx, who.owner()).await?;
     current_run(&mut tx, who).await?;
-    let tool = if matches!(op, Operation::Observe) {
+    let tool = if matches!(op, Operation::Observe(_)) {
         "mira_computer_observe"
     } else {
         "mira_computer_input"
@@ -209,12 +206,14 @@ async fn enqueue(
     let target = grant
         .try_get::<Option<Uuid>, _>("targetId")?
         .ok_or_else(inactive)?;
+    if !op.permitted(grant.try_get("mode")?, grant.try_get("scope")?) {
+        return Err(Error::forbidden(
+            "This action is not available for the shared surface.",
+        ));
+    }
     if let Operation::Input(input) = op {
-        if grant.try_get::<&str, _>("mode")? != "control" {
-            return Err(Error::forbidden("This computer is shared for viewing."));
-        }
         let used=sqlx::query("UPDATE mira_computer_commands SET observation_id=NULL WHERE owner=$1 AND run_id=$2 AND run_lease=$3 AND access_id=$4
-             AND connection_id=$5 AND target_id=$6 AND action='observe' AND state='consumed' AND observation_id=$7 AND created_at>clock_timestamp()-interval '1 minute'")
+             AND connection_id=$5 AND target_id=$6 AND state='consumed' AND observation_id=$7 AND created_at>clock_timestamp()-interval '1 minute'")
             .bind(who.owner()).bind(who.id()).bind(who.lease()).bind(id).bind(connection).bind(target).bind(input.observation()).execute(&mut *tx).await?;
         if used.rows_affected() != 1 {
             return Err(Error::precondition(
@@ -262,17 +261,31 @@ async fn take(
         "queued" | "claimed" => None,
         "completed" => {
             let data: Value = row.try_get("result")?;
-            let summary = if row.try_get::<&str, _>("action")? == "observe" {
-                format!(
+            let summary = match row.try_get::<&str, _>("action")? {
+                "observe" if data["content"].is_null() => {
+                    "Read the shared window's controls.".to_owned()
+                }
+                "observe" => format!(
                     "Observed the shared screen ({} × {} pixels).",
                     data["width"], data["height"]
-                )
-            } else {
-                format!(
+                ),
+                "point" | "highlight" => format!(
+                    "Visual guide: {}.",
+                    data["effect"].as_str().ok_or_else(inactive)?
+                ),
+                _ => format!(
                     "Computer input: {}.",
                     data["effect"].as_str().ok_or_else(inactive)?
-                )
+                ),
             };
+            // A new observation supersedes every earlier one on the device, even
+            // when it came back with a previous action or a different run.
+            if !data["observationId"].is_null()
+                || !data["observation"]["observationId"].is_null()
+            {
+                sqlx::query("UPDATE mira_computer_commands SET observation_id=NULL WHERE access_id=$1 AND owner=$2 AND observation_id IS NOT NULL AND state='consumed'")
+                    .bind(grant).bind(who.owner()).execute(&mut *tx).await?;
+            }
             sqlx::query("UPDATE mira_computer_commands SET state='consumed',result=NULL WHERE id=$1").bind(rid).execute(&mut *tx).await?;
             sqlx::query("UPDATE mira_tool_receipts SET state='succeeded',command_record=$2,finished_at=clock_timestamp() WHERE id=$1").bind(rid)
                 .bind(crate::mira::tool_evidence("tool","Computer access","",&summary,false)).execute(&mut *tx).await?;
@@ -350,8 +363,13 @@ pub(crate) async fn call(
     match op {
         "mira_computer_wait" => wait(pool, who, serde_json::from_value(input)?).await,
         "mira_computer_observe" => {
-            let _: Empty = serde_json::from_value(input)?;
-            command(pool, who, rid, Operation::Observe).await
+            command(
+                pool,
+                who,
+                rid,
+                Operation::Observe(serde_json::from_value(input)?),
+            )
+            .await
         }
         "mira_computer_input" => {
             command(

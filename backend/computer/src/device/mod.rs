@@ -1,4 +1,6 @@
 //! One private parent pipe owns each device generation and its local grants.
+#[path = "../actions.rs"]
+mod actions;
 mod browser;
 mod consent;
 mod host;

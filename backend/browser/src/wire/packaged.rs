@@ -151,6 +151,7 @@ impl Decision {
         }
         let parts: Vec<_> = s.split(':').collect();
         match parts.as_slice() {
+            ["allow", target, "background"] => digits(target),
             ["allow", target, "yes" | "no"] => *target == "screen" || digits(target),
             ["accept" | "dismiss" | "retry", version] => digits(version),
             _ => false,
@@ -165,6 +166,6 @@ impl JsonSchema for Decision {
         "DialogDecision".into()
     }
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        schemars::json_schema!({"type":"string","maxLength":24,"pattern":"^(ready|stop|(dismiss|retry|accept):[0-9]+|allow:(screen|[0-9]+):(yes|no))$"})
+        schemars::json_schema!({"type":"string","maxLength":24,"pattern":"^(ready|stop|(dismiss|retry|accept):[0-9]+|allow:(screen|[0-9]+):(yes|no)|allow:[0-9]+:background)$"})
     }
 }

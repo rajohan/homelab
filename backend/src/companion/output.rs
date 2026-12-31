@@ -165,7 +165,7 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         "computers_download" => serialized_schema::<Download>(),
         "mira_computer_wait" => serialized_schema::<Status>(),
         "mira_computer_observe" => commands::observation_schema(),
-        "mira_computer_input" => serialized_schema::<commands::CompletedEffect>(),
+        "mira_computer_input" => crate::mcp::input_schema::<commands::CompletedEffect>(),
         "mira_live_assistance_finish" => serialized_schema::<Finish>(),
         _ => return None,
     })

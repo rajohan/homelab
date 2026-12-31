@@ -1,5 +1,6 @@
 use super::{
     Device, Failure, Result,
+    actions::{self, Input, Operation},
     rpc::{Event, Rpc},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -53,7 +54,10 @@ pub(super) async fn select(
     let mut t = event.params["target"].clone();
     let target = t.as_object().ok_or(Failure::InvalidReceipt)?;
     if target.contains_key("mode")
-        || t["delivery"] != "foreground"
+        || !(t["delivery"] == "foreground"
+            || scope == "window"
+                && request["mode"] == "control"
+                && t["delivery"] == "background")
         || t["scope"].as_str().unwrap_or("window") != scope
     {
         return Err(Failure::Rejected);
@@ -123,9 +127,9 @@ pub(super) struct Element {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Frame {
     snapshot: String,
-    width: usize,
-    height: usize,
-    content: FrameContent,
+    width: Option<usize>,
+    height: Option<usize>,
+    content: Option<FrameContent>,
     elements: Option<Vec<Element>>,
     coordinate_input: Option<bool>,
 }
@@ -141,35 +145,12 @@ struct Observation {
     height: usize,
     elements: HashSet<String>,
     coordinates: bool,
+    from_tree: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(
-    tag = "action",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub(super) enum Operation {
-    Observe,
-    Click {
-        observation_id: Uuid,
-        x: usize,
-        y: usize,
-    },
-    ClickElement {
-        observation_id: Uuid,
-        element_token: String,
-    },
-    Type {
-        observation_id: Uuid,
-        text: String,
-    },
-}
-impl Operation {
-    pub fn observe(&self) -> bool {
-        matches!(self, Self::Observe)
-    }
+pub(super) enum Read {
+    Requested { elements_only: bool },
+    AfterInput { confirmed: bool },
 }
 
 pub(super) struct Driver {
@@ -230,52 +211,94 @@ impl Driver {
         }
         Ok(())
     }
-    pub async fn perform(&mut self, operation: &Operation) -> Result<Value> {
+    pub async fn observe(&mut self, selection: &Value, read: Read) -> Result<Value> {
+        let elements_only = selection["windowId"].is_string()
+            && match read {
+                Read::Requested { elements_only } => elements_only,
+                Read::AfterInput { confirmed } => confirmed,
+            };
         let (worker, _) = self.worker.as_ref().ok_or(Failure::InvalidReceipt)?;
         self.last_use = Instant::now();
-        let observation = self.observation.take();
-        if operation.observe() {
-            let frame: Frame =
-                serde_json::from_value(worker.request("observe", &json!({})).await?)
-                    .map_err(|_| Failure::InvalidReceipt)?;
-            let (public, observation) = observed(frame)?;
-            self.observation = Some(observation);
-            return Ok(public);
+        self.observation = None;
+        let args = if elements_only {
+            json!({"elementsOnly":true})
+        } else if matches!(read, Read::AfterInput { .. })
+            && selection["scope"] == "displays"
+        {
+            json!({"compact":true})
+        } else {
+            json!({})
+        };
+        let frame: Frame =
+            serde_json::from_value(worker.request("observe", &args).await?)
+                .map_err(|_| Failure::InvalidReceipt)?;
+        let (mut public, observation) = observed(frame, elements_only)?;
+        if selection["delivery"] == "background" {
+            if observation.coordinates {
+                return Err(Failure::InvalidReceipt);
+            }
+            public["background"] = json!(true);
         }
-        let Some(o) = observation.filter(|v| v.time.elapsed() <= Duration::from_secs(60))
-        else {
+        self.observation = Some(observation);
+        Ok(public)
+    }
+
+    pub async fn perform(
+        &mut self,
+        operation: &Operation,
+        surface: &Rpc,
+        selection: &Value,
+    ) -> Result<Value> {
+        let background = selection["delivery"] == "background";
+        let input = match operation {
+            Operation::Observe(options) => {
+                return self
+                    .observe(
+                        selection,
+                        Read::Requested {
+                            elements_only: options.elements_only,
+                        },
+                    )
+                    .await;
+            }
+            Operation::Input(input) => input,
+        };
+        self.last_use = Instant::now();
+        let Some(o) = self.observation.take().filter(|v| {
+            v.time.elapsed() <= Duration::from_secs(60)
+                && v.id == input.observation()
+                && input.fits(v.width, v.height)
+        }) else {
             return Ok(json!({"effect":"refused"}));
         };
-        let (method, params) = match operation {
-            Operation::Click {
-                observation_id,
-                x,
-                y,
-            } if *observation_id == o.id
-                && o.coordinates
-                && *x < o.width
-                && *y < o.height =>
-            {
-                ("click", json!({"x":x,"y":y}))
+        let ok = match input {
+            Input::ClickElement { element_token, .. } => {
+                o.elements.contains(element_token)
             }
-            Operation::ClickElement {
-                observation_id,
-                element_token,
-            } if *observation_id == o.id && o.elements.contains(element_token) => {
-                ("click_element", json!({"elementToken":element_token}))
-            }
-            Operation::Type {
-                observation_id,
-                text,
-            } if *observation_id == o.id
-                && !text.is_empty()
-                && text.encode_utf16().count() <= 4096 =>
-            {
-                ("type", json!({"text":text}))
-            }
-            _ => return Ok(json!({"effect":"refused"})),
+            Input::Type { .. } | Input::Press { .. } => !background,
+            _ if input.guide() => !o.from_tree,
+            _ => o.coordinates && !background,
         };
-        let response = worker.request(method, &params).await;
+        if !ok {
+            return Ok(json!({"effect":"refused"}));
+        }
+        let method = operation.action();
+        let mut params = json!(input);
+        let fields = params.as_object_mut().ok_or(Failure::InvalidReceipt)?;
+        fields.remove("action");
+        fields.remove("observationId");
+        let response = if input.guide() {
+            fields.insert("frameWidth".into(), json!(o.width));
+            fields.insert("frameHeight".into(), json!(o.height));
+            surface.request(method, &params).await
+        } else {
+            self.worker
+                .as_ref()
+                .ok_or(Failure::InvalidReceipt)?
+                .0
+                .request(method, &params)
+                .await
+        };
         match response {
             Ok(v)
                 if v.as_object().is_some_and(|o| o.len() == 1)
@@ -290,26 +313,49 @@ impl Driver {
                         )
                     ) =>
             {
+                if !input.guide()
+                    && matches!(v["effect"].as_str(), Some("confirmed" | "unverified"))
+                    && let Some(x) = params.get("toX").or_else(|| params.get("x"))
+                    && let Some(y) = params.get("toY").or_else(|| params.get("y"))
+                {
+                    // A visual acknowledgement only. Never replay an action
+                    // because the pointer could not be drawn.
+                    let marker =
+                        json!({"x":x,"y":y,"frameWidth":o.width,"frameHeight":o.height});
+                    surface.request("feedback", &marker).await?;
+                }
                 Ok(v)
             }
             _ => Ok(json!({"effect":"unknown"})),
         }
     }
 }
-fn observed(frame: Frame) -> Result<(Value, Observation)> {
+fn observed(frame: Frame, allow_tree: bool) -> Result<(Value, Observation)> {
     let invalid = Failure::InvalidReceipt;
-    if frame.snapshot.is_empty()
-        || frame.snapshot.len() > 4096
-        || !(1..=8192).contains(&frame.width)
-        || !(1..=8192).contains(&frame.height)
-        || frame.width * frame.height > 16_777_216
-        || !(1..=8).contains(&frame.content.content.len())
-    {
+    if frame.snapshot.is_empty() || frame.snapshot.len() > 4096 {
         return Err(invalid);
     }
+    let (width, height, parts) = match (frame.width, frame.height, frame.content) {
+        (Some(w), Some(h), Some(parts))
+            if (1..=8192).contains(&w)
+                && (1..=8192).contains(&h)
+                && w * h <= 16_777_216
+                && (1..=8).contains(&parts.content.len()) =>
+        {
+            (w, h, parts.content)
+        }
+        (None, None, None)
+            if allow_tree
+                && frame.coordinate_input == Some(false)
+                && frame.elements.as_ref().is_some_and(|e| !e.is_empty()) =>
+        {
+            (0, 0, vec![])
+        }
+        _ => return Err(invalid),
+    };
     let mut bytes = 0;
     let mut image = None;
-    for item in frame.content.content {
+    for item in parts {
         match item["type"].as_str() {
             Some("text") if item.as_object().is_some_and(|o| o.len() == 2) => {
                 bytes += item["text"].as_str().ok_or(invalid)?.len();
@@ -334,7 +380,7 @@ fn observed(frame: Frame) -> Result<(Value, Observation)> {
                     return Err(invalid);
                 }
                 let dimensions = imagesize::blob_size(&binary).map_err(|_| invalid)?;
-                if (dimensions.width, dimensions.height) != (frame.width, frame.height) {
+                if (dimensions.width, dimensions.height) != (width, height) {
                     return Err(invalid);
                 }
                 image = Some(item);
@@ -352,17 +398,7 @@ fn observed(frame: Frame) -> Result<(Value, Observation)> {
             || e.token.len() > 32
             || e.role.encode_utf16().count() > 64
             || e.label.encode_utf16().count() > 128
-            || !e
-                .token
-                .strip_prefix('s')
-                .and_then(|s| s.split_once(':'))
-                .is_some_and(|(a, b)| {
-                    a.len() == 8
-                        && a.bytes()
-                            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-                        && !b.is_empty()
-                        && b.bytes().all(|c| c.is_ascii_digit())
-                })
+            || !actions::element(&e.token)
         {
             return Err(invalid);
         }
@@ -370,12 +406,18 @@ fn observed(frame: Frame) -> Result<(Value, Observation)> {
     let o = Observation {
         id: Uuid::new_v4(),
         time: Instant::now(),
-        width: frame.width,
-        height: frame.height,
+        width,
+        height,
+        from_tree: width == 0,
         elements: tokens,
         coordinates: frame.coordinate_input.unwrap_or(true),
     };
-    let mut result = json!({"observationId":o.id,"width":o.width,"height":o.height,"content":[image.ok_or(invalid)?]});
+    let mut result = json!({"observationId":o.id});
+    if !o.from_tree {
+        result["width"] = json!(width);
+        result["height"] = json!(height);
+        result["content"] = json!([image.ok_or(invalid)?]);
+    }
     if let Some(elements) = frame.elements {
         result["elements"] = json!(elements);
     }

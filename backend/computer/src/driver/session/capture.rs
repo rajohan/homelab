@@ -45,6 +45,11 @@ impl Drop for Helper {
         }
     }
 }
+pub(super) struct Pending<'a> {
+    helper: &'a mut Helper,
+    nonce: [u8; 16],
+    start: Instant,
+}
 impl Helper {
     /// Returns the grant's live helper, or starts one without requesting a frame.
     pub(super) fn ensure<'a>(
@@ -110,27 +115,43 @@ impl Helper {
         })
     }
     /// Requests one new frame. The caller must drop the helper after any error.
-    pub(super) fn read(&mut self, stop: &AtomicBool) -> Result<(String, (usize, usize))> {
+    pub(super) fn begin(&mut self, stop: &AtomicBool) -> Result<Pending<'_>> {
+        if stop.load(Ordering::Acquire) {
+            return Err(INVALID);
+        }
         let nonce = Uuid::new_v4().into_bytes();
         let mut request = [0; 20];
         request[..4].copy_from_slice(REQUEST_MAGIC);
         request[4..].copy_from_slice(&nonce);
         // Cannot block: at most one such request is ever outstanding in the pipe.
         self.input.write_all(&request).map_err(|_| INVALID)?;
-        let start = Instant::now();
+        Ok(Pending {
+            helper: self,
+            nonce,
+            start: Instant::now(),
+        })
+    }
+}
+impl Pending<'_> {
+    pub(super) fn finish(self, stop: &AtomicBool) -> Result<(String, (usize, usize))> {
+        let Self {
+            helper,
+            nonce,
+            start,
+        } = self;
         let frame = loop {
             if stop.load(Ordering::Acquire)
                 || start.elapsed() >= Duration::from_millis(4500)
             {
                 return Err(INVALID);
             }
-            match self.frames.recv_timeout(Duration::from_millis(10)) {
+            match helper.frames.recv_timeout(Duration::from_millis(10)) {
                 Ok(frame) => break frame,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(INVALID),
             }
         };
-        self.used = start;
+        helper.used = start;
         let bytes = frame.bytes;
         if stop.load(Ordering::Acquire)
             || frame.nonce != nonce

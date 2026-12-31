@@ -66,11 +66,18 @@ the inspector and returns the tab to the chat panel.
 References: [Microsoft WebView2 distribution](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution),
 [Microsoft WebView2 security guidance](https://learn.microsoft.com/microsoft-edge/webview2/concepts/security).
 
-The Windows computer worker loads the official CUA Driver DLL through its public C ABI. The root package manifest and lockfile select the driver release. The Rust adapter binds every operation to the locally approved target and runs under a supervised private child process. Chat tools, per-run access controls and the installed Windows composition are implemented. Production PC activation still requires interactive qualification, private routing and release delivery.
+The Windows computer worker loads the official CUA Driver DLL through its public C ABI. The root package manifest and lockfile select the driver release. The Rust adapter binds every operation to the locally approved target and runs under a supervised private child process. A share requires the installed Windows app, private routing and local consent on the PC.
 
 ## Window authority and observations
 
-The host supplies a canonical executable, PID, process creation time, native window ID and foreground delivery. Model input cannot choose these values. A v3 bounded capability manifest allows only `get_window_state`, `click` and `type_text` for that executable, with desktop capture disabled. The adapter further fixes every request to the chosen PID/window. Driver authority expires after five minutes or one idle minute. Browser origins require a separate browser-only runtime; this native application grant does not provide origin isolation.
+The operator selects the window and delivery mode on the PC. The host resolves the
+executable, PID, process creation time and native window ID. A bounded v3 capability
+manifest limits the SDK to this executable with desktop capture off. The adapter
+also pins the chosen PID and window. **Background** lets Mira click labeled controls
+without bringing the window forward. **Foreground** also permits typing into the
+selected window while it has focus. No failure silently switches modes. Viewing
+admits neither kind of input. Windows within the same application can contain
+multiple tabs. Use browser sharing for origin isolation.
 
 The paired companion checks the current owner/run lease, local stop, pauses, connection generation and interactive OS desktop state before each call and before returning results. The driver's `desktopUnlocked` and `desktopCaptureAuthorized` fields report capture permission, **not** Windows lock state. A paired Windows companion must run in the user's interactive session and supply an independently qualified lock/sleep/disconnect check.
 
@@ -78,11 +85,11 @@ Each observation has one random identifier, expires after one monotonic minute a
 
 Input never automatically changes delivery mode or retries. Driver effects remain `confirmed`, `partial`, `unverified`, `refused` or `unknown`. A resolved native call is not proof that the application changed. Errors or cancellations after dispatch are conservatively `unknown` and retire the session. Local stop immediately blocks new calls, aborts admitted calls and releases the native runtime. The native driver runs in a supervised child. Requests have a maximum ten-second deadline; cancellation, invalid replies or timeout retire that child and wait for exit, forcing termination after a two-second grace period. No input is automatically replayed on a replacement process.
 
-The Rust adapter uses the official wire schema for the fixed `type_text` call with a host-fixed target and delivery mode. It exposes no generic tool execution, shell, launcher, clipboard, filesystem or permission-changing endpoint. Native `snapshotId` values are not capture IDs; the adapter does not substitute them into `CapturedCoordinates`.
+Only the foreground manifest includes `type_text`. The driver receives the fixed window target and literal text. It exposes no generic tool execution, shell, launcher, clipboard, filesystem or permission-changing endpoint. Native `snapshotId` values are not capture IDs; the adapter does not substitute them into `CapturedCoordinates`.
 
 ## Private child lifecycle
 
-The interactive host selects the packaged child entrypoint and working directory; neither is a model argument. The paired companion uses bounded JSONL over private pipes. The child accepts only one initialization and fixed observe/click/click_element/type requests, refuses duplicate IDs and overlapping or oversized requests, and cannot call host tools. The Rust companion enforces fresh one-use observations and checks local consent and the server lease around each request.
+The interactive host selects the packaged child entrypoint and working directory; neither is a model argument. The paired companion uses bounded JSONL over private pipes. The child accepts only one initialization and typed requests appropriate to its scope, refuses duplicate IDs and overlapping or oversized requests, and cannot call host tools. The Rust companion enforces fresh one-use observations and checks local consent and the server lease around each request.
 
 Both ends enforce five-minute total and one-minute idle limits. Parent pipe loss aborts admitted work; the child has its own two-second forced-exit fallback for stuck native cleanup. The parent waits for actual process exit before removing its private temporary directory, including any native capability manifest. Parent-enforced termination is independent of the child event loop; the child's parent-loss fallback still requires that loop to run. The packaged Windows supervisor described below additionally owns and confirms cleanup of the complete worker process tree; other platforms still need equivalent ownership before desktop activation. Native diagnostic output is drained without retaining it. Protocol failures return generic errors; possibly delivered input remains unknown.
 
@@ -262,8 +269,8 @@ without elevation on Windows 10 or newer.
 
 The prompt identifies the requesting origin and distinguishes viewing from input
 control. A window request requires a local selection. A display request
-shows the display scope directly. Input control requires explicit consent to
-foreground input for the chosen scope. Closing, declining or letting the prompt
+shows the display scope directly. The operator chooses background clicks or
+foreground control for one window. Full display control permits foreground input. Closing, declining or letting the prompt
 expire ends the invitation. The server sends UTC deadlines truncated to milliseconds.
 The device supervisor and the window each check both deadlines. Approval cannot
 extend either deadline. The helper does not itself capture pixels or
@@ -281,7 +288,8 @@ checking it for five seconds, independently of the UI refresh timer.
 The [local host](../backend/computer/src/device/host.rs) starts the consent
 window over private pipes with a restricted environment. It waits for a
 selection and checks readiness before the driver starts. No device token,
-server credential, screenshot or input command goes to the consent window.
+server credential, screenshot or input command goes to the consent window. It
+receives only the geometry needed to draw a pointer or outline for guidance.
 An invalid response, missed deadline or closed window ends the attempt.
 After local stop, the device worker retires the driver and the consent
 window before it accepts another request. An interrupted input has an
@@ -331,14 +339,14 @@ the worker refuses more work. A new connection invalidates old grants.
 
 The installed Windows CLI connects this command client to local consent and the private server queue. Each new sharing request requires a live manual Chat run and local approval of its scope.
 
-An accepted controller exposes only its access ID, connection generation and opaque target ID. The outbound client claims one command, validates every binding and admits only observation, click or literal text. A command has at most ten seconds, measured conservatively from the start of its claim request. Local consent, OS readiness, one-use observations and the short server permits continue to gate every native operation.
+An accepted controller exposes only its access ID, connection generation and opaque target ID. The outbound client claims one command, validates every binding and checks the operation against the approved mode and scope. A command has at most ten seconds, measured conservatively from the start of its claim request. Local consent, OS readiness, one-use observations and the short server permits continue to gate every native operation.
 
 Commands run sequentially. The client retains every seen command ID for the session, with a hard ceiling of 16,384 and no eviction. Duplicate IDs, stale claims, malformed responses and uncertain acknowledgements retire the session. No claim, input or result request is automatically retried. The server also claims each durable command once; this local replay fence supplements the database guarantee.
 
 The [device client](../backend/computer/src/device/mod.rs) accepts up to 48 KiB
 for a command claim and 4 KiB for an access or completion response. Command
 completion can send up to 3 MiB. Consent and claim requests use 2 KiB.
-Browser traffic has separate limits. An observation must contain one inline PNG/JPEG, pass the shared runtime image limits and match its declared dimensions. Completion uploads omit the original input text. No screenshot, input text or native target is logged by this transport.
+Browser traffic has separate limits. A visual observation contains one inline PNG or JPEG matching the declared dimensions and the shared image limits. A controls-only read of a window can return labeled elements without pixels. Completion uploads omit the original input text. No screenshot, input text or native target is logged by this transport.
 
 Local stop or an operation timeout cancels outstanding work. Late captures are discarded. The loop awaits controller cleanup before settling; unconfirmed cleanup remains terminal. A lost input acknowledgement must be reconciled as unknown by the server, never inferred as failure or replayed. The protocol is private machine traffic and adds no PC listener or public dashboard route.
 
@@ -356,9 +364,21 @@ Storage is bounded to one outstanding command per access, eight per account and 
 
 Manual runs expose `mira_computer_observe` and `mira_computer_input` through the ordinary durable tool receipt router. The committed receipt ID is passed only in trusted service context. Model arguments cannot choose a computer, grant, owner, lease or window, request access or accept local consent. Automated runs cannot use either tool. There is no model-owned shell or general desktop API.
 
-Observation returns validated inline image content plus generated observation ID and native pixel dimensions, rather than base64 inside JSON text. The runtime image helper displays that content. Screen content is untrusted data. Input requires a fresh one-use observation and preserves confirmed, partial, unverified and refused outcomes. Unknown delivery is never retried or described as a rollback.
+A screen read returns a one-use observation ID and validated image with pixel
+dimensions. For a selected window `elementsOnly` can skip capture when its
+accessibility tree has usable controls. Screen content and labels are untrusted.
+Both `point` and `highlight` consume a visual observation. They draw a temporary
+click-through marker on the PC without moving the mouse, taking focus or sending
+input. Guidance also works during viewing. A window must be visible in front to
+receive a marker.
 
-The executor polls for at most fifteen seconds without holding a transaction open. Cancellation, uncertain delivery, lost consumption, invalid results or receipt-finalization failure stop the exact grant and erase outstanding command content. Final disclosure locks the same account controls and live run, checks the consumed command deadline and current access, and commits receipt success before releasing the result. A human stop that wins that fence discards the image. Repeated call IDs remain blocked across recreated tool routers.
+After confirmed or unverified input, the companion checks permission again and
+can return the updated surface in the same result. Check it before deciding what
+to do next. A new frame describes what was visible at that instant. A slow app
+may still be loading. A refused action needs a fresh observation. A partial or
+unknown delivery must never be replayed automatically.
+
+The executor waits for at most fifteen seconds without holding a transaction open. Cancellation, uncertain delivery, lost consumption, invalid results or receipt-finalization failure stop the exact grant and erase outstanding command content. Final disclosure locks the same account controls and live run, checks the consumed command deadline and current access, and commits receipt success before releasing the result. A human stop that wins that fence discards the image. Repeated call IDs remain blocked across recreated tool routers.
 
 ## Chat access controls
 
@@ -402,8 +422,11 @@ confirmed cleanup; failed input/result delivery remains terminal. No PC listener
 or public endpoint is added.
 
 The consent window uses the same packaged dashboard modal as the Windows updater.
-Its buttons return decisions only to the local consent process. Closing the dialog,
-clicking outside it or pressing Escape declines a request or stops active access.
+The prompt returns decisions only to the local consent process. Closing the prompt
+or pressing Escape declines a request. Once approved, the compact bar shows the
+current scope and **Stop**. Typing, moving the mouse or switching apps leaves the
+share open. The worker checks for interference before sending input. When an
+action conflicts, let the operator finish and read the surface again.
 The window also works when the dashboard is closed. If WebView2 cannot start, Windows
 provides local recovery controls. A renderer failure during active sharing ends access.
 
@@ -642,7 +665,8 @@ consent host supplies the selected process creation time alongside the immutable
 executable, PID and HWND. Each capture rechecks that identity and the interactive
 session, refuses minimized or closed targets, and uses only Windows Graphics
 Capture `CreateForWindow`. It has no desktop, screen-region or GDI fallback.
-Control mode uses the SDK's accessibility tree with screenshots disabled.
+Control mode reads the SDK's accessibility tree with SDK screenshots disabled.
+A full window read starts its fresh image and accessibility query together.
 View-only mode reads only the WGC image, so a game's slow or unavailable accessibility
 provider cannot block a screenshot.
 
@@ -673,10 +697,12 @@ last observed, non-degraded tree; the outer session also checks exact membership
 a one-minute observation deadline and one-use observation identity. Expired or invalid observation targets are refused before native dispatch without closing the grant; Mira must observe again before deciding on another action. Unknown outcomes after dispatch still stop access and are never replayed. Any input consumes the
 native token set. Windows coordinate clicks are refused before SDK dispatch, with
 no fallback to the SDK's screen-region screenshot path. Custom canvas controls
-without accessibility elements are therefore not clickable yet. Literal typing
-retains the host-selected delivery mode and exact window target.
+without accessibility elements require explicit display sharing for coordinate
+clicks. Background clicks check the selected window's identity, focus and
+geometry. They can proceed while the operator uses another window. Literal
+typing requires an unchanged focused control in the approved foreground window.
 
-The new helper requires Windows 10 version 2004 or later for cursor-free capture.
+The capture helper requires Windows 10 version 2004 or later for cursor-free capture.
 Microsoft API references: [CreateForWindow](https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow)
 and [CreateFreeThreaded](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframepool.createfreethreaded).
 
@@ -703,8 +729,14 @@ The display worker builds one image using physical monitor rectangles under
 Per-Monitor V2 DPI awareness. This preserves relative positions, including
 screens above or left of the primary monitor. Clicks use the image's pixels and
 map into the same physical monitor. Empty areas between displays reject input.
-Each action consumes a recent observation. Text requires the observed foreground
-window to retain its identity. View-only mode cannot send input. Existing
+Full display control supports pointing, moving, single, right and double clicks,
+scrolling by one to eight ticks, dragging within one window, literal text and
+individual navigation or editing keys. A drag checks the path and each target
+checks the windows above it. The worker rechecks foreground, input activity and
+held modifiers before dispatch. Keystrokes also require the same focused control.
+Post-action display images use up to 1600 pixels on the longest side. Ask for a
+fresh observation for finer detail, up to 3200 pixels. Use the dimensions of the
+returned frame for the next action. View-only mode cannot send input. Existing
 primary-display-only grants retain their original scope.
 
 See [Windows DPI awareness](https://learn.microsoft.com/en-us/windows/win32/hidpi/high-dpi-desktop-application-development-on-windows)

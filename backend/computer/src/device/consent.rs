@@ -1,6 +1,8 @@
 use super::{
-    Device, Failure, Result, cancelled,
-    host::{self, Driver, Operation},
+    Device, Failure, Result,
+    actions::Operation,
+    cancelled,
+    host::{self, Driver},
     rpc::Rpc,
 };
 #[path = "../../../windows/src/consent/deadlines.rs"]
@@ -147,8 +149,11 @@ impl Grant<'_> {
             let mut dispatched = false;
             let operation = async {
                 self.check(surface).await?;
-                let observe = command.operation.observe();
-                if !observe && self.request.mode != "control" {
+                let observe = matches!(command.operation, Operation::Observe(_));
+                if !command
+                    .operation
+                    .permitted(&self.request.mode, &self.request.scope)
+                {
                     return Err(Failure::Rejected);
                 }
                 if observe && self.request.keep_open && driver.rotate_due() {
@@ -158,8 +163,30 @@ impl Grant<'_> {
                     self.check(surface).await?;
                 }
                 dispatched = !observe;
-                let result = driver.perform(&command.operation).await?;
+                let mut result = driver
+                    .perform(&command.operation, surface, &selection)
+                    .await?;
                 self.check(surface).await?;
+                // Inspect on the PC, without another model turn. Never repeat an
+                // action on an uncertain result. Guide marks do not send input.
+                if let Operation::Input(input) = &command.operation
+                    && !input.guide()
+                    && matches!(
+                        result["effect"].as_str(),
+                        Some("confirmed" | "unverified")
+                    )
+                    && !driver.rotate_due()
+                {
+                    result["observation"] = driver
+                        .observe(
+                            &selection,
+                            host::Read::AfterInput {
+                                confirmed: result["effect"] == "confirmed",
+                            },
+                        )
+                        .await?;
+                    self.check(surface).await?;
+                }
                 let unknown = result["effect"] == "unknown";
                 let mut receipt = self.binding();
                 receipt["commandId"] = json!(command.command_id);
