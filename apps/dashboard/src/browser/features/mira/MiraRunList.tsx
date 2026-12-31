@@ -15,7 +15,7 @@ function runSource(run: MiraRunSummary, automationsOnly: boolean) {
     if (run.automationName && run.automationName !== run.title) return run.automationName;
     if (automationsOnly) return null;
     if (run.automationId) return "Automation";
-    return run.taskId ? "Task" : "Chat";
+    return run.taskId || run.taskUnavailable ? "Task" : "Chat";
 }
 
 /**

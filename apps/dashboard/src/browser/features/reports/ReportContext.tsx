@@ -23,6 +23,7 @@ export function ReportContext({
     readonly report: ToolContracts["mira_reports_read"]["output"];
 }) {
     const id = report.taskId;
+    const linkedTask = id || report.taskUnavailable;
     const review = pending && report.conversationId;
     const task = useQuery({
         queryKey: ["operations", "mira", "task", id, "detail"],
@@ -46,7 +47,7 @@ export function ReportContext({
                     <Timestamp className="ms-auto" value={report.archivedAt} />
                 </div>
             )}
-            {(report.runId || id || review) && (
+            {(report.runId || linkedTask || review) && (
                 <div className="flex flex-wrap items-stretch gap-2">
                     {report.runId && (
                         <RelatedLink
@@ -58,8 +59,8 @@ export function ReportContext({
                             <OpenArrow />
                         </RelatedLink>
                     )}
-                    {id &&
-                        (task.data && !task.isError ? (
+                    {linkedTask &&
+                        (id && task.data && !task.isError ? (
                             <RelatedLink
                                 className={related}
                                 title={task.data.title}
@@ -71,7 +72,9 @@ export function ReportContext({
                             </RelatedLink>
                         ) : (
                             <span>
-                                {task.isPending ? "Checking task…" : "Task unavailable"}
+                                {id && task.isPending
+                                    ? "Checking task…"
+                                    : "Task unavailable"}
                             </span>
                         ))}
                     {review && (

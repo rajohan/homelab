@@ -11,6 +11,11 @@ Moving an already started task from
 **Blocked** to **In progress** continues its existing conversation. A finished run
 does not automatically mark the task complete.
 
+Reports and run history keep their original outcome when a linked task is
+deleted. Only a current task owned by the same user supplies a task ID.
+When `taskUnavailable` is true, use the report or run without looking up
+the task or its progress. A completed task on the board keeps its link.
+
 ## Shared calendar
 
 **Calendar** keeps the selected date when switching between **Month** and
