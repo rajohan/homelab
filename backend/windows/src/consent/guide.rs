@@ -5,7 +5,8 @@ use crate::{appearance::wide, worker::layout::Rect};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
-    ptr::{null, null_mut},
+    mem::MaybeUninit,
+    ptr::{NonNull, null, null_mut},
     time::Instant,
 };
 use windows_sys::Win32::{
@@ -122,7 +123,7 @@ pub(super) struct Guide {
     dc: HDC,
     dib: HBITMAP,
     old: HGDIOBJ,
-    bits: *mut u32,
+    pixels: Option<NonNull<[u32]>>,
     start: Instant,
     last: u32,
     lifetime: u32,
@@ -154,12 +155,6 @@ impl Guide {
         let (area, target) = serde_json::from_value::<Mark>(params)
             .ok()?
             .place(state, outline)?;
-        if area.w <= 0
-            || area.h <= 0
-            || i64::from(area.w) * i64::from(area.h) > 8 * 1024 * 1024
-        {
-            return None;
-        }
         // The overlay cannot take focus, receive a click, or become part of the next observation.
         unsafe {
             let hwnd = CreateWindowExW(
@@ -203,7 +198,7 @@ impl Guide {
                 dc: CreateCompatibleDC(null_mut()),
                 dib: null_mut(),
                 old: null_mut(),
-                bits: null_mut(),
+                pixels: None,
                 start: Instant::now(),
                 last: 0,
                 lifetime: if method == "feedback" { 430 } else { 2600 },
@@ -221,31 +216,7 @@ impl Guide {
             {
                 return None;
             }
-            let mut info = BITMAPINFO::default();
-            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-            info.bmiHeader.biWidth = size.cx;
-            info.bmiHeader.biHeight = -size.cy;
-            info.bmiHeader.biPlanes = 1;
-            info.bmiHeader.biBitCount = 32;
-            let mut bits = null_mut();
-            guide.dib = CreateDIBSection(
-                guide.dc,
-                &info,
-                DIB_RGB_COLORS,
-                &mut bits,
-                null_mut(),
-                0,
-            );
-            if guide.dib.is_null() || bits.is_null() {
-                return None;
-            }
-            let old = SelectObject(guide.dc, guide.dib);
-            if old.is_null() || old as isize == -1 {
-                return None;
-            }
-            guide.old = old;
-            guide.bits = bits.cast();
-            guide.bits.write_bytes(0, (size.cx * size.cy) as usize);
+            guide.allocate()?;
             if !guide.render(0) {
                 return None;
             }
@@ -253,15 +224,63 @@ impl Guide {
             Some(guide)
         }
     }
+    fn allocate(&mut self) -> Option<()> {
+        if !self.dib.is_null() || self.size.cx <= 0 || self.size.cy <= 0 {
+            return None;
+        }
+        let count = self.size.cx.checked_mul(self.size.cy)? as usize;
+        if count > 8 * 1024 * 1024 {
+            return None;
+        }
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = self.size.cx;
+        info.bmiHeader.biHeight = -self.size.cy;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        // A successful CreateDIBSection initializes both the handle and its out
+        // parameter. Each top-down 32-bit scanline has exactly cx DWORDs.
+        let mut out = MaybeUninit::uninit();
+        unsafe {
+            self.dib = CreateDIBSection(
+                self.dc,
+                &info,
+                DIB_RGB_COLORS,
+                out.as_mut_ptr(),
+                null_mut(),
+                0,
+            );
+            if self.dib.is_null() {
+                return None;
+            }
+            let bits = NonNull::new(out.assume_init().cast::<MaybeUninit<u32>>())?;
+            if !bits.is_aligned() {
+                return None;
+            }
+            let old = SelectObject(self.dc, self.dib);
+            if old.is_null() || old as isize == -1 {
+                return None;
+            }
+            self.old = old;
+            if GdiFlush() == 0 {
+                return None;
+            }
+            let buffer = std::slice::from_raw_parts_mut(bits.as_ptr(), count);
+            buffer.fill(MaybeUninit::new(0));
+            self.pixels = Some(NonNull::slice_from_raw_parts(bits.cast(), count));
+        }
+        Some(())
+    }
     fn render(&mut self, ms: u32) -> bool {
         let size = self.size;
         // The selected top-down DIB remains live and exclusive to this UI thread.
         if unsafe { GdiFlush() } == 0 {
             return false;
         }
-        let pixels = unsafe {
-            std::slice::from_raw_parts_mut(self.bits, (size.cx * size.cy) as usize)
+        let Some(pixels) = &mut self.pixels else {
+            return false;
         };
+        let pixels = unsafe { pixels.as_mut() };
         if self.outline {
             if ms == 0 {
                 paint::outline(pixels, size, self.scale)
