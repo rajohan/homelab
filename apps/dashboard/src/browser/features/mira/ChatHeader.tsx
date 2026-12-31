@@ -5,17 +5,25 @@ import type { ReactNode } from "react";
  */
 export function ChatHeader({
     title,
+    compact = false,
     historyControl,
     speakers,
     tools,
     children,
 }: {
     readonly title: string;
+    readonly compact?: boolean;
     readonly historyControl: ReactNode;
     readonly speakers: ReactNode;
     readonly tools: ReactNode;
     readonly children: ReactNode;
 }) {
+    if (compact)
+        return (
+            <div className="@container/chat-tools flex w-full shrink-0 items-center gap-1 border-b border-primary-700 bg-surface-heading px-3 text-xs [&>div]:min-w-0">
+                {tools}
+            </div>
+        );
     return (
         <header className="@container/chat-header shrink-0 border-b border-primary-700 bg-surface-heading">
             <div className="chat-header-grid min-h-chat-header grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_auto] items-center px-3 py-1.5 sm:px-4 @max-[21rem]/chat-header:px-1.5">

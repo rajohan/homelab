@@ -101,6 +101,8 @@ pub(super) enum ExistingMessage {
 /// Who a turn's message is for.
 #[derive(Clone, Copy)]
 pub(super) enum To {
+    /// Use the chat's selected model and agent. Speech cannot address other agents.
+    Conversation,
     /// Everyone the message names. The first answers in this turn and the others are
     /// queued to answer the same message after it.
     Mentions,
@@ -166,6 +168,7 @@ pub(super) async fn enqueue_for(
         }
     } else if turn.manual && automation.is_none() {
         match turn.to {
+            To::Conversation => {}
             To::Mentions => {
                 let mut all =
                     super::agents::mentioned(tx, owner, turn.chat, turn.text).await?;

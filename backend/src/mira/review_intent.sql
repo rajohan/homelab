@@ -33,7 +33,7 @@ WITH active AS (
     SELECT m.id,m.created_at,false AS current_request
     FROM active a JOIN mira_messages m ON m.conversation_id=a.chat
     WHERE (m.created_at,m.id)<(a.created_at,a.root) AND m.state='completed'
-      AND m.sender IS NULL AND m.work_context IS NULL
+      AND m.sender IS NULL AND m.work_context IS NULL AND m.speech_id IS NULL
     ORDER BY m.created_at DESC,m.id DESC LIMIT 6
 ), requested AS (
     SELECT root AS id,created_at,true AS current_request FROM active

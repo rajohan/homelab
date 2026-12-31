@@ -8,6 +8,7 @@
 @import "./browser/features/jobs/jobs.css";
 @import "./browser/features/operations/inventory.css";
 @import "./browser/features/infrastructure/infrastructure.css";
+@import "./browser/features/mira/call/call.css";
 @source "./browser";
 
 /* Let touch selection start on the text beneath the finger. Keep xterm's

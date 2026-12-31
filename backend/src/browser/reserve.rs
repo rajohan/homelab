@@ -72,26 +72,14 @@ pub(super) async fn open(
             switch_to_pc: _,
         }) => {
             if let Some(raw) = initial_settings {
-                let settings = match channel_id {
-                    Some(channel) => {
-                        crate::mira::channel_thread_settings(&mut tx, owner, channel, raw)
-                            .await?
-                    }
-                    None => {
-                        crate::mira::validated_chat_settings(&mut tx, owner, raw).await?
-                    }
-                };
-                let inserted=sqlx::query("INSERT INTO mira_conversations(id,owner,title,settings,channel_id) VALUES($1,$2,'New conversation',$3,$4) ON CONFLICT(id) DO NOTHING")
-                        .bind(conversation_id).bind(owner).bind(settings).bind(channel_id).execute(&mut *tx).await?.rows_affected();
-                if inserted == 1 {
-                    crate::event(
-                        &mut tx,
-                        owner,
-                        "conversation.created",
-                        &conversation_id.to_string(),
-                    )
-                    .await?;
-                }
+                crate::mira::create_chat_draft(
+                    &mut tx,
+                    owner,
+                    conversation_id,
+                    channel_id,
+                    raw,
+                )
+                .await?;
             }
             (Some(conversation_id), resume_from)
         }

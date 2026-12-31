@@ -59,6 +59,9 @@ struct Send {
     request_id: Uuid,
     #[schemars(length(min = 1, max = 32000))]
     text: String,
+    /// A caller's transcribed request. It can only start a new chat turn.
+    #[serde(default)]
+    from_call: bool,
     /// Start a task in the same transaction as its first operator message.
     #[serde(default)]
     start_goal: bool,
@@ -396,6 +399,7 @@ pub(super) async fn send_response(
             conversation_id,
             request_id,
             text,
+            from_call: false,
             start_goal: false,
             attachment_ids: vec![],
             source_computer: None,
@@ -517,6 +521,19 @@ async fn queue(
     }
     let key = format!("{owner}:{}", q.request_id);
     let mut hash = hash(q.conversation_id, q.request_id, text, files)?;
+    if q.from_call {
+        if q.start_goal
+            || q.initial_settings.is_some()
+            || q.target.is_some()
+            || q.follow_up.is_some()
+            || q.channel_id.is_some()
+            || !files.is_empty()
+            || asker.is_some()
+        {
+            return Err(Error::bad("Send only the spoken request from a call."));
+        }
+        hash = turns::fingerprint(&("call", &hash))?;
+    }
     if let Some(target) = &q.target {
         if q.start_goal
             || q.initial_settings.is_some()
@@ -562,7 +579,11 @@ async fn queue(
         manual: true,
         task: None,
         existing_message: None,
-        to: asker.map_or(turns::To::Mentions, |asker| turns::To::Agent(asker.agent)),
+        to: if q.from_call {
+            turns::To::Conversation
+        } else {
+            asker.map_or(turns::To::Mentions, |asker| turns::To::Agent(asker.agent))
+        },
         ceiling: None,
     };
     if let Some(settings) = q.initial_settings {
@@ -610,8 +631,9 @@ async fn queue(
             "Choose the channel when the conversation starts.",
         ));
     }
-    sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
-        .bind(owner).bind(q.conversation_id).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Open an active conversation before sending."))?;
+    sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL
+           AND (NOT $3 OR parent_run_id IS NULL) FOR UPDATE")
+        .bind(owner).bind(q.conversation_id).bind(q.from_call).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Open an active conversation before sending."))?;
     let mut active=sqlx::query_as::<_,(Uuid,bool)>("SELECT id,(manual AND automation_id IS NULL AND NOT cancel_requested) FROM mira_runs
         WHERE conversation_id=$1 AND owner=$2 AND state IN ('queued','running') FOR UPDATE")
         .bind(q.conversation_id).bind(owner).fetch_optional(&mut **tx).await?;
@@ -655,12 +677,29 @@ async fn queue(
             }
             None => None,
         };
+        let mut turn = turn;
+        if q.from_call {
+            let (message, _) = super::voice::transcript::record(
+                tx,
+                q.conversation_id,
+                q.request_id,
+                "user",
+                text,
+            )
+            .await?;
+            turn.existing_message = Some(turns::ExistingMessage::Confirmed(message));
+        }
         let id = turns::enqueue(tx, owner, &actor, turn).await?;
         if let Some(context) = context {
             context.attach(tx, owner, id, text).await?;
         }
         return Ok(json!(Record { id }));
     };
+    if q.from_call {
+        return Err(Error::conflict(
+            "Wait for the current chat request before sending another from the call.",
+        ));
+    }
     if q.follow_up.is_some() {
         return Err(Error::conflict(
             "A newer run has started. Check the latest findings before sending.",

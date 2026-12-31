@@ -68,9 +68,9 @@ not the reserved light infrastructure worker.
 Use the [runtime guide](mira-runtime.md) for provider setup and
 the [release checks](releases.md#release-checks) for current qualification. The Rust executor
 handles assistant turns. The [voice adapter](../backend/src/mira/voice.rs)
-lists available Realtime models, negotiates preview audio and connects owned
-active conversations. Voice requires separate API configuration and can incur
-provider charges. Text chat works without it.
+connects [Live calls and Realtime audio](mira-runtime.md#voice) to active
+conversations. Calls can delegate a request to the conversation’s selected model.
+Voice requires API configuration and can incur provider charges. Text chat works without it.
 
 Each delivery uses the shared dashboard contracts, Valibot and
 shared UI. Reuse cards, headers, actions, forms, lists and viewport-bounded modals;

@@ -17,7 +17,7 @@ WITH page AS MATERIALIZED (
              WHEN p.end_offset IS NOT NULL AND m.state IN ('streaming','completed') THEN 'completed'
              ELSE m.state END AS state,
         rtrim(substring(m.content FROM p.offset+1 FOR coalesce(p.end_offset,length(m.content))-p.offset),E' \t\n\r') AS content,
-        p.created_at::text AS "createdAt",m.sender,
+        p.created_at::text AS "createdAt",m.sender,m.speech_id AS "speechId",
         CASE WHEN m.role='user' AND p.parent_run_id IS NULL THEN m.work_context->'reference' END AS "followUp",
         CASE WHEN p.end_offset IS NULL THEN m.suggestion END AS suggestion,p.end_offset IS NULL AS final_part,
         coalesce((SELECT jsonb_agg(a.value ORDER BY a.ordinality) FROM jsonb_array_elements_text(m.attachment_ids) WITH ORDINALITY a

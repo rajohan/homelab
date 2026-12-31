@@ -377,8 +377,8 @@ filesystem/network restrictions and scoped service adapters.
   Its pinned dependencies follow reviewed Homelab releases.
 - Qualify the Windows companion and bounded driver, including the actual desktop
   acceptance in [computer control acceptance](mira.md#computer-control-acceptance). No desktop readiness is implied here.
-- Keep voice billing separate: ChatGPT/Codex usage credits are not an API balance.
-  No voice session or API payment configuration is enabled by this pilot.
+- Verify API funding for calls, dictation, read-aloud and embeddings separately from
+  the connected accounts used for background work.
 
 ## Effective runtime isolation
 
@@ -523,37 +523,51 @@ reference and completed actions. Retired threads are tracked in
 
 ## Voice
 
-Set `HOMELAB_MIRA_OPENAI_API_KEY` in the existing scoped Doppler dashboard configuration.
-The dashboard exchanges WebRTC offers with OpenAI; the API key never reaches the browser.
-No additional browser package, runtime service or production image is needed.
+Set `HOMELAB_MIRA_OPENAI_API_KEY` in the scoped Doppler dashboard configuration.
+The dashboard exchanges WebRTC offers with OpenAI. The browser connects to the media
+session without receiving the API key. Microphone and camera access require HTTPS or
+localhost and permission on the calling device. **Settings → Sounds → Mira’s voice**
+selects the speaking voice for calls and spoken replies on all devices. Preview opens
+a playback-only Realtime connection. Voice and embeddings use the configured API
+project. Background chat work uses the conversation's connected provider account.
 
-Microphone capture, microphone pause and spoken replies are independent. Turning the
-microphone off releases its tracks; pausing removes its track from the sender while replies
-can still play. With both directions off, the audio connection closes. A message's speaker
-button reads that earlier reply without enabling automatic spoken replies. Stop reading
-only stops audio; the ordinary Stop action still stops Mira's task.
+### Call Mira
 
-The voice model selector uses the account's current Realtime catalog (initially
-`gpt-realtime-2.1-mini`). Built-in speaking voices are selected separately and can be previewed.
-Preview uses a separate playback-only connection. Save settings applies the voice pair
-to the selected conversation in this browser and the two display switches to this browser.
-Cancel discards both. If the conversation also changed, its revision must save first.
-The selected ChatGPT
-conversation model, credentials, permissions and billing still handle all
-reasoning, tools and tasks. OpenAI API usage pays only for voice and transcription; campaign
-credit balance is deliberately not displayed.
+The authenticated dashboard tab owns one `gpt-live-1.2` call in an active top-level
+chat. **Start call** opens the microphone. **Share last 8 messages** supplies up to
+eight completed messages from that chat, up to 1,200 characters per entry. Files,
+tool traces, private memory and other chats are outside this initial context.
+Camera and screen sharing are opt-in and use one H.264 video sender. Changing the
+source replaces the previous stream. Minimizing the panel or navigating within the
+dashboard keeps the call and any sharing active. The floating control shows sharing
+and can stop it. Hanging up or leaving the dashboard releases all capture tracks.
 
-Final speech transcripts enter the same durable, idempotent message route as typed text,
-including guidance while Mira works. Replies remain visible as text. A lost acknowledgement
-reuses the same request ID; a broken audio connection never replays old microphone audio or
-spoken replies. Unsent transcripts remain visible and can be retried or discarded. Leaving
-the conversation releases capture. Browser microphone permission requires HTTPS or localhost.
+Live can answer directly or delegate work to the chat. A client delegation uses
+recent caller words from the input transcript. It follows the chat's model, partner,
+fallback, specialist and permission settings. Chat handles questions and approvals.
+A spoken yes cannot confirm a pending action or record a verified decision.
+The client tracks the original request and returns only a brief public answer
+to the call. If the chat needs input or the result is uncertain, inspect it there.
+Hanging up leaves accepted work in Chat. Use **Stop** there to cancel it.
 
-The voice session has no tools and cannot automatically answer microphone input. Input uses
-server VAD with noise reduction and `gpt-transcribe`; the browser requests echo cancellation.
-Completed input audio is removed immediately. Spoken output uses explicit text with an
-out-of-band response, so the voice model receives no full task history or tool output. Long
-replies are read in bounded chunks, and an enabled session is renewed before its time limit.
+With **Save to chat** on, each speaker's words appear as a text message marked with
+a phone icon. Speech is searchable history subject to the chat’s context settings.
+Speech alone never queues work or generates unread replies. Each utterance has a
+stable identifier shared by the saved message and any delegated request. The browser
+sends completed messages in batches and flushes remaining text on hang-up. After a
+connection failure, retry unsaved text before dismissing the call. Abruptly closing
+the tab can lose the last unsent words. Turning saving off still keeps submitted work
+and its answers in the thread. Homelab stores no call audio or video.
+
+### Dictation and spoken replies
+
+The chat’s Realtime model controls dictation and playback in this browser.
+Server voice activity detection and `gpt-transcribe` produce messages through
+the ordinary send and steering path. A failed send leaves text available to
+retry or discard. Spoken replies and **Read aloud** use explicit text in a
+playback-only response. They do not run tools or answer the microphone themselves.
+Stopping playback leaves the chat task running. Leaving the chat releases this
+connection. During a Live call, the call owns the microphone and playback controls.
 
 ## Native images
 

@@ -1,5 +1,5 @@
 import type { MiraMessage } from "@homelab/contracts/mira";
-import { type MiraVoiceName, miraVoiceNames } from "@homelab/contracts/miraVoice";
+import type { MiraVoiceName } from "@homelab/contracts/miraVoice";
 import { type IdentityClient, IdentityError } from "@homelab/ui/identity/client";
 import * as v from "valibot";
 
@@ -107,9 +107,6 @@ export class MiraVoiceConnection {
         try {
             const model = localStorage.getItem(`mira.voice.model:${conversationId}`);
             if (model) this.value.model = model;
-            const savedVoice = localStorage.getItem(`mira.voice.name:${conversationId}`);
-            if (miraVoiceNames.some((name) => name === savedVoice))
-                this.value.voice = savedVoice as MiraVoiceName;
             if (previewOnly) return;
             this.outbox = v.parse(
                 outboxSchema,
@@ -237,14 +234,13 @@ export class MiraVoiceConnection {
         this.attempts = 0;
         this.reconcile();
     }
-    /** Apply the explicit settings save to this conversation in the current browser.
+    /** Remember the Realtime speech model for this conversation in the current browser.
      * @param choice - Confirmed preferences. Auditioning a voice never saves them.
      */
     saveVoice(choice: VoiceChoice) {
         this.selectVoice(choice);
         try {
             localStorage.setItem(`mira.voice.model:${this.conversationId}`, choice.model);
-            localStorage.setItem(`mira.voice.name:${this.conversationId}`, choice.voice);
         } catch {
             /* Optional preference storage. */
         }
@@ -265,12 +261,14 @@ export class MiraVoiceConnection {
         this.update({ speaking: false, readingId: null });
     }
     /** Observe durable replies once; history and reconnects never replay old speech.
-     * @param messages - Latest page of the selected conversation, including streamed parts.
+     * @param messages - Latest page including streamed parts, or undefined while inactive.
      */
-    messages(messages: readonly MiraMessage[]) {
+    messages(messages: readonly MiraMessage[] | undefined) {
+        if (!messages || this.destroyed) return;
         for (const message of messages) {
             if (
                 message.role !== "assistant" ||
+                message.speechId ||
                 message.state !== "completed" ||
                 !message.content.trim() ||
                 this.spoken.has(message.id)

@@ -1,88 +1,105 @@
-import { miraVoiceNames } from "@homelab/contracts/miraVoice";
-import { ErrorNotice, FormField, IconButton, QueryStatus, Select } from "@homelab/ui";
+import { type MiraVoiceName, miraVoiceNames } from "@homelab/contracts/miraVoice";
+import {
+    Button,
+    Card,
+    ErrorNotice,
+    FormField,
+    IconButton,
+    QueryStatus,
+    Select,
+} from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Play, Square } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { AudioLines, Play, Square } from "lucide-react";
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 
-import type { MiraVoiceConnection } from "./voiceConnection";
+import { api } from "../../api/client";
+import { useIdentityClient } from "../../identity/IdentityClientContext";
+import { useOperation } from "../operations/useOperation";
+import { CallContext } from "./call/callContext";
+import { MiraVoiceConnection } from "./voiceConnection";
 import { voiceModels } from "./voiceModels";
 
-/** Try the staged model and speaking voice in a playback-only session.
- * @param props - Temporary transport owned by the settings panel.
- * @returns Model and voice selectors with a cancellable preview.
+/** Choose one speaking voice for new Mira calls, spoken replies and read-aloud across devices.
+ * @returns An account preference with a playback-only, cancellable preview.
  */
-export function VoiceSettings({ voice }: { readonly voice: MiraVoiceConnection }) {
-    const state = useSyncExternalStore(voice.subscribe, voice.snapshot);
+export function VoiceSettings() {
+    const identity = useIdentityClient();
+    const { call } = useContext(CallContext);
+    const [player] = useState(
+        () => new MiraVoiceConnection("voice-preview", identity, () => {}, true)
+    );
+    const state = useSyncExternalStore(player.subscribe, player.snapshot);
     const catalog = useQuery(voiceModels);
-    const previewing = state.readingId === "voice-preview";
-    const models = new Set(catalog.data?.models);
-    const available = catalog.data?.configured === true && models.has(state.model);
+    const [choice, setChoice] = useState<MiraVoiceName>();
+    const name = choice ?? catalog.data?.voice ?? "marin";
+    const previewing = !call && state.readingId === "voice-preview";
+    const save = useOperation((voice: MiraVoiceName, signal) =>
+        api.mira.voice.save.mutate({ voice }, { signal })
+    );
+    useEffect(() => {
+        if (call) return;
+        player.mount();
+        return () => player.destroy();
+    }, [call, player]);
+    const models = catalog.data?.models;
+    const sampleModel = models?.includes(state.model) ? state.model : models?.[0];
     return (
-        <div className="space-y-4">
-            <FormField label="Voice model">
-                <Select
-                    value={state.model}
-                    onChange={(model) => voice.selectVoice({ model, voice: state.voice })}
-                    disabled={!catalog.data?.configured}
-                    options={[
-                        ...Array.from(models, (model) => ({
-                            value: model,
-                            label: model,
-                        })),
-                        ...(models.has(state.model)
-                            ? []
-                            : [
-                                  {
-                                      value: state.model,
-                                      label: catalog.data?.configured
-                                          ? `${state.model} (unavailable)`
-                                          : state.model,
-                                      disabled: true,
-                                  },
-                              ]),
-                    ]}
-                />
-            </FormField>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-                <FormField label="Speaking voice">
-                    <Select
-                        value={state.voice}
-                        onChange={(name) =>
-                            voice.selectVoice({ model: state.model, voice: name })
-                        }
-                        options={miraVoiceNames.map((name) => ({
-                            value: name,
-                            label: name[0]!.toUpperCase() + name.slice(1),
-                        }))}
+        <Card className="@container/voice space-y-4" aria-label="Mira's voice">
+            <h3 className="flex items-center gap-3 border-b border-primary-700 pb-4 text-base font-semibold text-primary-50">
+                <AudioLines size={20} aria-hidden="true" className="text-accent-300" />{" "}
+                Mira’s voice
+            </h3>
+            <QueryStatus query={catalog} label="Loading voice…" source="Mira’s voice" />
+            {catalog.data && (
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 @min-[24rem]/voice:grid-cols-[minmax(0,1fr)_auto_auto]">
+                    <FormField label="Calls and spoken replies">
+                        <Select
+                            value={name}
+                            disabled={save.isPending}
+                            onChange={(next) => {
+                                player.stopSpeaking();
+                                setChoice(next);
+                                save.reset();
+                            }}
+                            options={miraVoiceNames.map((voice) => ({
+                                value: voice,
+                                label: voice[0]!.toUpperCase() + voice.slice(1),
+                            }))}
+                        />
+                    </FormField>
+                    <IconButton
+                        variant="secondary"
+                        className="size-form-control"
+                        icon={previewing ? Square : Play}
+                        label={previewing ? "Stop preview" : "Preview voice"}
+                        disabled={!!call || !sampleModel}
+                        onClick={() => {
+                            if (!sampleModel) return;
+                            player.selectVoice({ model: sampleModel, voice: name });
+                            player.read({
+                                id: "voice-preview",
+                                role: "assistant",
+                                content: "Hi, this is Mira. How can I help today?",
+                                state: "completed",
+                                attachmentIds: [],
+                                createdAt: new Date().toISOString(),
+                            });
+                        }}
                     />
-                </FormField>
-                <IconButton
-                    variant="secondary"
-                    className="size-form-control"
-                    icon={previewing ? Square : Play}
-                    label={previewing ? "Stop preview" : "Preview voice"}
-                    disabled={!previewing && !available}
-                    onClick={() =>
-                        voice.read({
-                            id: "voice-preview",
-                            role: "assistant",
-                            content: "Hello. This is Mira's selected voice.",
-                            state: "completed",
-                            attachmentIds: [],
-                            createdAt: new Date().toISOString(),
-                        })
-                    }
-                />
-            </div>
-            <QueryStatus
-                query={catalog}
-                label="Loading voice models…"
-                source="Voice models"
-            />
+                    <Button
+                        className="col-span-full @min-[24rem]/voice:col-span-1"
+                        disabled={save.isPending || name === catalog.data.voice}
+                        onClick={() => save.mutate(name)}
+                    >
+                        Save voice
+                    </Button>
+                </div>
+            )}
             {state.error && <ErrorNotice error={new Error(state.error)} />}
+            {save.error && <ErrorNotice error={save.error} />}
             {catalog.data?.configured === false && (
                 <p className="text-sm text-primary-300">Voice is not configured.</p>
             )}
-        </div>
+        </Card>
     );
 }

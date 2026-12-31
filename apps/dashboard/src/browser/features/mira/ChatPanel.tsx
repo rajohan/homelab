@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import {
     type ReactNode,
+    useContext,
     useEffect,
     useEffectEvent,
     useRef,
@@ -49,6 +50,9 @@ import { AttentionIcon } from "./AttentionIcon";
 import { AttentionSlot } from "./AttentionSlot";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
+import { CallButton } from "./call/CallButton";
+import { CallContext } from "./call/callContext";
+import { CallPanel } from "./call/CallPanel";
 import { chatCommand, chatMessage } from "./chatCommands";
 import { ChatComposer } from "./ChatComposer";
 import { ChatContextMeter } from "./ChatContextMeter";
@@ -84,6 +88,7 @@ import { useMessageReactions } from "./useMessageReactions";
 import { useRequestAttention } from "./useRequestAttention";
 import { useWorkChoices } from "./useWorkChoices";
 import { MiraVoiceConnection } from "./voiceConnection";
+import { voiceModels } from "./voiceModels";
 import { VoiceStatus } from "./VoiceStatus";
 
 function onVisibilityChange(notify: () => void) {
@@ -99,6 +104,7 @@ const NO_REACTIONS: readonly MiraReaction[] = [];
  */
 export function ChatPanel({
     id,
+    compact = false,
     renderHistoryControl,
     connectionControl,
     auth,
@@ -110,6 +116,7 @@ export function ChatPanel({
     onMemory,
 }: {
     readonly id: string;
+    readonly compact?: boolean;
     readonly initialBrowser: string | undefined;
     readonly onBrowserClose: () => void;
     readonly settingsOpen: boolean;
@@ -148,6 +155,7 @@ export function ChatPanel({
     const request = useRef<{ text: string; id: string } | null>(null);
     const navigate = useNavigate();
     const identity = useIdentityClient();
+    const { call } = useContext(CallContext);
     const [voice] = useState(
         () =>
             new MiraVoiceConnection(id, identity, () => {
@@ -175,6 +183,11 @@ export function ChatPanel({
     });
     const latest = query.data;
     const archived = Boolean(latest?.conversation.archivedAt);
+    const speakingVoice = useQuery({ ...voiceModels, enabled: !archived }).data?.voice;
+    useEffect(() => {
+        if (speakingVoice)
+            voice.selectVoice({ model: voice.snapshot().model, voice: speakingVoice });
+    }, [speakingVoice, voice]);
     const read = useConversationRead({
         id,
         ready: query.isFetchedAfterMount && query.isSuccess,
@@ -265,7 +278,7 @@ export function ChatPanel({
     });
     const workspaceRequest = latest?.run?.workspaceRequest;
     const loaded = Boolean(latest);
-    const canPresent = visible && !archived && !query.isError;
+    const canPresent = !compact && visible && !archived && !query.isError;
     useEffect(() => {
         if (!loaded) return;
         const last = lastPresentation.current;
@@ -317,13 +330,14 @@ export function ChatPanel({
             ? browser
             : undefined;
     useEffect(() => {
-        if (latest?.messages && !archived) voice.messages(latest.messages);
-    }, [voice, latest?.messages, archived]);
-    useEffect(() => {
-        if (archived) return;
+        if (archived || call) return;
         voice.mount();
         return () => voice.destroy();
-    }, [voice, archived]);
+    }, [voice, archived, call]);
+    const audibleMessages = archived || call ? undefined : latest?.messages;
+    useEffect(() => {
+        voice.messages(audibleMessages);
+    }, [voice, audibleMessages]);
     const history = useInfiniteQuery({
         queryKey: ["operations", "mira", "conversation-history", id, latest?.nextCursor],
         initialPageParam: latest?.nextCursor as string | undefined,
@@ -507,11 +521,15 @@ export function ChatPanel({
     const waiting = [...connections, ...failures, ...computer, ...requests.items];
     const attention = <AttentionSlot items={waiting} preferred={focusRequest} />;
 
+    const callBar = !compact && call?.id === id && <CallPanel call={call} />;
     if (!latest)
         return (
-            <Card>
-                <QueryStatus query={query} label="Loading conversation…" />
-            </Card>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                {callBar}
+                <Card>
+                    <QueryStatus query={query} label="Loading conversation…" />
+                </Card>
+            </div>
         );
     const { conversation } = latest;
     // An assignment's conversation shows its request under the name of whoever gave it,
@@ -617,7 +635,7 @@ export function ChatPanel({
             </div>
         );
     }
-    return (
+    const panels = (
         <>
             {/* Consume the selection once resolved or dismissed. The same link
                 can then reopen the card after it was minimized or switched. */}
@@ -641,6 +659,7 @@ export function ChatPanel({
                 className={`min-h-0 min-w-0 flex-col overflow-hidden ${paneOpen ? "chat-split:flex chat-split:flex-[0_0_var(--chat-share,40%)] hidden" : "flex flex-1"}`}
             >
                 <ChatHeader
+                    compact={compact}
                     title={conversation.title}
                     historyControl={renderHistoryControl(paneOpen)}
                     speakers={
@@ -718,6 +737,13 @@ export function ChatPanel({
                             </span>
                         </button>
                     )}
+                    {!archived && !asker && (
+                        <CallButton
+                            chat={{ id, title: conversation.title }}
+                            hasHistory={messages.length > 0}
+                            disabled={uploading || send.isPending}
+                        />
+                    )}
                     {connectionControl}
                     <DropdownMenu
                         triggerRef={workspaceButton}
@@ -771,7 +797,8 @@ export function ChatPanel({
                         ]}
                     />
                 </ChatHeader>
-                {!archived && (
+                {!paneOpen && callBar}
+                {!archived && !call && (
                     <VoiceStatus
                         voice={voice}
                         error={[voiceState.error, voiceState.deliveryError]
@@ -788,6 +815,7 @@ export function ChatPanel({
                         to={agent?.name ?? MIRA.name}
                         channel={channel?.name}
                         messages={messages}
+                        call={!archived && call?.id === id ? call : undefined}
                         reactions={reactions.shown}
                         onReact={conversation.archivedAt ? undefined : reactions.toggle}
                         newFrom={read.newFrom}
@@ -795,7 +823,7 @@ export function ChatPanel({
                         onReaderScroll={read.onScrolled}
                         focus={focusMessage}
                         onReadAloud={
-                            conversation.archivedAt
+                            conversation.archivedAt || call
                                 ? undefined
                                 : (message) => voice.read(message)
                         }
@@ -815,48 +843,61 @@ export function ChatPanel({
                             },
                         }}
                         activity={
-                            <ChatWork
-                                id={id}
-                                run={run}
-                                display={display}
-                                hasGit={!!conversation.hasGit}
-                                gitOpen={selectedTab === "git"}
-                                onGit={(button) => {
-                                    gitTrigger.current = button;
-                                    if (selectedTab === "git") hideTabs();
-                                    else selectTab("git");
-                                }}
-                                steps={{
-                                    agents: agents.data,
-                                    selected:
-                                        target?.runId === run?.id
-                                            ? target?.step
+                            compact ? (
+                                active && (
+                                    <output className="flex items-center gap-2 text-xs text-primary-300">
+                                        <span
+                                            aria-hidden="true"
+                                            className="size-1.5 rounded-full bg-accent-300 motion-safe:animate-pulse"
+                                        />
+                                        {run?.agent ?? agent?.name ?? "Mira"} is working…
+                                    </output>
+                                )
+                            ) : (
+                                <ChatWork
+                                    id={id}
+                                    run={run}
+                                    display={display}
+                                    hasGit={!!conversation.hasGit}
+                                    gitOpen={selectedTab === "git"}
+                                    onGit={(button) => {
+                                        gitTrigger.current = button;
+                                        if (selectedTab === "git") hideTabs();
+                                        else selectTab("git");
+                                    }}
+                                    steps={{
+                                        agents: agents.data,
+                                        selected:
+                                            target?.runId === run?.id
+                                                ? target?.step
+                                                : undefined,
+                                        onGuide:
+                                            canGuide &&
+                                            run &&
+                                            !send.isPending &&
+                                            !archived &&
+                                            !asker
+                                                ? (step) => {
+                                                      setTarget({ runId: run.id, step });
+                                                      messageField.current?.focus();
+                                                  }
+                                                : undefined,
+                                        guidance: active
+                                            ? latest.messages.findLast(
+                                                  (message) =>
+                                                      message.delivery?.runId ===
+                                                          run?.id &&
+                                                      !!message.delivery &&
+                                                      message.delivery.state !==
+                                                          "continued" &&
+                                                      message.delivery.state !== "stopped"
+                                              )
                                             : undefined,
-                                    onGuide:
-                                        canGuide &&
-                                        run &&
-                                        !send.isPending &&
-                                        !archived &&
-                                        !asker
-                                            ? (step) => {
-                                                  setTarget({ runId: run.id, step });
-                                                  messageField.current?.focus();
-                                              }
-                                            : undefined,
-                                    guidance: active
-                                        ? latest.messages.findLast(
-                                              (message) =>
-                                                  message.delivery?.runId === run?.id &&
-                                                  !!message.delivery &&
-                                                  message.delivery.state !==
-                                                      "continued" &&
-                                                  message.delivery.state !== "stopped"
-                                          )
-                                        : undefined,
-                                    onDiscuss: discuss,
-                                    discussing: review?.target.id,
-                                }}
-                            />
+                                        onDiscuss: discuss,
+                                        discussing: review?.target.id,
+                                    }}
+                                />
+                            )
                         }
                     />
                     {run?.taskId && !active && !conversation.archivedAt && (
@@ -920,7 +961,7 @@ export function ChatPanel({
                                     members: channel.members,
                                 }
                             }
-                            voice={voice}
+                            {...(!call && { voice })}
                             transcript={
                                 voiceState.microphone && !voiceState.paused
                                     ? voiceState.transcript
@@ -1032,5 +1073,13 @@ export function ChatPanel({
                 </>
             )}
         </>
+    );
+    // A workspace can replace the chat at narrow widths. Keep hang-up and
+    // capture controls visible above both panes until the operator returns.
+    return (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {paneOpen && callBar}
+            <div className="flex min-h-0 min-w-0 flex-1">{panels}</div>
+        </div>
     );
 }

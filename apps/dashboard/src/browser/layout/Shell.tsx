@@ -13,6 +13,7 @@ import { useRef, useState } from "react";
 
 import { JobActivity } from "../features/jobs/JobActivity";
 import { JobActivityContext } from "../features/jobs/JobActivityContext";
+import { MiraCompanion } from "../features/mira/call/MiraCompanion";
 import { MarkdownDashboardLink } from "../features/mira/MarkdownDashboardLink";
 import { MarkdownTaskScope } from "../features/mira/MarkdownTaskScope";
 import { useUnreadTitle } from "../features/mira/useUnreadTitle";
@@ -74,7 +75,7 @@ export function Shell() {
                         value={(children) => <DetailScope>{children}</DetailScope>}
                     >
                         <DetailScope>
-                            <div
+                            <MiraCompanion
                                 ref={nativeChat ? undefined : trackVisualViewport}
                                 data-chat-workspace={chatWorkspace ? chatMode : undefined}
                                 className={`${viewportWorkspace ? "viewport-workspace h-dvh overflow-hidden" : "document-page min-h-dvh"} flex w-screen bg-primary-950 text-primary-50`}
@@ -194,7 +195,7 @@ export function Shell() {
                                     )}
                                 </div>
                                 <div aria-hidden="true" className="shell-edge" />
-                            </div>
+                            </MiraCompanion>
                         </DetailScope>
                     </InspectorScope>
                 </MarkdownComponentsContext>

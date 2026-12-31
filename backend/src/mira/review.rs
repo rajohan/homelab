@@ -284,7 +284,9 @@ pub(super) async fn before(
         return Err(changed());
     }
     let evidence = json!({"tool":tool, "arguments":input});
-    if intent.permits(&evidence, None).await {
+    // Transcribed speech can request work, but it is not a confirmation to
+    // send, publish or operate a service. Keep the usual one-use chat control.
+    if !who.from_call && intent.permits(&evidence, None).await {
         return Ok(Some(intent.reviewed));
     }
     intent

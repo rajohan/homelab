@@ -1,5 +1,6 @@
-import { QueryStatus, Switch } from "@homelab/ui";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { FormField, QueryStatus, Select, Switch } from "@homelab/ui";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { RecordEditor } from "../operations/RecordEditor";
@@ -13,7 +14,7 @@ import { FlowField } from "./FlowField";
 import { RecallSettings } from "./RecallSettings";
 import { type ChatSettingsProps, useChatSettings } from "./useChatSettings";
 import { MiraVoiceConnection } from "./voiceConnection";
-import { VoiceSettings } from "./VoiceSettings";
+import { voiceModels } from "./voiceModels";
 
 /** Edit agent, context and local preferences together before or after the first message.
  * @param props - The selected conversation or draft and any live playback and display controls.
@@ -35,25 +36,15 @@ export function ChatSettings(
     const { agents } = choices;
     const agent = agents.data?.find((entry) => entry.id === draft.agent);
     const identity = useIdentityClient();
-    // A preview must not reconfigure the active connection or recover its outbox.
-    const [preview] = useState(() => {
-        const player = new MiraVoiceConnection(
-            props.destination.id,
-            identity,
-            () => {},
-            true
-        );
-        if (live) player.selectVoice(live.voice.snapshot());
-        return player;
-    });
-    useEffect(() => {
-        preview.mount();
-        return () => preview.destroy();
-    }, [preview]);
-    const [initialVoice] = useState(preview.snapshot);
-    const choice = useSyncExternalStore(preview.subscribe, preview.snapshot);
-    const voiceChanged =
-        choice.voice !== initialVoice.voice || choice.model !== initialVoice.model;
+    const catalog = useQuery(voiceModels);
+    const [player] = useState(
+        () =>
+            live?.voice ??
+            new MiraVoiceConnection(props.destination.id, identity, () => {}, true)
+    );
+    const [initialModel] = useState(player.snapshot().model);
+    const [model, setModel] = useState(initialModel);
+    const voiceChanged = model !== initialModel;
     const [initialDisplay] = useState(() => live?.display ?? readChatDisplay());
     const [display, setDisplay] = useState(initialDisplay);
     const displayChanged =
@@ -73,7 +64,7 @@ export function ChatSettings(
             saveChatDisplay(display);
             live?.onDisplayChange(display);
         }
-        if (voiceChanged) (live?.voice ?? preview).saveVoice(choice);
+        if (voiceChanged) player.saveVoice({ model, voice: player.snapshot().voice });
     }
     return (
         <RecordEditor
@@ -113,7 +104,29 @@ export function ChatSettings(
                     setDraft(flow ? { ...rest, flow } : rest);
                 }}
             />
-            <VoiceSettings voice={preview} />
+            {catalog.data?.configured && (
+                <FormField label="Dictation and read-aloud model">
+                    <Select
+                        value={model}
+                        onChange={setModel}
+                        options={[
+                            ...catalog.data.models.map((id) => ({
+                                value: id,
+                                label: id,
+                            })),
+                            ...(catalog.data.models.includes(model)
+                                ? []
+                                : [
+                                      {
+                                          value: model,
+                                          label: model + " (unavailable)",
+                                          disabled: true,
+                                      },
+                                  ]),
+                        ]}
+                    />
+                </FormField>
+            )}
             <div className="space-y-3 border-t border-primary-700 pt-4">
                 <RecallSettings
                     hideLegend
