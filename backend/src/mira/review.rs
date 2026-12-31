@@ -265,8 +265,10 @@ pub(super) async fn before(
     op: &str,
     input: &Value,
 ) -> Result<Option<Reviewed>, Error> {
+    // A call can start in a channel or a task. Neither those conversations
+    // nor a delegated specialist may turn speech into a trusted request.
     if !external(op)
-        || !who.direct_chat()
+        || (!who.direct_chat() && !who.from_call)
         || (op == "ops_jobs_run"
             && matches!(
                 input["action"].as_str(),

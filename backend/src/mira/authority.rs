@@ -506,7 +506,12 @@ impl RunPrincipal {
         // operator's still working, so revoking the top ends every level at once. A run
         // that continues from an assignment's answer is bounded by that assignment's
         // conversations as well, and ends when any of them is archived or deleted.
-        let row=sqlx::query(concat!(authority_limits!(),"            SELECT r.owner,r.conversation_id,r.manual,original.speech_id IS NOT NULL AS from_call,r.task_id,r.automation_id,r.automation_kind,r.budget_seconds,
+        let row=sqlx::query(concat!(authority_limits!(),"            SELECT r.owner,r.conversation_id,r.manual,
+            (original.speech_id IS NOT NULL OR EXISTS(
+                SELECT FROM limits l JOIN mira_runs parent ON parent.id=l.parent_run_id AND parent.owner=l.owner
+                JOIN mira_messages request ON request.id=parent.user_message_id AND request.conversation_id=parent.conversation_id
+                WHERE request.speech_id IS NOT NULL
+            )) AS from_call,r.task_id,r.automation_id,r.automation_kind,r.budget_seconds,
             EXISTS(SELECT FROM mira_messages input WHERE input.id=r.user_message_id
               AND input.conversation_id=r.conversation_id AND jsonb_typeof(input.work_context->'investigation')='object') AS investigation,
             (SELECT s.version FROM mira_switches s JOIN mira_switches m ON m.owner=s.owner

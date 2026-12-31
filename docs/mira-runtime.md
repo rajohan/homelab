@@ -565,7 +565,9 @@ Searching other conversations requires
 history to be enabled on both sides. Memory and Knowledge follow the chat's context
 settings. A client delegation uses
 recent caller words from the input transcript. It follows the chat's model, partner,
-fallback, specialist and permission settings. Chat handles questions and approvals.
+fallback, specialist and permission settings. External actions such as sending mail
+require a one-use decision even in channels, task chats and delegated work.
+Chat handles questions and approvals.
 A spoken yes cannot confirm a pending action or record a verified decision.
 The client tracks the original request and returns only a brief public answer
 to the call. If the chat needs input or the result is uncertain, inspect it there.
