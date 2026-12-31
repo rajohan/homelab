@@ -765,6 +765,8 @@ It checks the complete operator message, including the original speech ID
 for a call. A warm executor can pick it up immediately. It uses a fresh
 compact observation and normal input receipts without a second model call.
 Windows refuses stale focus or intervening input. No automatic replay.
+The next model turn reloads chat history, including the key request
+and Mira's reply, before interpreting a follow-up.
 Other instructions, shared browsers, specialists and collaboration stay
 on the normal model path.
 

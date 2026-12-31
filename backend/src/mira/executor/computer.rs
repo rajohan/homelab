@@ -187,5 +187,6 @@ pub(super) async fn navigate(
         false
     };
     reply.update(&turn, &page.reply(sent), true)?;
+    reply.local_turn = true;
     Ok(Some(Outcome::Completed))
 }
