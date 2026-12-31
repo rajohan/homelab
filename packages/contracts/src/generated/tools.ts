@@ -2888,7 +2888,7 @@ export interface ToolContracts {
     };
     mira_voice_live: {
         input: CallOffer;
-        output: CallAnswer;
+        output: CallAnswer1;
     };
     mira_voice_models: {
         input: Empty;
@@ -2899,7 +2899,7 @@ export interface ToolContracts {
         output: SessionAnswer;
     };
     mira_voice_progress: {
-        input: Check;
+        input: Check2;
         output: Progress;
     };
     mira_voice_save: {
@@ -8438,13 +8438,29 @@ export interface Answer {
     answers: {
         [k: string]: string;
     };
+    call?: CallAnswer | null;
     id: string;
     inputHash: string;
 }
+export interface CallAnswer {
+    lines: {
+        [k: string]: string;
+    };
+    request: Check;
+}
+export interface Check {
+    conversationId: string;
+    requestId: string;
+}
 export interface Decision {
     approve: boolean;
+    call?: Check1 | null;
     id: string;
     inputHash: string;
+}
+export interface Check1 {
+    conversationId: string;
+    requestId: string;
 }
 export interface Create3 {
     kind: Kind9;
@@ -9125,7 +9141,7 @@ export interface CallOffer {
     conversationId: string;
     sdp: string;
 }
-export interface CallAnswer {
+export interface CallAnswer1 {
     saveCalls: boolean;
     sdp: string;
 }
@@ -9151,12 +9167,18 @@ export interface Offer {
     sdp: string;
     voice: Voice1;
 }
-export interface Check {
+export interface Check2 {
     conversationId: string;
     requestId: string;
 }
 export interface Progress {
     answer: string | null;
+    card: {
+        id: string;
+        inputHash: string;
+        prompts: string[];
+        showDetails: boolean;
+    } | null;
     state:
         | "queued"
         | "running"

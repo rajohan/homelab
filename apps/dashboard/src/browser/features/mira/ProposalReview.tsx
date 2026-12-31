@@ -70,9 +70,11 @@ function displayValue(value: unknown): string {
 export function ProposalReview({
     proposal,
     onClose,
+    inCall = false,
 }: {
     readonly proposal: MiraProposal;
     readonly onClose: () => void;
+    readonly inCall?: boolean;
 }) {
     const decision = proposal.decision;
     const decide = useOperation((approve: boolean) =>
@@ -135,8 +137,10 @@ export function ProposalReview({
     );
     return (
         <section aria-label="Review proposed change">
-            <div className="space-y-4">
-                <p className="text-sm text-primary-300">{description}</p>
+            <div className={inCall ? "space-y-3" : "space-y-4"}>
+                {(!inCall || (!backup && !mail)) && (
+                    <p className="text-sm text-primary-300">{description}</p>
+                )}
                 {!backup && proposal.message && (
                     <p className="text-sm text-primary-400">{proposal.message}</p>
                 )}
@@ -167,7 +171,15 @@ export function ProposalReview({
                                     <dt className="text-xs font-medium text-primary-400">
                                         {labels[key] ?? key}
                                     </dt>
-                                    <dd className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100">
+                                    <dd
+                                        data-call-review={
+                                            (action && key === "arguments") ||
+                                            (ssh && key === "command") ||
+                                            (mail && key === "subject") ||
+                                            undefined
+                                        }
+                                        className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100"
+                                    >
                                         <bdi>
                                             {(action && key === "arguments") ||
                                             (ssh && key === "command")
@@ -181,10 +193,14 @@ export function ProposalReview({
                     )
                 )}
                 {decide.error && <ErrorNotice error={decide.error} />}
-                <ActionGroup>
+                <ActionGroup
+                    className={inCall ? "mira-call-decide ms-auto max-w-84" : ""}
+                >
                     <Button
                         icon={CircleX}
-                        variant={backup?.removesProtection ? "secondary" : "danger"}
+                        variant={
+                            inCall || backup?.removesProtection ? "secondary" : "danger"
+                        }
                         busy={decide.isPending && decide.variables === false}
                         disabled={decide.isPending}
                         onClick={() => void submit(false).catch(() => {})}

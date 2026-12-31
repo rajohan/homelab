@@ -2,6 +2,7 @@ import { Button } from "@homelab/ui";
 import { MicOff, RotateCcw, Volume2 } from "lucide-react";
 import { useContext, useSyncExternalStore } from "react";
 
+import { CallCard } from "./CallCard";
 import { CallContext } from "./callContext";
 import { CallControls } from "./CallControls";
 import { callTime } from "./callTime";
@@ -37,6 +38,7 @@ export function CallPanel({
         <section
             className="mira-call"
             data-compact={compact || undefined}
+            data-prompt={!!state.card || undefined}
             aria-label="Call Mira"
         >
             <div className="mira-call-body">
@@ -125,6 +127,9 @@ export function CallPanel({
                     </div>
                 )}
             </div>
+            {live && state.card && (
+                <CallCard key={state.card.proposal.id} card={state.card} />
+            )}
         </section>
     );
 }
