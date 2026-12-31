@@ -173,12 +173,12 @@ fn order(query: &mut QueryBuilder<Postgres>, sort: &Sort, field: &Field) {
     query.push(",id ").push(sort.direction.sql());
 }
 
+/// Start a page after an optional WITH clause. The outer projection hides sort-only columns.
+pub(super) const SELECT: &str = "SELECT to_jsonb(r)-'__key'-'sort_time' AS data,r.id::text AS cursor_id,to_jsonb(r.__key) AS key FROM (SELECT ";
+
 /// The select list must include an id and a sort expression aliased to __key.
-/// The outer projection hides sort-only columns and preserves the inner order.
 pub fn query() -> QueryBuilder<Postgres> {
-    QueryBuilder::new(
-        "SELECT to_jsonb(r)-'__key'-'sort_time' AS data,r.id::text AS cursor_id,to_jsonb(r.__key) AS key FROM (SELECT ",
-    )
+    QueryBuilder::new(SELECT)
 }
 
 pub async fn fetch<'c, T: serde::de::DeserializeOwned + Send + Unpin + 'static>(

@@ -168,13 +168,6 @@ async fn list(pool: &PgPool, req: JobList) -> Result<Value, Error> {
     let search = search.trim();
     let filtered = !search.is_empty() || req.view.as_deref() == Some("warnings");
     let _read = filtered.then(HistoryRead::begin).transpose()?;
-    let mut q = page::query();
-    q.push(COLS)
-        .push(",")
-        .push(MESSAGE)
-        .push(" AS message,")
-        .push(by.sql)
-        .push(" AS __key FROM ");
     let mut transaction = if filtered {
         let mut tx = pool.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -187,23 +180,45 @@ async fn list(pool: &PgPool, req: JobList) -> Result<Value, Error> {
     } else {
         None
     };
+    let mut q = QueryBuilder::new("");
+    let mut sparse = None;
     if let Some(tx) = transaction.as_mut()
         && !search.is_empty()
     {
         let ids = matching_ids(tx, search, req.action.as_deref()).await?;
         if ids.len() <= SPARSE {
-            // Keep LIMIT and ORDER BY outside the bounded ID lookup. A
-            // short last page must not walk the time index to exhaustion.
-            q.push("(SELECT * FROM job_runs WHERE id=ANY(")
-                .push_bind(ids)
-                .push(") OFFSET 0) job_runs WHERE true");
+            sparse = Some(ids);
         } else {
-            // Use the requested page order for a frequent match. Evaluate
-            // the text predicate on the identity dictionary only.
-            q.push("job_runs WHERE (label,action,requested_by) IN (")
+            q.push("WITH matched AS MATERIALIZED (")
                 .push(include_str!("job_names.sql"))
                 .push_bind(search.to_owned())
-                .push("))>0)");
+                .push("))>0) ");
+        }
+    }
+    q.push(page::SELECT)
+        .push(COLS)
+        .push(",")
+        .push(MESSAGE)
+        .push(" AS message,")
+        .push(by.sql)
+        .push(" AS __key FROM ");
+    if let Some(ids) = sparse {
+        // A short last page must not walk the time index to exhaustion.
+        q.push("(SELECT * FROM job_runs WHERE id=ANY(")
+            .push_bind(ids)
+            .push(") OFFSET 0) job_runs WHERE true");
+    } else if !search.is_empty() {
+        // IS TRUE keeps membership as a hashable subplan. A nested loop can
+        // otherwise compare each newer run with every retired job identity.
+        q.push("job_runs WHERE ((label,action,requested_by) IN (SELECT label,action,requested_by FROM matched)) IS TRUE");
+        if matches!(sort.id.as_str(), "job" | "actor") {
+            // Both sort keys are available in the dictionary. Seek straight
+            // to their index ranges and still require the full identity above.
+            q.push(" AND ")
+                .push(by.sql)
+                .push(" = ANY(ARRAY(SELECT DISTINCT ")
+                .push(by.sql)
+                .push(" FROM matched))");
         }
     } else {
         q.push("job_runs WHERE true");

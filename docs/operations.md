@@ -281,9 +281,12 @@ A search with no matching combination skips the history scan. Common terms can s
 use the selected sort index. `job_runs_warnings` covers successful runs with a
 warning. A repeatable-read snapshot first probes up to 513 run IDs by indexed
 identity. Up to 512 matches use the primary key even for a short final page.
-Larger matches use the complete set of matching identities and the normal
-cursor. The probe limit never truncates a result. The search term is evaluated
-against each distinct identity, never separately against every retained run.
+For larger matches, the page query builds the full set of matching identities
+once. PostgreSQL can use a hash lookup for each run, including when the latest
+matching check is several days old. Sorting by job or requester also restricts
+the index scan to matching sort keys. Runs with the same display name still
+have to match the full label, action and requester combination. The probe
+limit never truncates a result.
 
 The dashboard and automation API share two concurrent filtered reads per
 backend process. Admission also checks recent elapsed read time. Each second
@@ -294,7 +297,8 @@ has a 1.5 second timeout. A timeout returns an error so a partial page cannot
 look like the end of history. Unfiltered queue reads stay independent.
 
 Check absent, rare and common search terms against representative data.
-Include an old match, a short final page and a successful job with warnings.
+Include a term shared by many retired checks, a short final page and a
+successful job with warnings. Try both sort directions with equal timestamps.
 Compare the plans and the exact result IDs before changing these bounds.
 
 ## PgBouncer
