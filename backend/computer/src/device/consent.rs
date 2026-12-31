@@ -126,7 +126,9 @@ impl Grant<'_> {
             let Claimed { command } =
                 self.device.post("commands/claim", &self.binding()).await?;
             let Some(command) = command else {
-                sleep(Duration::from_millis(500)).await;
+                // The receiver already waited for work. Pace older receivers and
+                // failed listeners without delaying a delivered command.
+                tokio::time::sleep_until(started + Duration::from_millis(500)).await;
                 continue;
             };
             if command.access_id != self.request.id
@@ -266,6 +268,7 @@ pub(super) async fn run(
 ) -> Result<()> {
     let mut seen = HashSet::new();
     loop {
+        let started = Instant::now();
         let generation = json!({"connectionId":device.connection});
         let pending = tokio::select! {
             biased;
@@ -309,7 +312,7 @@ pub(super) async fn run(
         tokio::select! {
             biased;
             _ = cancelled(&mut stop) => return Ok(()),
-            _ = sleep(Duration::from_secs(2)) => {},
+            _ = tokio::time::sleep_until(started + Duration::from_secs(2)) => {},
         }
     }
 }

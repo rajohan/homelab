@@ -270,6 +270,9 @@ pub(super) async fn finish(
             .bind(f.result).bind(observed).bind(f.command_id).execute(&mut *tx).await?.rows_affected()==1;}
         if !accepted{retire(&mut tx,&owner,b.access_id).await?;}
     }
+    if accepted {
+        super::wake::signal(&mut tx, f.command_id).await?;
+    }
     tx.commit().await?;
     Ok(json!({"commandId":f.command_id,"accepted":accepted}))
 }

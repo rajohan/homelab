@@ -156,6 +156,7 @@ pub(super) async fn reserve(
             "The selected run is no longer available for computer access.",
         ));
     }
+    super::wake::signal(tx, computer.try_get("connection_id")?).await?;
     crate::event_as(
         tx,
         owner,

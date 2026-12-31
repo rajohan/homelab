@@ -1,9 +1,11 @@
 pub mod fixture;
 pub(crate) mod image;
 use std::{
-    io::{self, Write},
+    fs::File,
+    io::{self, Read, Write},
     mem::size_of,
-    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle},
+    ptr::null_mut,
     time::{Duration, Instant},
 };
 use windows::{
@@ -28,11 +30,21 @@ use windows::{
 use windows_sys::Win32::{
     Foundation::{FILETIME, STILL_ACTIVE},
     Storage::FileSystem::{FILE_TYPE_PIPE, GetFileType},
-    System::{RemoteDesktop::ProcessIdToSessionId, Threading::*},
+    System::{Pipes::PeekNamedPipe, RemoteDesktop::ProcessIdToSessionId, Threading::*},
     UI::{HiDpi::*, WindowsAndMessaging::*},
 };
 
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+// Warm protocol, mirrored in backend/computer/src/driver/session/capture.rs:
+//   request:  "MWQ1" + 16-byte nonce
+//   response: "MWR1" + echoed nonce + little-endian u32 PNG length + PNG
+// There is no error response: any failure ends the process.
+const REQUEST_MAGIC: &[u8; 4] = b"MWQ1";
+const RESPONSE_MAGIC: &[u8; 4] = b"MWR1";
+const REQUEST_BYTES: usize = 20;
+// Longer than the parent's reuse limit, so the parent never races this exit.
+const IDLE_LIMIT: Duration = Duration::from_secs(60);
 
 struct Target {
     pid: u32,
@@ -138,7 +150,32 @@ pub(crate) fn device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     }
     Err("Direct3D device unavailable".into())
 }
-fn capture(target: &Target) -> Result<Vec<u8>> {
+struct Gpu {
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    interop: IDirect3DDevice,
+}
+impl Gpu {
+    fn new() -> Result<Self> {
+        let (device, context) = device()?;
+        let interop = unsafe {
+            CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)?
+        }
+        .cast::<IDirect3DDevice>()?;
+        Ok(Self {
+            device,
+            context,
+            interop,
+        })
+    }
+}
+// Only the device outlives a call. A new capture session always delivers an initial
+// frame, even for static content, and cannot return one queued before the request.
+fn capture(
+    target: &Target,
+    gpu: &Gpu,
+    connected: impl Fn() -> Result<()>,
+) -> Result<Vec<u8>> {
     target.check()?;
     if !GraphicsCaptureSession::IsSupported()? {
         return Err("Window capture unavailable".into());
@@ -170,12 +207,8 @@ fn capture(target: &Target) -> Result<Vec<u8>> {
         return Err("Frame exceeds capture surface".into());
     }
     let (width, height) = ((w - 2) as u32, (h - 2) as u32);
-    let (device, context) = device()?;
-    let interop =
-        unsafe { CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)? }
-            .cast::<IDirect3DDevice>()?;
     let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
-        &interop,
+        &gpu.interop,
         DirectXPixelFormat::B8G8R8A8UIntNormalized,
         1,
         size,
@@ -191,6 +224,7 @@ fn capture(target: &Target) -> Result<Vec<u8>> {
             Err(e) => return Err(e.into()),
         }
         target.check()?;
+        connected()?;
         if Instant::now() >= deadline {
             return Err("Window capture timed out".into());
         }
@@ -217,14 +251,18 @@ fn capture(target: &Target) -> Result<Vec<u8>> {
     desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as _;
     desc.MiscFlags = 0;
     let mut staging = None;
-    unsafe { device.CreateTexture2D(&desc, None, Some(&mut staging))? }
+    unsafe {
+        gpu.device
+            .CreateTexture2D(&desc, None, Some(&mut staging))?
+    }
     let staging = staging.ok_or("Missing capture texture")?;
     let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
     let stride = width as usize * 4;
     let mut pixels = vec![0; stride * height as usize];
     unsafe {
-        context.CopyResource(&staging, &texture);
-        context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+        gpu.context.CopyResource(&staging, &texture);
+        gpu.context
+            .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
         let valid = !mapped.pData.is_null() && mapped.RowPitch >= size.Width as u32 * 4;
         if valid {
             for (row, dest) in pixels.chunks_exact_mut(stride).enumerate() {
@@ -237,7 +275,7 @@ fn capture(target: &Target) -> Result<Vec<u8>> {
                 );
             }
         }
-        context.Unmap(&staging, 0);
+        gpu.context.Unmap(&staging, 0);
         if !valid {
             return Err("Invalid capture pitch".into());
         }
@@ -252,14 +290,90 @@ fn capture(target: &Target) -> Result<Vec<u8>> {
     image::encode(&pixels, width, height, false, 1792 * 1024)?
         .ok_or_else(|| "PNG exceeds capture budget".into())
 }
+fn pending(input: &File) -> Result<usize> {
+    let mut available = 0;
+    let ok = unsafe {
+        PeekNamedPipe(
+            input.as_raw_handle(),
+            null_mut(),
+            0,
+            null_mut(),
+            &mut available,
+            null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err("Capture request pipe closed".into());
+    }
+    Ok(available as usize)
+}
+// Polls instead of blocking in a read: a pending synchronous read would defeat the
+// idle limit and can deadlock graphics DLLs that query stdin while loading.
+fn next_request(input: &mut File) -> Result<Option<[u8; 16]>> {
+    let deadline = Instant::now() + IDLE_LIMIT;
+    loop {
+        match pending(input) {
+            Err(_) => return Ok(None),
+            Ok(REQUEST_BYTES) => break,
+            Ok(n) if n > REQUEST_BYTES => return Err("Invalid capture request".into()),
+            Ok(_) => {}
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut request = [0; REQUEST_BYTES];
+    input.read_exact(&mut request)?;
+    let (magic, nonce) = request.split_at(REQUEST_MAGIC.len());
+    if magic != REQUEST_MAGIC {
+        return Err("Invalid capture request".into());
+    }
+    Ok(Some(nonce.try_into()?))
+}
+fn serve(target: &Target, mut gpu: Gpu) -> Result<()> {
+    // Unbuffered handles keep PeekNamedPipe authoritative for unread input.
+    let mut input = File::from(io::stdin().as_handle().try_clone_to_owned()?);
+    let mut output = File::from(io::stdout().as_handle().try_clone_to_owned()?);
+    while let Some(nonce) = next_request(&mut input)? {
+        target.check()?;
+        if unsafe { gpu.device.GetDeviceRemovedReason() }.is_err() {
+            gpu = Gpu::new()?;
+        }
+        let bytes = capture(target, &gpu, || match pending(&input)? {
+            0 => Ok(()),
+            _ => Err("Overlapping capture request".into()),
+        })?;
+        // Complete deferred destruction so no frame texture lingers while idle.
+        unsafe { gpu.context.Flush() };
+        target.check()?;
+        let mut header = Vec::with_capacity(24);
+        header.extend_from_slice(RESPONSE_MAGIC);
+        header.extend_from_slice(&nonce);
+        header.extend_from_slice(&u32::try_from(bytes.len())?.to_le_bytes());
+        output.write_all(&header)?;
+        output.write_all(&bytes)?;
+    }
+    Ok(())
+}
+/// Runs the private window capture helper for one exact PID, HWND and process birth.
+///
+/// `<pid> <hwnd> <started>` writes a single PNG to stdout and exits. An additional
+/// `warm` argument serves framed requests for that same window over stdin and stdout
+/// until EOF, the idle limit or the first failure.
 pub fn run() -> Result<()> {
     if unsafe { GetFileType(io::stdout().as_raw_handle()) } != FILE_TYPE_PIPE {
         return Err("Private pipe required".into());
     }
     let args = std::env::args().skip(1).collect::<Vec<_>>();
-    let [pid, hwnd, started] = args.as_slice() else {
-        return Err("Invalid capture identity".into());
+    let (pid, hwnd, started, warm) = match args.as_slice() {
+        [pid, hwnd, started] => (pid, hwnd, started, false),
+        [pid, hwnd, started, mode] if mode == "warm" => (pid, hwnd, started, true),
+        _ => return Err("Invalid capture identity".into()),
     };
+    if warm && unsafe { GetFileType(io::stdin().as_raw_handle()) } != FILE_TYPE_PIPE {
+        return Err("Private pipe required".into());
+    }
     let number = |s: &str| -> Result<u64> {
         if s.is_empty()
             || s.len() > 20
@@ -294,7 +408,12 @@ pub fn run() -> Result<()> {
         started,
         process: unsafe { OwnedHandle::from_raw_handle(raw) },
     };
-    let bytes = capture(&target)?;
+    target.check()?;
+    let gpu = Gpu::new()?;
+    if warm {
+        return serve(&target, gpu);
+    }
+    let bytes = capture(&target, &gpu, || Ok(()))?;
     target.check()?;
     io::stdout().lock().write_all(&bytes)?;
     Ok(())

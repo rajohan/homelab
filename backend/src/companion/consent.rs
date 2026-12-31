@@ -127,6 +127,7 @@ pub(super) async fn call(
             current(&mut tx, &owner, id, dev, connection_id, "pending").await?;
             sqlx::query("UPDATE mira_computer_access SET state='active',target_id=$1,accepted_at=clock_timestamp() WHERE id=$2")
                 .bind(target_id).bind(id).execute(&mut *tx).await?;
+            super::wake::signal(&mut tx, id).await?;
             crate::event_as(
                 &mut tx,
                 &owner,
@@ -187,6 +188,7 @@ pub(super) async fn stop(
     super::commands::withdraw(tx, owner, id).await?;
     if exists.as_deref() != Some("stopped") {
         sqlx::query("UPDATE mira_computer_access SET state='stopped',stopped_at=clock_timestamp() WHERE id=$1 AND owner=$2").bind(id).bind(owner).execute(&mut **tx).await?;
+        super::wake::signal(tx, id).await?;
         crate::event_as(tx, owner, actor, "computer.access_stopped", &id.to_string())
             .await?;
     }

@@ -75,6 +75,10 @@ pub(crate) async fn post_bounded<T: DeserializeOwned>(
     if bytes.len() > max_request {
         return Err(Failure::InvalidReceipt);
     }
+    let wait = matches!(
+        url.path(),
+        "/api/mira/computers/access/pending" | "/api/mira/computers/commands/claim"
+    );
     let mut request = http
         .post(url)
         .bearer_auth(credential)
@@ -84,6 +88,8 @@ pub(crate) async fn post_bounded<T: DeserializeOwned>(
         .timeout(Duration::from_secs(10));
     if release_status {
         request = request.header("prefer", "homelab-release-status");
+    } else if wait {
+        request = request.header("prefer", "wait=2");
     }
     if let Some(id) = poll_id {
         request = request.header("idempotency-key", id.to_string());

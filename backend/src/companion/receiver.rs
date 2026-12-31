@@ -17,6 +17,7 @@ struct Receiver {
     pool: PgPool,
     requests: Arc<Semaphore>,
     polls: Arc<Semaphore>,
+    computer_polls: Arc<Semaphore>,
 }
 
 fn response(status: StatusCode, data: Value) -> Response {
@@ -63,6 +64,7 @@ pub(crate) async fn serve_if_configured(
         pool,
         requests: Arc::new(Semaphore::new(8)),
         polls: Arc::new(Semaphore::new(32)),
+        computer_polls: Arc::new(Semaphore::new(32)),
     };
     let api = Router::new()
         .route("/api/mira/computers/{*op}", post(handle))
@@ -135,7 +137,11 @@ async fn handle(
     else {
         return reject(StatusCode::FORBIDDEN);
     };
-    let slots = if op == "browser/poll" {
+    let wait = matches!(op.as_str(), "commands/claim" | "access/pending")
+        && headers.get("prefer").is_some_and(|v| v == "wait=2");
+    let slots = if wait {
+        &s.computer_polls
+    } else if op == "browser/poll" {
         &s.polls
     } else {
         &s.requests
@@ -169,11 +175,13 @@ async fn handle(
         "editor-sync" => super::editor::receive(&s.pool, &token, input).await,
         "connect" => device::connect(&s.pool, &token, input).await,
         "update" => check_update(&s.pool, &token, input, release_status).await,
-        "commands/claim" => super::commands::claim(&s.pool, &token, input).await,
+        "commands/claim" | "access/pending" => {
+            poll(&s.pool, &token, &op, input, wait).await
+        }
         "browser/poll" => super::browser::poll(&s.pool, &token, input, poll_id).await,
         "browser/navigation" => super::browser::navigate(&s.pool, &token, input).await,
         "commands/finish" => super::commands::finish(&s.pool, &token, input).await,
-        "access/pending" | "access/accept" | "access/stop" | "access/permit" => {
+        "access/accept" | "access/stop" | "access/permit" => {
             super::consent::call(&s.pool, &token, &op, input).await
         }
         "heartbeat" => device::heartbeat(&s.pool, &token, input).await,
@@ -184,6 +192,41 @@ async fn handle(
         Err(e) if e.0.is_client_error() => reject(e.0),
         Err(_) => reject(StatusCode::SERVICE_UNAVAILABLE),
     }
+}
+
+/// Never hold a transaction or an owner lock while waiting. Every claim
+/// validates the credential, connection and live grant again after wakeup.
+async fn poll(
+    pool: &PgPool,
+    token: &str,
+    op: &str,
+    input: Value,
+    wait: bool,
+) -> Result<Value, crate::Error> {
+    let (binding, field) = if op == "commands/claim" {
+        ("accessId", "command")
+    } else {
+        ("connectionId", "request")
+    };
+    let read = async || {
+        if op == "commands/claim" {
+            super::commands::claim(pool, token, input.clone()).await
+        } else {
+            super::consent::call(pool, token, op, input.clone()).await
+        }
+    };
+    if !wait {
+        return read().await;
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let mut wake = super::wake::Wake::listen(pool).await;
+    let first = read().await?;
+    if !first[field].is_null() {
+        return Ok(first);
+    }
+    let key = serde_json::from_value(input[binding].clone())?;
+    wake.wait(key, deadline).await;
+    read().await
 }
 
 #[derive(serde::Deserialize)]
