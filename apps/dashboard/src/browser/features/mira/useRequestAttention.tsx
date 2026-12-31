@@ -1,6 +1,6 @@
 import { checkProposalQuestionsInput } from "@homelab/contracts/generated/httpValidators";
 import type { MiraActionCursor, MiraAgent, MiraProposal } from "@homelab/contracts/mira";
-import { formatDateTime, Modal, Timestamp } from "@homelab/ui";
+import { formatDateTime, Timestamp } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
     AlertCircle,
@@ -21,6 +21,7 @@ import { MIRA, namedAgent } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
+import type { CallCardState } from "./call/callReply";
 import { ProposalReview } from "./ProposalReview";
 import { QuestionReview } from "./QuestionReview";
 
@@ -45,6 +46,130 @@ function firstQuestion(proposal: MiraProposal): string {
         : "";
 }
 
+/** Present one request consistently in Chat and the compact call.
+ * @param proposal - The pending request with its exact reviewed input.
+ * @param review - Open its shared change review.
+ * @param agents - Optional directory for the question sender's picture.
+ * @param spoken - Partial responses for this specific voice request.
+ * @returns The same question or approval entry for either surface.
+ */
+function proposalAttention(
+    proposal: MiraProposal,
+    review: () => void,
+    agents: readonly MiraAgent[] | undefined,
+    spoken?: CallCardState
+): AttentionItem {
+    if (proposal.tool === "mira_request_user_input") {
+        const sender = namedAgent(proposal.agent ?? MIRA.name, agents);
+        return {
+            id: `proposal:${proposal.id}`,
+            priority: ATTENTION_PRIORITY.question,
+            expand: !!spoken,
+            title: `${proposal.agent ?? MIRA.name} needs your input`,
+            line: firstQuestion(proposal),
+            picture: sender ? (
+                <AgentPicture agent={sender} />
+            ) : (
+                <AttentionIcon icon={MessageCircleQuestion} tone="info" />
+            ),
+            body: (
+                <QuestionReview
+                    key={spoken?.answers.size ?? 0}
+                    proposal={proposal}
+                    spoken={spoken}
+                />
+            ),
+            actions: [],
+            open: { label: "Answer", icon: Reply },
+        };
+    }
+    const unavailable = proposal.decision?.kind === "unavailable";
+    const line = proposal.message ?? "Review the proposed change.";
+    return {
+        id: `proposal:${proposal.id}`,
+        priority: ATTENTION_PRIORITY.approval,
+        expand: !!spoken,
+        title: unavailable
+            ? "Request unavailable"
+            : `${proposal.agent ?? MIRA.name} needs approval`,
+        line,
+        picture: <AttentionIcon icon={ShieldCheck} tone="warning" />,
+        body: <p className={text}>{line}</p>,
+        actions: [
+            {
+                label: unavailable ? "View request" : "Review",
+                icon: ClipboardCheck,
+                onClick: review,
+            },
+        ],
+    };
+}
+
+/** Keep one set of cards and one review dialog across voice and text.
+ * @param options - Chat's pending requests, optional active call and refresh callback.
+ * @returns The cards for the attention slot and their shared change review.
+ */
+export function useProposalAttention({
+    pending = [],
+    agents,
+    spoken,
+    busy,
+    refresh,
+}: {
+    readonly pending?: readonly MiraProposal[] | undefined;
+    readonly agents?: readonly MiraAgent[] | undefined;
+    readonly spoken?: CallCardState | undefined;
+    readonly busy?: boolean;
+    readonly refresh?: () => void;
+}) {
+    const [review, setReview] = useState<{
+        readonly proposal: MiraProposal;
+        readonly fromCall: boolean;
+    }>();
+    // The call already fetched this exact receipt. Use it until the chat poll
+    // catches up. Keep other requests and their unfinished drafts in the queue.
+    const list =
+        spoken && !pending.some((entry) => entry.id === spoken.proposal.id)
+            ? [spoken.proposal, ...pending]
+            : pending;
+    const voiceFor = (proposal: MiraProposal) =>
+        spoken?.proposal.id === proposal.id &&
+        spoken.proposal.inputHash === proposal.inputHash
+            ? spoken
+            : undefined;
+
+    const items = list.map((proposal) => {
+        const voice = voiceFor(proposal);
+        return proposalAttention(
+            proposal,
+            () => setReview({ proposal, fromCall: !!voice }),
+            agents,
+            voice
+        );
+    });
+    // Private arguments must be on screen for a spoken decision. Open the
+    // ordinary Review once, and respect closing it even across surface changes.
+    const auto =
+        !busy && spoken?.openReview ? list.find((item) => voiceFor(item)) : undefined;
+    const current = review?.proposal ?? auto;
+    const voice = current && voiceFor(current);
+    if (review && review.fromCall !== !!voice)
+        setReview(voice ? { ...review, fromCall: true } : undefined);
+    const dialog = current && (
+        <ProposalReview
+            key={current.id}
+            proposal={current}
+            spoken={voice}
+            onClose={() => {
+                voice?.dismissReview();
+                setReview(undefined);
+                refresh?.();
+            }}
+        />
+    );
+    return { items, dialog };
+}
+
 /**
  * The durable requests that wait for the operator: questions, answered in the card, and
  * approvals and action requests, reviewed in their dialogs.
@@ -55,18 +180,17 @@ export function useRequestAttention({
     conversationId,
     agents,
     request,
+    spoken,
     actionInterval = 5000,
 }: {
     readonly conversationId?: string;
     readonly agents?: readonly MiraAgent[] | undefined;
     readonly request?: string | undefined;
+    readonly spoken?: CallCardState | undefined;
     readonly actionInterval?: number;
 } = {}) {
     const [handled, setHandled] = useState<string>();
-    const [review, setReview] = useState<
-        | { readonly kind: "proposal"; readonly proposal: MiraProposal }
-        | { readonly kind: "action"; readonly action: ActionRequest }
-    >();
+    const [review, setReview] = useState<ActionRequest>();
     const proposals = useQuery({
         queryKey: ["operations", "mira", "proposals", conversationId],
         queryFn: async ({ signal }) =>
@@ -90,44 +214,14 @@ export function useRequestAttention({
         getNextPageParam: (page) => page.nextCursor ?? undefined,
         refetchInterval: actionInterval,
     });
-    let items: AttentionItem[] = (proposals.data ?? []).map((proposal) => {
-        if (proposal.tool === "mira_request_user_input") {
-            const sender = namedAgent(proposal.agent ?? MIRA.name, agents);
-            return {
-                id: `proposal:${proposal.id}`,
-                priority: ATTENTION_PRIORITY.question,
-                title: `${proposal.agent ?? MIRA.name} needs your input`,
-                line: firstQuestion(proposal),
-                picture: sender ? (
-                    <AgentPicture agent={sender} />
-                ) : (
-                    <AttentionIcon icon={MessageCircleQuestion} tone="info" />
-                ),
-                body: <QuestionReview proposal={proposal} />,
-                actions: [],
-                open: { label: "Answer", icon: Reply },
-            };
-        }
-        const unavailable = proposal.decision?.kind === "unavailable";
-        const line = proposal.message ?? "Review the proposed change.";
-        return {
-            id: `proposal:${proposal.id}`,
-            priority: ATTENTION_PRIORITY.approval,
-            title: unavailable
-                ? "Request unavailable"
-                : `${proposal.agent ?? MIRA.name} needs approval`,
-            line,
-            picture: <AttentionIcon icon={ShieldCheck} tone="warning" />,
-            body: <p className={text}>{line}</p>,
-            actions: [
-                {
-                    label: unavailable ? "View request" : "Review",
-                    icon: ClipboardCheck,
-                    onClick: () => setReview({ kind: "proposal", proposal }),
-                },
-            ],
-        };
+    const cards = useProposalAttention({
+        pending: proposals.data,
+        agents,
+        spoken,
+        busy: !!review,
+        refresh: () => void proposals.refetch(),
     });
+    let items = cards.items;
     const drafts = new Map(
         (actions.data?.pages.flatMap((page) => page.rows) ?? []).map((action) => [
             `${action.kind}:${action.id}`,
@@ -151,7 +245,7 @@ export function useRequestAttention({
                 {
                     label: "Review",
                     icon: ClipboardCheck,
-                    onClick: () => setReview({ kind: "action", action }),
+                    onClick: () => setReview(action),
                 },
             ],
         });
@@ -245,23 +339,11 @@ export function useRequestAttention({
             });
         }
     }
-    let dialog: ReactNode = null;
-    if (review?.kind === "proposal")
-        dialog = (
-            <Modal title="Review proposed change" onClose={() => setReview(undefined)}>
-                <ProposalReview
-                    proposal={review.proposal}
-                    onClose={() => {
-                        setReview(undefined);
-                        void proposals.refetch();
-                    }}
-                />
-            </Modal>
-        );
-    else if (review?.kind === "action")
+    let dialog: ReactNode = cards.dialog;
+    if (review)
         dialog = (
             <ActionReview
-                action={review.action}
+                action={review}
                 onClose={() => {
                     setReview(undefined);
                     void actions.refetch();

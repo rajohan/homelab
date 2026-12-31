@@ -38,7 +38,7 @@ export function CallPanel({
         <section
             className="mira-call"
             data-compact={compact || undefined}
-            data-prompt={!!state.card || undefined}
+            data-prompt={(compact && !!state.card) || undefined}
             aria-label="Call Mira"
         >
             <div className="mira-call-body">
@@ -48,7 +48,6 @@ export function CallPanel({
                             key={state.sharing.source}
                             call={call}
                             sharing={state.sharing}
-                            compact={compact}
                         />
                     ) : (
                         <span
@@ -127,7 +126,7 @@ export function CallPanel({
                     </div>
                 )}
             </div>
-            {live && state.card && (
+            {compact && live && state.card && (
                 <CallCard key={state.card.proposal.id} card={state.card} />
             )}
         </section>

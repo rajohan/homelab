@@ -573,9 +573,10 @@ Only a single recent request from the current call's work is eligible for speech
 The browser waits for the spoken question and a separate caller turn. It sends the
 caller's own words as answers. To decide a change, Mira's question must match the
 pending action. A clear yes or no in Norwegian or English within 30 seconds answers
-that question. If the wording is ambiguous, use the card. The call must show private
-arguments locally before accepting a spoken decision. A change of request or
-muting invalidates the question. Starting to answer by hand takes precedence.
+that question. If the wording is ambiguous, use the card. For commands and other
+private arguments, the standard **Review** dialog opens automatically. The relevant
+details must be fully visible in the active tab for a spoken decision. Closing the
+dialog, a change of request or muting invalidates that question. Starting to answer by hand takes precedence.
 
 The microphone does not identify speakers. A nearby voice can answer or approve
 an action. A confirmed decision applies only to that request. Speech grants no

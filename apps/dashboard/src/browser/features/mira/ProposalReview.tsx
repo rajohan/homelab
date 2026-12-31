@@ -4,13 +4,16 @@ import {
     Button,
     DetailFacts,
     ErrorNotice,
+    Modal,
     Notice,
     Timestamp,
 } from "@homelab/ui";
 import { Check, CircleX } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import type { CallCardState } from "./call/callReply";
 
 const labels: Record<string, string> = {
     inboxId: "Mailbox",
@@ -70,12 +73,35 @@ function displayValue(value: unknown): string {
 export function ProposalReview({
     proposal,
     onClose,
-    inCall = false,
+    spoken,
 }: {
     readonly proposal: MiraProposal;
     readonly onClose: () => void;
-    readonly inCall?: boolean;
+    readonly spoken?: CallCardState | undefined;
 }) {
+    const [region, setRegion] = useState<HTMLElement | null>(null);
+    const visible = spoken?.visible;
+    useEffect(() => {
+        if (!region || !visible) return;
+        // The voice prompt refers to local details. A hidden or clipped command
+        // cannot be approved by voice even when the caller heard the question.
+        let shown = false;
+        const update = () => visible(shown && document.visibilityState === "visible");
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                shown = !!entry?.isIntersecting && entry.intersectionRatio >= 0.99;
+                update();
+            },
+            { threshold: 0.99 }
+        );
+        observer.observe(region.querySelector("[data-call-review]") ?? region);
+        document.addEventListener("visibilitychange", update);
+        return () => {
+            observer.disconnect();
+            document.removeEventListener("visibilitychange", update);
+            visible(false);
+        };
+    }, [region, visible]);
     const decision = proposal.decision;
     const decide = useOperation((approve: boolean) =>
         api.mira.proposals.decide.mutate({
@@ -85,6 +111,7 @@ export function ProposalReview({
         })
     );
     const submit = async (approve: boolean) => {
+        if (spoken && !spoken.manual()) return;
         await decide.mutateAsync(approve);
         onClose();
     };
@@ -136,92 +163,93 @@ export function ProposalReview({
             !(mail && ["controlVersion", "action"].includes(key))
     );
     return (
-        <section aria-label="Review proposed change">
-            <div className={inCall ? "space-y-3" : "space-y-4"}>
-                {(!inCall || (!backup && !mail)) && (
+        <Modal title="Review proposed change" onClose={onClose}>
+            <section ref={setRegion} aria-label="Review proposed change">
+                <div className="space-y-4">
                     <p className="text-sm text-primary-300">{description}</p>
-                )}
-                {!backup && proposal.message && (
-                    <p className="text-sm text-primary-400">{proposal.message}</p>
-                )}
-                {backup ? (
-                    <>
-                        <DetailFacts
-                            layout="row"
-                            items={[
-                                { label: "Datastore", value: backup.datastore },
-                                { label: "Group", value: backup.group },
-                                {
-                                    label: backup.basis ? "Latest copy" : "Snapshot",
-                                    value: <Timestamp value={backup.createdAt} />,
-                                },
-                            ]}
-                        />
-                        {backup.removesProtection ? (
-                            <Notice tone="warning">{backup.impact}</Notice>
-                        ) : (
-                            <p className="text-sm text-primary-300">{backup.impact}</p>
-                        )}
-                    </>
-                ) : (
-                    fields.length > 0 && (
-                        <dl className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
-                            {fields.map(([key, value]) => (
-                                <div key={key} className="space-y-1 p-3">
-                                    <dt className="text-xs font-medium text-primary-400">
-                                        {labels[key] ?? key}
-                                    </dt>
-                                    <dd
-                                        data-call-review={
-                                            (action && key === "arguments") ||
-                                            (ssh && key === "command") ||
-                                            (mail && key === "subject") ||
-                                            undefined
-                                        }
-                                        className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100"
-                                    >
-                                        <bdi>
-                                            {(action && key === "arguments") ||
-                                            (ssh && key === "command")
-                                                ? reviewCommand(value, github || terminal)
-                                                : displayValue(value)}
-                                        </bdi>
-                                    </dd>
-                                </div>
-                            ))}
-                        </dl>
-                    )
-                )}
-                {decide.error && <ErrorNotice error={decide.error} />}
-                <ActionGroup
-                    className={inCall ? "mira-call-decide ms-auto max-w-84" : ""}
-                >
-                    <Button
-                        icon={CircleX}
-                        variant={
-                            inCall || backup?.removesProtection ? "secondary" : "danger"
-                        }
-                        busy={decide.isPending && decide.variables === false}
-                        disabled={decide.isPending}
-                        onClick={() => void submit(false).catch(() => {})}
-                    >
-                        Reject
-                    </Button>
-                    {canApprove && (
-                        <Button
-                            icon={Check}
-                            variant={backup?.removesProtection ? "danger" : "primary"}
-                            busy={decide.isPending && decide.variables === true}
-                            disabled={decide.isPending}
-                            onClick={() => void submit(true).catch(() => {})}
-                        >
-                            {backup?.action ??
-                                mail?.action ??
-                                (once ? "Allow once" : "Queue restart")}
-                        </Button>
+                    {!backup && proposal.message && (
+                        <p className="text-sm text-primary-400">{proposal.message}</p>
                     )}
-                </ActionGroup>
-            </div>
-        </section>
+                    {backup ? (
+                        <>
+                            <DetailFacts
+                                layout="row"
+                                items={[
+                                    { label: "Datastore", value: backup.datastore },
+                                    { label: "Group", value: backup.group },
+                                    {
+                                        label: backup.basis ? "Latest copy" : "Snapshot",
+                                        value: <Timestamp value={backup.createdAt} />,
+                                    },
+                                ]}
+                            />
+                            {backup.removesProtection ? (
+                                <Notice tone="warning">{backup.impact}</Notice>
+                            ) : (
+                                <p className="text-sm text-primary-300">
+                                    {backup.impact}
+                                </p>
+                            )}
+                        </>
+                    ) : (
+                        fields.length > 0 && (
+                            <dl className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
+                                {fields.map(([key, value]) => (
+                                    <div key={key} className="space-y-1 p-3">
+                                        <dt className="text-xs font-medium text-primary-400">
+                                            {labels[key] ?? key}
+                                        </dt>
+                                        <dd
+                                            data-call-review={
+                                                (action && key === "arguments") ||
+                                                (ssh && key === "command") ||
+                                                (mail && key === "subject") ||
+                                                undefined
+                                            }
+                                            className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100"
+                                        >
+                                            <bdi>
+                                                {(action && key === "arguments") ||
+                                                (ssh && key === "command")
+                                                    ? reviewCommand(
+                                                          value,
+                                                          github || terminal
+                                                      )
+                                                    : displayValue(value)}
+                                            </bdi>
+                                        </dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        )
+                    )}
+                    {decide.error && <ErrorNotice error={decide.error} />}
+                    <ActionGroup>
+                        <Button
+                            icon={CircleX}
+                            variant={backup?.removesProtection ? "secondary" : "danger"}
+                            busy={decide.isPending && decide.variables === false}
+                            disabled={decide.isPending}
+                            onClick={() => void submit(false).catch(() => {})}
+                        >
+                            Reject
+                        </Button>
+                        {canApprove && (
+                            <Button
+                                icon={Check}
+                                variant={backup?.removesProtection ? "danger" : "primary"}
+                                busy={decide.isPending && decide.variables === true}
+                                disabled={decide.isPending}
+                                onClick={() => void submit(true).catch(() => {})}
+                            >
+                                {backup?.action ??
+                                    mail?.action ??
+                                    (once ? "Allow once" : "Queue restart")}
+                            </Button>
+                        )}
+                    </ActionGroup>
+                </div>
+            </section>
+        </Modal>
     );
 }

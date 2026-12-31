@@ -51,18 +51,20 @@ A moving ring signals work and a question mark signals a pending request.
 
 The phone button [calls Mira](mira-runtime.md#call-mira) with access to the chat and its
 enabled tools. Anyone the microphone picks up can ask for private information or
-answer a pending request. Speech appears
-alongside typed messages. **Chat settings → Save calls as chat messages**
-keeps spoken messages after hang-up by default. Work sent to Chat remains available either
-way. Tap the preview in Chat to enlarge it or switch cameras on a phone. You can
-navigate the dashboard while sharing your camera or screen. Stop sharing from the
-call or the minimized control.
+answer a pending request. Speech appears alongside typed messages. **Chat settings →
+Save calls as chat messages** keeps spoken messages after hang-up by default.
+Work sent to Chat remains available either way.
 
-When Mira needs a choice, answer aloud or tap the question in the call. For an
-approval, wait for Mira to ask about the action. Say a clear yes or no in Norwegian
-or English, or use the buttons. Keep the exact details in view when reviewing a
-command or private change. If the answer is unclear, use the card. Signing in again
-can still be required.
+Tap the preview in Chat or quick chat to enlarge or shrink the camera or shared
+screen. You can switch cameras on a phone and navigate the dashboard while
+sharing. Stop sharing from the call or the minimized control.
+
+Questions and approvals appear above the message box in Chat and below the
+controls in a compact call. Reply by voice or tap the card. **Review** shows
+the exact change. For a command or private change it opens automatically.
+Keep the details visible and wait for Mira to ask before saying yes or no in
+Norwegian or English. If the answer is unclear, use the buttons. Signing in
+again can still be required.
 
 ## Models and fallback
 

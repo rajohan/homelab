@@ -2,7 +2,7 @@ import { checkProposalQuestionsInput } from "@homelab/contracts/generated/httpVa
 import type { MiraProposal } from "@homelab/contracts/mira";
 import { Button, ErrorNotice, Notice, Textarea } from "@homelab/ui";
 import { Check, ChevronLeft, ChevronRight, List, PenLine, Reply } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -19,7 +19,7 @@ export function QuestionReview({
     spoken,
 }: {
     readonly proposal: MiraProposal;
-    readonly spoken?: CallCardState;
+    readonly spoken?: CallCardState | undefined;
 }) {
     const [index, setIndex] = useState(spoken?.answers.size ?? 0);
     const [answers, setAnswers] = useState(
@@ -29,6 +29,17 @@ export function QuestionReview({
     const legend = useRef<HTMLLegendElement>(null);
     const field = useRef<HTMLTextAreaElement>(null);
     const submitting = useRef(false);
+    const touched = useRef(false);
+    const manual = spoken?.manual;
+    // Chat can receive the request just before the call poll catches up.
+    // Never let speech replace an answer that is already being typed.
+    useLayoutEffect(() => {
+        if (touched.current) manual?.();
+    }, [manual]);
+    const byHand = () => {
+        touched.current = true;
+        return manual?.() ?? true;
+    };
     const answer = useOperation((values: Record<string, string>) =>
         api.mira.proposals.answer.mutate({
             id: proposal.id,
@@ -91,6 +102,15 @@ export function QuestionReview({
     return (
         <section
             aria-label={`Answer ${proposal.agent ?? MIRA.name}`}
+            onClickCapture={(event) => {
+                if (
+                    event.target instanceof Element &&
+                    event.target.closest("button,input,textarea") &&
+                    !byHand()
+                )
+                    event.stopPropagation();
+            }}
+            onInputCapture={byHand}
             onKeyDownCapture={(event) => {
                 if (
                     event.repeat &&
