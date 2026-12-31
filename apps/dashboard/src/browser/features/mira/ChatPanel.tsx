@@ -68,6 +68,8 @@ import { ChatWork } from "./ChatWork";
 import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { ComposerSurface } from "./ComposerSurface";
 import { ComputerAccessDialog } from "./ComputerAccessDialog";
+import { computerAttention } from "./computerAttention";
+import { ComputerControl } from "./ComputerControl";
 import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { GitPanel } from "./GitPanel";
@@ -81,7 +83,7 @@ import { useChannels } from "./useChannels";
 import { useChatChanges } from "./useChatChanges";
 import { useChatDraft } from "./useChatDraft";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
-import { useComputerAttention } from "./useComputerAttention";
+import { useComputerAccess } from "./useComputerAccess";
 import { useConnectionAttention } from "./useConnectionAttention";
 import { useConversationRead } from "./useConversationRead";
 import { useMessageReactions } from "./useMessageReactions";
@@ -405,8 +407,9 @@ export function ChatPanel({
         request: focusRequest,
         spoken: callCard,
     });
-    const computer = useComputerAttention(
-        run,
+    const sharing = useComputerAccess(run);
+    const computer = computerAttention(
+        sharing,
         run?.state === "running" &&
             !run.cancelRequested &&
             (latest?.tools ?? []).some(
@@ -604,9 +607,6 @@ export function ChatPanel({
         catalog.data?.models.find((model) => model.isDefault)?.model ??
         null;
     const selectedModel = modelEntry(catalog.data?.models, modelId);
-    const supportsImages = Boolean(
-        catalog.data?.fresh && selectedModel?.inputModalities.includes("image")
-    );
     let browserPane: ReactNode = <LoadingState label="Connecting to browser…" />;
     if (openBrowser) {
         browserPane = (
@@ -714,6 +714,11 @@ export function ChatPanel({
                                 quotas={catalog.data?.quotas ?? []}
                                 provider={selectedModel?.provider}
                                 fresh={fresh}
+                            />
+                            <ComputerControl
+                                sharing={sharing}
+                                onManage={() => setDialog("computer")}
+                                showPicker={compact && !archived && !asker}
                             />
                         </>
                     }
@@ -1010,8 +1015,8 @@ export function ChatPanel({
                 {dialog === "computer" && (
                     <ComputerAccessDialog
                         key={run?.id ?? "no-run"}
+                        sharing={sharing}
                         run={run}
-                        supportsImages={supportsImages}
                         onClose={() => setDialog(undefined)}
                     />
                 )}

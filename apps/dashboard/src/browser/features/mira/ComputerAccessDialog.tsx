@@ -4,7 +4,6 @@ import type {
     MiraComputerAccessSummary,
 } from "@homelab/contracts/miraComputers";
 import {
-    ActionGroup,
     Badge,
     Button,
     ChoiceBar,
@@ -15,23 +14,21 @@ import {
     Notice,
     readFailed,
     RetryNotice,
-    SectionHeader,
     Select,
+    Switch,
     Timestamp,
 } from "@homelab/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AppWindow, Monitor, Square } from "lucide-react";
+import { AppWindow, Eye, Monitor, MonitorStop, MousePointer2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { hasDesktopBridge, requestDesktop } from "./desktopClient";
+import { modelEntry } from "./modelChoices";
 import { accessStatusTone } from "./statusTone";
-import {
-    computerAccessLabel,
-    computerScopeLabel,
-    useComputerAccess,
-} from "./useComputerAccess";
+import { useChatModels } from "./useChatModels";
+import { computerScopeLabel, type ComputerSharing } from "./useComputerAccess";
 import { computerName, useComputers } from "./useComputers";
 
 /**
@@ -40,15 +37,17 @@ import { computerName, useComputers } from "./useComputers";
  */
 export function ComputerAccessDialog({
     run,
-    supportsImages,
+    sharing,
     onClose,
 }: {
     readonly run: MiraRun | null;
-    readonly supportsImages: boolean;
+    readonly sharing: ComputerSharing;
     readonly onClose: () => void;
 }) {
     const [choice, setChoice] = useState<string | null>(null);
     const [mode, setMode] = useState<"view" | "control">("view");
+    const [scope, setScope] = useState<"window" | "displays">("window");
+    const [keepOpen, setKeepOpen] = useState(true);
     const desktop = hasDesktopBridge();
     const cache = useQueryClient();
     const local = useQuery({
@@ -58,7 +57,15 @@ export function ComputerAccessDialog({
         retry: false,
     });
     const { query: computers, fresh: currentList } = useComputers(5000);
-    const { query: accessQuery, queryKey, access, fresh } = useComputerAccess(run);
+    const {
+        query: accessQuery,
+        queryKey,
+        access,
+        fresh,
+        stoppable,
+        status,
+        stop,
+    } = sharing;
     // Only the open PC picker needs a clock for the paired devices' expiry.
     const [now, setNow] = useState(Date.now);
     useEffect(() => {
@@ -68,18 +75,29 @@ export function ComputerAccessDialog({
     const request = useOperation((input: MiraComputerAccessRequest, signal) =>
         api.mira.computers.access.request.mutate(input, { signal })
     );
-    const stop = useOperation((id: string, signal) =>
-        api.mira.computers.access.stop.mutate({ id }, { signal })
+    const running =
+        run?.state === "running" &&
+        run.manual &&
+        !run.cancelRequested &&
+        !run.automationId &&
+        !run.taskId;
+    const choosing = running && !stoppable;
+    const catalog = useChatModels(choosing);
+    const modelId =
+        run?.model ??
+        catalog.data?.defaultModel ??
+        catalog.data?.models.find((model) => model.isDefault)?.model;
+    const supportsImages = Boolean(
+        catalog.data?.fresh &&
+        modelEntry(catalog.data.models, modelId)?.inputModalities.includes("image")
     );
-    const running = run?.state === "running" && !run.cancelRequested && !run.automationId;
-    const current = access && ["pending", "active"].includes(access.state);
-    const stoppable = access && !["stopped", "expired"].includes(access.state);
-    const failed = [computers, accessQuery].find((query) => readFailed(query));
+    const failed = [computers, accessQuery, ...(choosing ? [catalog] : [])].find(
+        (query) => readFailed(query)
+    );
     const separateAccessError =
         computers.error &&
         accessQuery.error &&
         computers.error.message !== accessQuery.error.message;
-    const status = computerAccessLabel(access, run, fresh);
     const inventory = computers.data ?? [];
     const pc = inventory.find((item) => item.id === access?.computerId);
     const pcName = pc && computerName(pc, inventory);
@@ -97,14 +115,13 @@ export function ComputerAccessDialog({
         setChoice(`${preferred.id}:${preferred.version}`);
     const selected = eligible.find((pc) => `${pc.id}:${pc.version}` === choice);
     const ready =
-        running &&
+        choosing &&
         !request.isPending &&
         supportsImages &&
         fresh &&
-        !current &&
         currentList &&
         Boolean(selected);
-    function share(scope: "window" | "displays", clickedAt: number) {
+    function share(clickedAt: number) {
         if (
             !ready ||
             !selected ||
@@ -120,7 +137,7 @@ export function ComputerAccessDialog({
                 runId: run.id,
                 mode,
                 scope,
-                keepOpen: true,
+                keepOpen,
             },
             {
                 onSuccess: (accepted) => {
@@ -135,74 +152,104 @@ export function ComputerAccessDialog({
             }
         );
     }
+    const showForm = choosing && currentList && supportsImages && eligible.length > 0;
+    const pending = status === "Awaiting local approval";
+    const badge = status === "Status unavailable" ? "Unknown" : status;
     return (
         <Modal
             title="Computer access"
-            description="Share a Windows PC with Mira in this chat."
+            icon={Monitor}
             onClose={onClose}
-            dismissible={!request.isPending}
+            dismissible={!request.isPending && !stop.isPending}
+            footer={
+                stoppable ? (
+                    <Button
+                        variant="stop"
+                        icon={stoppable.state === "pending" ? X : MonitorStop}
+                        className="[&>svg]:fill-none"
+                        fullWidth
+                        busy={stop.isPending}
+                        busyLabel="Stopping access…"
+                        onClick={() => stop.mutate(stoppable.id)}
+                    >
+                        {stoppable.state === "pending" ? "Cancel request" : "Stop access"}
+                    </Button>
+                ) : (
+                    showForm && (
+                        <Button
+                            fullWidth
+                            busy={request.isPending}
+                            disabled={!ready}
+                            onClick={(event) =>
+                                share(performance.timeOrigin + event.timeStamp)
+                            }
+                        >
+                            Request access
+                        </Button>
+                    )
+                )
+            }
         >
             <div className="space-y-4">
+                {stoppable ? (
+                    <div aria-live="polite" className="space-y-3">
+                        <div className="rounded-xl border border-primary-700 bg-surface-card p-3">
+                            <div className="flex items-start gap-2">
+                                <h3 className="min-w-0 text-base leading-snug font-semibold wrap-anywhere text-primary-50">
+                                    {pcName ?? "Selected computer"}
+                                </h3>
+                                <Badge
+                                    className="shrink-0 self-start"
+                                    tone={accessStatusTone(status)}
+                                >
+                                    {pending ? "Pending" : badge}
+                                </Badge>
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-primary-300">
+                                <span>{scopeLabel}</span>
+                                {pending && (
+                                    <span>
+                                        {stoppable.mode === "view"
+                                            ? "· View only"
+                                            : "· Control"}
+                                    </span>
+                                )}
+                                {stoppable.keepOpen ? (
+                                    <span>· This chat</span>
+                                ) : (
+                                    <span className="flex flex-wrap items-center gap-x-1">
+                                        Ends by <Timestamp value={stoppable.expiresAt} />
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                        {pending && (
+                            <p className="text-sm text-primary-300">
+                                {stoppable.scope
+                                    ? "Review the request in the Windows app within one minute."
+                                    : "Choose a window and approve on your PC within one minute."}
+                            </p>
+                        )}
+                    </div>
+                ) : (
+                    !running && (
+                        <Notice tone="neutral">
+                            Ask Mira to help with your PC in this chat.
+                        </Notice>
+                    )
+                )}
                 {access && !stoppable && (
                     <div className="flex flex-wrap items-center gap-2 text-sm text-primary-400">
                         <span className="min-w-0 wrap-anywhere">
-                            Last session · {pcName ?? "Computer"} · {scopeLabel}
+                            {pcName ?? "Last session"} · {scopeLabel}
                         </span>
-                        <Badge tone={accessStatusTone(status)}>{status}</Badge>
-                    </div>
-                )}
-                {stoppable && (
-                    <section className="space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4">
-                        <SectionHeader
-                            title={pcName ?? "Selected computer"}
-                            icon={Monitor}
-                            badge={
-                                <Badge tone={accessStatusTone(status)}>{status}</Badge>
-                            }
-                            description={
-                                <>
-                                    {scopeLabel}
-                                    {access.state === "pending" &&
-                                        (access.mode === "view"
-                                            ? " · View only"
-                                            : " · View and control")}
-                                    {" · "}
-                                    {access.keepOpen ? (
-                                        "This chat"
-                                    ) : (
-                                        <>
-                                            Ends by <Timestamp value={access.expiresAt} />
-                                        </>
-                                    )}
-                                </>
-                            }
-                        />
-                        {access.state === "pending" && fresh && running && (
-                            <p className="text-sm text-primary-300">
-                                {access.scope === "desktop" || access.scope === "displays"
-                                    ? "Review desktop access"
-                                    : "Select a window"}{" "}
-                                and choose Allow in the companion on your PC. This request
-                                expires after one minute.
-                            </p>
-                        )}
-                        <Button
-                            variant="danger"
-                            fullWidth
-                            busy={stop.isPending}
-                            onClick={() => stop.mutate(access.id)}
+                        <Badge
+                            className="shrink-0 self-start"
+                            tone={accessStatusTone(status)}
                         >
-                            <Square size={16} aria-hidden="true" />
-                            Stop access
-                        </Button>
-                    </section>
-                )}
-                {!running && !current && (
-                    <p className="rounded-lg border border-primary-700 bg-surface-card p-4 text-sm text-primary-300">
-                        Ask Mira to help with your computer first. Access can be requested
-                        while that manual run is running. Existing conversation access
-                        stays open between replies.
-                    </p>
+                            {status}
+                        </Badge>
+                    </div>
                 )}
                 {separateAccessError && (
                     <ErrorNotice error={accessQuery.error} source="Access status" />
@@ -214,37 +261,45 @@ export function ComputerAccessDialog({
                         onRetry={() => {
                             void computers.refetch({ cancelRefetch: false });
                             if (run) void accessQuery.refetch({ cancelRefetch: false });
+                            if (choosing) void catalog.refetch({ cancelRefetch: false });
                         }}
                     />
                 ) : (
-                    (computers.isPending || (run && accessQuery.isPending)) && (
+                    (computers.isPending ||
+                        (run && accessQuery.isPending) ||
+                        (choosing && catalog.isPending)) && (
                         <LoadingState label="Loading computer access…" />
                     )
                 )}
-                {running && !supportsImages && (
-                    <p className="text-sm text-primary-300">
-                        Computer tools need a model with image support. Choose one in Chat
-                        settings before starting a computer-assisted run.
-                    </p>
-                )}
-                {running && !current && computers.isSuccess && !currentList && (
-                    <Notice tone="warning">Computer status is out of date.</Notice>
-                )}
-                {running && !current && currentList && eligible.length === 0 && (
-                    <Notice tone="neutral">
-                        {connected.some((item) => item.platform === "win32")
-                            ? "Use the Windows app matching the dashboard version to share this computer."
-                            : "No Windows PC connected. Pair a PC in Settings and start the Windows app."}
+                {choosing && catalog.isSuccess && !supportsImages && (
+                    <Notice tone="warning">
+                        Choose a model with image support in Chat settings.
                     </Notice>
                 )}
-                {running && !current && currentList && eligible.length > 0 && (
-                    <fieldset className="min-w-0 space-y-4" disabled={request.isPending}>
+                {choosing && computers.isSuccess && !currentList && (
+                    <Notice tone="warning">Computer status is out of date.</Notice>
+                )}
+                {choosing && currentList && eligible.length === 0 && (
+                    <Notice tone="neutral">
+                        {connected.some((item) => item.platform === "win32")
+                            ? "Update the Windows app to match the dashboard version."
+                            : "Pair a PC in Settings and open the Windows app."}
+                    </Notice>
+                )}
+                {showForm && (
+                    <fieldset
+                        className="@container/computer min-w-0 space-y-4"
+                        disabled={request.isPending}
+                    >
                         {connected.length === 1 && selected ? (
-                            <SectionHeader
-                                title={computerName(selected, inventory)}
-                                icon={Monitor}
-                                description="Connected computer"
-                            />
+                            <div className="flex items-start gap-2">
+                                <h3 className="min-w-0 text-base leading-snug font-semibold wrap-anywhere text-primary-50">
+                                    {computerName(selected, inventory)}
+                                </h3>
+                                <Badge className="shrink-0 self-start" tone="positive">
+                                    Connected
+                                </Badge>
+                            </div>
                         ) : (
                             <FormField label="Computer">
                                 <Select
@@ -256,10 +311,7 @@ export function ComputerAccessDialog({
                                     }
                                     disabled={request.isPending}
                                     options={[
-                                        {
-                                            value: "",
-                                            label: "Choose a computer",
-                                        },
+                                        { value: "", label: "Choose a computer" },
                                         ...eligible.map((pc) => ({
                                             value: `${pc.id}:${pc.version}`,
                                             label: computerName(pc, inventory),
@@ -269,59 +321,66 @@ export function ComputerAccessDialog({
                                 />
                             </FormField>
                         )}
-                        <div className="space-y-1.5">
+                        <div className="space-y-2 @max-[19rem]/computer:[&_svg]:hidden">
                             <ChoiceBar
-                                label="Computer permission"
+                                label="Share"
+                                size="field"
+                                fullWidth
+                                value={scope}
+                                options={[
+                                    {
+                                        value: "window",
+                                        label: "One window",
+                                        icon: AppWindow,
+                                    },
+                                    {
+                                        value: "displays",
+                                        label: "All displays",
+                                        icon: Monitor,
+                                    },
+                                ]}
+                                onChange={setScope}
+                            />
+                            <ChoiceBar
+                                label="Permission"
+                                size="field"
+                                fullWidth
                                 value={mode}
                                 options={[
-                                    { value: "view", label: "View only" },
-                                    { value: "control", label: "View and control" },
+                                    { value: "view", label: "View only", icon: Eye },
+                                    {
+                                        value: "control",
+                                        label: "Control",
+                                        icon: MousePointer2,
+                                    },
                                 ]}
                                 onChange={setMode}
                             />
-                            <p className="text-sm text-primary-400">
-                                {mode === "view"
-                                    ? "Mira can see what you share."
-                                    : "Mira can see, click and type in what you share."}
-                            </p>
                         </div>
-                        <p className="text-sm text-primary-300">
-                            Sharing all displays includes visible apps and notifications.
-                            Choose a window to share just that window.
+                        <Switch
+                            label="Keep sharing between replies"
+                            checked={keepOpen}
+                            onChange={setKeepOpen}
+                            description={
+                                keepOpen
+                                    ? undefined
+                                    : "This reply only, up to five minutes."
+                            }
+                        />
+                        <p className="text-sm leading-5 text-primary-300">
+                            {scope === "window"
+                                ? "Choose the window on your PC."
+                                : "All apps and notifications will be visible."}{" "}
+                            {mode === "view"
+                                ? "Mira can point and highlight."
+                                : "Control allows clicks and typing."}
                         </p>
-                        <p className="text-sm text-primary-400">
-                            Approve once on your PC for this chat. Stop sharing here or on
-                            the PC at any time. Locking or disconnecting ends access.
-                        </p>
-                        <ActionGroup>
-                            <Button
-                                variant="secondary"
-                                busy={
-                                    request.isPending &&
-                                    request.variables.scope === "window"
-                                }
-                                disabled={!ready}
-                                onClick={() => share("window", Date.now())}
-                            >
-                                <AppWindow size={16} aria-hidden="true" />
-                                Choose a window
-                            </Button>
-                            <Button
-                                busy={
-                                    request.isPending &&
-                                    request.variables.scope === "displays"
-                                }
-                                disabled={!ready}
-                                onClick={() => share("displays", Date.now())}
-                            >
-                                <Monitor size={16} aria-hidden="true" />
-                                Share all displays
-                            </Button>
-                        </ActionGroup>
                     </fieldset>
                 )}
                 {request.error && <ErrorNotice error={request.error} />}
-                {stop.error && <ErrorNotice error={stop.error} />}
+                {stop.error && stop.variables === access?.id && (
+                    <ErrorNotice error={stop.error} />
+                )}
             </div>
         </Modal>
     );

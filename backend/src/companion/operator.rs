@@ -39,6 +39,13 @@ enum Scope {
     Desktop,
     Displays,
 }
+/// New invitations can target one window or the complete display layout.
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum InviteScope {
+    Window,
+    Displays,
+}
 pub(super) async fn list(
     pool: &PgPool,
     owner: &str,
@@ -72,18 +79,22 @@ pub(super) async fn request(
 }
 
 impl Request {
-    pub(super) fn displays(
+    pub(super) fn invite(
         computer_id: Uuid,
         computer_version: i32,
         run_id: Uuid,
         mode: Mode,
+        scope: InviteScope,
     ) -> Self {
         Self {
             computer_id,
             computer_version,
             run_id,
             mode,
-            scope: Some(Scope::Displays),
+            scope: Some(match scope {
+                InviteScope::Window => Scope::Window,
+                InviteScope::Displays => Scope::Displays,
+            }),
             keep_open: true,
         }
     }

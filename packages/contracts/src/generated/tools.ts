@@ -969,6 +969,10 @@ export type Key1 =
     | "up"
     | "down";
 export type Mode1 = "view" | "control";
+/**
+ * New invitations can target one window or the complete display layout.
+ */
+export type InviteScope = "window" | "displays";
 export type Status1 =
     | {
           mode: "view" | "control";
@@ -6192,6 +6196,7 @@ export interface Observation {
 }
 export interface Wait1 {
     requestMode?: Mode1 | null;
+    requestScope?: InviteScope | null;
     waitSeconds?: number | null;
 }
 export interface Change1 {
