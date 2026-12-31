@@ -2903,8 +2903,8 @@ export interface ToolContracts {
         output: Progress;
     };
     mira_voice_save: {
-        input: Preference;
-        output: Preference1;
+        input: Choice1;
+        output: Preference;
     };
     mira_voice_transcript: {
         input: Messages;
@@ -9121,6 +9121,7 @@ export interface Settings5 {
     useMemory?: boolean | null;
 }
 export interface CallOffer {
+    chatAndTools: boolean;
     conversationId: string;
     sdp: string;
 }
@@ -9130,6 +9131,8 @@ export interface CallAnswer {
 }
 export interface VoiceModels {
     configured: boolean;
+    liveModel: string;
+    liveModels: string[];
     models: string[];
     voice:
         | "marin"
@@ -9163,10 +9166,12 @@ export interface Progress {
         | "needs_attention";
     waiting: boolean;
 }
-export interface Preference {
-    voice: Voice2;
+export interface Choice1 {
+    liveModel?: string | null;
+    voice?: Voice2 | null;
 }
-export interface Preference1 {
+export interface Preference {
+    liveModel: string;
     voice:
         | "marin"
         | "cedar"

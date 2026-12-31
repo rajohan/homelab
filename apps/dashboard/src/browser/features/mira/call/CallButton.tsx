@@ -30,22 +30,26 @@ export function CallButton({
         issue = "Calls need a secure browser with microphone access.";
     else if (catalog.data?.configured === false)
         issue = "OpenAI voice is not configured.";
-    async function prepare() {
+    else if (catalog.data && !catalog.data.liveModels.includes(catalog.data.liveModel))
+        issue = "Choose an available call model in Settings → Sounds.";
+    async function prepare(chatAndTools: boolean) {
         try {
             if (onPrepare) await onPrepare();
         } catch {
             // The original composer displays the draft preparation error.
             return;
         }
-        open(new LiveCall(chat, identity, queries));
+        open(new LiveCall(chat, identity, queries, chatAndTools));
     }
     return (
         <IconButton
             icon={Phone}
-            label={issue ?? "Call Mira"}
+            label={issue ?? "Call Mira with chat and tool access"}
             className="text-accent-300 actionable:hover:bg-accent-400/12 actionable:hover:text-accent-200"
             disabled={disabled || !!issue}
-            onClick={() => void prepare()}
+            onClick={(event) =>
+                void prepare(event.isTrusted && document.visibilityState === "visible")
+            }
         />
     );
 }

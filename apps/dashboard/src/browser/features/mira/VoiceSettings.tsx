@@ -8,7 +8,7 @@ import {
     QueryStatus,
     Select,
 } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AudioLines, Play, Square } from "lucide-react";
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 
@@ -19,7 +19,7 @@ import { CallContext } from "./call/callContext";
 import { MiraVoiceConnection } from "./voiceConnection";
 import { voiceModels } from "./voiceModels";
 
-/** Choose one speaking voice for new Mira calls, spoken replies and read-aloud across devices.
+/** Select a Live call model and one voice for new calls, spoken replies and read-aloud.
  * @returns An account preference with a playback-only, cancellable preview.
  */
 export function VoiceSettings() {
@@ -29,12 +29,26 @@ export function VoiceSettings() {
         () => new MiraVoiceConnection("voice-preview", identity, () => {}, true)
     );
     const state = useSyncExternalStore(player.subscribe, player.snapshot);
+    const client = useQueryClient();
     const catalog = useQuery(voiceModels);
     const [choice, setChoice] = useState<MiraVoiceName>();
+    const [selected, setSelected] = useState<string>();
     const name = choice ?? catalog.data?.voice ?? "marin";
+    const model = selected ?? catalog.data?.liveModel;
+    const live = catalog.data?.liveModels ?? [];
+    const changeModel = model && model !== catalog.data?.liveModel;
     const previewing = !call && state.readingId === "voice-preview";
-    const save = useOperation((voice: MiraVoiceName, signal) =>
-        api.mira.voice.save.mutate({ voice }, { signal })
+    const save = useOperation(
+        async (selection: { voice?: MiraVoiceName; liveModel?: string }, signal) => {
+            const saved = await api.mira.voice.save.mutate(selection, { signal });
+            client.setQueryData(
+                voiceModels.queryKey,
+                (previous) => previous && { ...previous, ...saved }
+            );
+            setChoice(undefined);
+            setSelected(undefined);
+            return saved;
+        }
     );
     useEffect(() => {
         if (call) return;
@@ -51,8 +65,36 @@ export function VoiceSettings() {
             </h3>
             <QueryStatus query={catalog} label="Loading voice…" source="Mira’s voice" />
             {catalog.data && (
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 @min-[24rem]/voice:grid-cols-[minmax(0,1fr)_auto_auto]">
-                    <FormField label="Calls and spoken replies">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 gap-y-3 @min-[31rem]/voice:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @min-[40rem]/voice:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
+                    <div className="col-span-full min-w-0 @min-[31rem]/voice:col-span-1">
+                        <FormField label="Call model">
+                            <Select
+                                value={model ?? ""}
+                                disabled={save.isPending || live.length === 0}
+                                options={[
+                                    ...live.map((id) => ({ value: id, label: id })),
+                                    ...(model && !live.includes(model)
+                                        ? [
+                                              {
+                                                  value: model,
+                                                  label:
+                                                      model +
+                                                      (catalog.data.configured
+                                                          ? " (unavailable)"
+                                                          : ""),
+                                                  disabled: true,
+                                              },
+                                          ]
+                                        : []),
+                                ]}
+                                onChange={(next) => {
+                                    setSelected(next);
+                                    save.reset();
+                                }}
+                            />
+                        </FormField>
+                    </div>
+                    <FormField label="Voice">
                         <Select
                             value={name}
                             disabled={save.isPending}
@@ -87,11 +129,21 @@ export function VoiceSettings() {
                         }}
                     />
                     <Button
-                        className="col-span-full @min-[24rem]/voice:col-span-1"
-                        disabled={save.isPending || name === catalog.data.voice}
-                        onClick={() => save.mutate(name)}
+                        className="col-span-full @min-[40rem]/voice:col-span-1"
+                        busy={save.isPending}
+                        disabled={
+                            save.isPending ||
+                            (name === catalog.data.voice && !changeModel) ||
+                            !!(changeModel && !live.includes(model))
+                        }
+                        onClick={() =>
+                            save.mutate({
+                                ...(name === catalog.data?.voice ? {} : { voice: name }),
+                                ...(changeModel ? { liveModel: model } : {}),
+                            })
+                        }
                     >
-                        Save voice
+                        Save changes
                     </Button>
                 </div>
             )}

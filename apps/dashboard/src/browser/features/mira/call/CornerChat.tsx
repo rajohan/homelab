@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp, Maximize2, Minus } from "lucide-react";
 import { useContext, useState } from "react";
 
 import { api } from "../../../api/client";
+import { AgentPicture } from "../AgentPicture";
 import { ChatPanel } from "../ChatPanel";
 import { lastChat } from "../lastChat";
 import { MemoryLibrary } from "../MemoryLibrary";
@@ -85,7 +86,7 @@ export function CornerChat({ minimize }: { readonly minimize: () => void }) {
         <>
             <header className="flex shrink-0 items-center gap-0.5 border-b border-primary-700 bg-surface-heading py-1.5 ps-2 pe-1.5">
                 <button
-                    className="me-auto flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left focus-visible:outline-2 focus-visible:outline-accent-300 hover:enabled:bg-white/6 disabled:cursor-default"
+                    className="flex h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2 text-left focus-visible:outline-2 focus-visible:outline-accent-300 hover:enabled:bg-white/6 disabled:cursor-default"
                     type="button"
                     aria-label={
                         choosing ? "Return to conversation" : "Switch conversation"
@@ -94,7 +95,8 @@ export function CornerChat({ minimize }: { readonly minimize: () => void }) {
                     disabled={!!call || (!id && choosing)}
                     onClick={() => setHistory(!history)}
                 >
-                    <span className="min-w-0">
+                    <AgentPicture agent="mira" size="md" />
+                    <span className="min-w-0 flex-1">
                         <span className="block text-sm font-semibold">Mira</span>
                         <span className="block truncate text-xs text-primary-300">
                             {choosing ? "Chat history" : title}
@@ -115,7 +117,13 @@ export function CornerChat({ minimize }: { readonly minimize: () => void }) {
                             />
                         ))}
                 </button>
-                {id && available && !choosing && <CallButton chat={{ id, title }} />}
+                {!call && (
+                    <div className="size-11 shrink-0">
+                        {id && available && !choosing && (
+                            <CallButton chat={{ id, title }} />
+                        )}
+                    </div>
+                )}
                 <IconButton
                     icon={Maximize2}
                     label="Open full chat"

@@ -533,11 +533,23 @@ project. Background chat work uses the conversation's connected provider account
 
 ### Call Mira
 
-The authenticated dashboard tab owns one `gpt-live-1.2` call in an active top-level
-chat. The phone button starts an audio call. When **Use conversation history**
+The authenticated dashboard tab owns one Live call in an active top-level chat.
+**Settings → Sounds → Mira’s voice** selects the call model and voice for new calls
+across devices. The call model defaults to `gpt-live-1.2`. The picker lists versioned
+GPT-Live models available to the configured OpenAI API project. Homelab verifies the
+model when you save it and when the call starts. If access changes, choose another
+available model. Calls never switch models automatically. Dictation, voice previews
+and read-aloud use Realtime.
+
+Press **Call Mira with chat and tool access** in that chat to authorize this
+call. The dashboard requires a direct gesture and a fresh sign-in. The call cannot
+identify speakers. Anyone within earshot can ask for information the chat can access,
+including private records. Use a private space and mute the microphone when needed.
+When **Use conversation history**
 is on, Live receives up to eight completed messages from that chat at connection
 time, up to 1,200 characters per entry. Files,
 tool traces, private memory and other chats are outside this initial context.
+The dashboard withholds excerpts and spoken results that match its credential filters.
 Camera and screen sharing are opt-in and use one H.264 video sender. Changing the
 source replaces the previous stream. Minimizing the panel or navigating within the
 dashboard keeps the call and any sharing active. The floating control shows sharing

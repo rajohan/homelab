@@ -23,6 +23,7 @@ Only delegate on the caller's own request. Include no secrets in spoken answers.
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct CallOffer {
     conversation_id: Uuid,
+    chat_and_tools: bool,
     #[schemars(length(min = 1, max = 65536))]
     sdp: String,
 }
@@ -37,6 +38,11 @@ struct Transport {
     #[serde(rename = "type")]
     kind: String,
     sdp: String,
+}
+
+fn shareable(text: &str) -> bool {
+    use crate::mira::activity::record;
+    !record::private(text) && record::clean(text) == text
 }
 
 async fn history(pool: &PgPool, owner: &str, chat: Uuid) -> Result<Vec<Value>, Error> {
@@ -61,6 +67,7 @@ async fn history(pool: &PgPool, owner: &str, chat: Uuid) -> Result<Vec<Value>, E
     Ok(messages
         .into_iter()
         .rev()
+        .filter(|(_, text)| shareable(text))
         .map(|(role, text)| {
             let kind = if role == "assistant" {
                 "output_text"
@@ -78,6 +85,15 @@ pub(super) async fn connect(
     key: &str,
     q: CallOffer,
 ) -> Result<Value, Error> {
+    // Consent is scoped to the call the operator starts in this chat. Never
+    // infer it from a stored preference, a transcript or microphone permission.
+    if !q.chat_and_tools
+        || !crate::CALLER.with(|caller| matches!(caller, crate::Caller::Browser(_)))
+    {
+        return Err(Error::forbidden(
+            "Start a call with chat and tool access in the dashboard.",
+        ));
+    }
     if !q.sdp.starts_with("v=0") || q.sdp.len() > 65536 {
         return Err(Error::bad("Invalid call offer."));
     }
@@ -91,10 +107,15 @@ pub(super) async fn connect(
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| Error::missing("Open an active chat before calling Mira."))?;
+    let Preference { voice, live_model } = preference(pool, owner).await?;
+    if !live_id(&live_model) || !models(key).await?.live.contains(&live_model) {
+        return Err(Error::precondition(
+            "Choose an available call model in Settings → Sounds.",
+        ));
+    }
     let input = history(pool, owner, q.conversation_id).await?;
-    let voice = preference(pool, owner).await?;
     let session = json!({
-        "model":"gpt-live-1.2",
+        "model":live_model,
         "instructions":PROMPT,
         "store":false,
         "audio":{"output":{"voice":voice}},
@@ -169,5 +190,7 @@ pub(super) async fn progress(
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| Error::missing("The request is no longer available in this chat."))?;
-    Ok(json!(value.0))
+    let mut result = value.0;
+    result.answer = result.answer.filter(|text| shareable(text));
+    Ok(json!(result))
 }

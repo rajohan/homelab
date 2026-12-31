@@ -44,10 +44,21 @@ struct ConversationOffer {
     offer: Offer,
 }
 
+const DEFAULT_LIVE: &str = "gpt-live-1.2";
+
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Choice {
+    voice: Option<Voice>,
+    #[schemars(length(min = 1, max = 120))]
+    live_model: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Preference {
     voice: Voice,
+    live_model: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -58,24 +69,31 @@ struct Draft {
     initial_settings: settings::Settings,
 }
 
-async fn preference(pool: &PgPool, owner: &str) -> Result<Voice, Error> {
-    let selected = sqlx::query_scalar::<_, sqlx::types::Json<Voice>>(
-        "SELECT to_jsonb(voice) FROM mira_voice_preferences WHERE owner=$1",
+async fn preference(pool: &PgPool, owner: &str) -> Result<Preference, Error> {
+    let selected = sqlx::query_scalar::<_, sqlx::types::Json<Preference>>(
+        "SELECT jsonb_build_object('voice',voice,'liveModel',live_model)
+         FROM mira_voice_preferences WHERE owner=$1",
     )
     .bind(owner)
     .fetch_optional(pool)
     .await?;
-    Ok(selected.map_or(Voice::Marin, |name| name.0))
+    Ok(selected.map_or_else(
+        || Preference {
+            voice: Voice::Marin,
+            live_model: DEFAULT_LIVE.into(),
+        },
+        |p| p.0,
+    ))
 }
 
 pub(super) const OPS: &[Operation] = &[
     Operation::operator::<Empty>(
         "mira_voice_models",
-        "Read the speaking voice and available Realtime models.",
+        "Read voice preferences and available Live and Realtime models.",
     ),
-    Operation::operator::<Preference>(
+    Operation::operator::<Choice>(
         "mira_voice_save",
-        "Choose one voice for calls and spoken messages across devices.",
+        "Choose a call model and speaking voice across devices.",
     ),
     Operation::operator::<live::CallOffer>(
         "mira_voice_live",
@@ -138,10 +156,12 @@ struct Model {
     id: String,
 }
 #[derive(Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct VoiceModels {
     configured: bool,
     models: Vec<String>,
+    live_models: Vec<String>,
+    live_model: String,
     voice: Voice,
 }
 
@@ -158,22 +178,83 @@ pub(super) struct SessionAnswer {
     sdp: String,
 }
 
-async fn models(key: &str) -> Result<Vec<String>, Error> {
-    let response = send(http::client()?.get(format!("{API}/models")), key).await?;
-    let catalog: Catalog = http::decode(response, 1024 * 1024).await?;
-    let mut ids: Vec<_> = catalog
-        .data
-        .into_iter()
-        .map(|model| model.id)
-        .filter(|id| {
-            id.starts_with("gpt-realtime")
+#[derive(Default)]
+struct Available {
+    realtime: Vec<String>,
+    live: Vec<String>,
+}
+
+fn live_id(id: &str) -> bool {
+    id.len() <= 120
+        && id.strip_prefix("gpt-live-").is_some_and(|suffix| {
+            suffix.starts_with(|c: char| c.is_ascii_digit())
+                && suffix.split(['.', '-']).all(|part| {
+                    !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())
+                })
+        })
+}
+
+impl Catalog {
+    fn available(self) -> Available {
+        let mut ids = Available::default();
+        for Model { id } in self.data {
+            if live_id(&id) {
+                ids.live.push(id);
+            } else if id.starts_with("gpt-realtime")
                 && !["whisper", "transcrib", "translat"]
                     .iter()
                     .any(|word| id.contains(word))
+            {
+                ids.realtime.push(id);
+            }
+        }
+        for list in [&mut ids.realtime, &mut ids.live] {
+            list.sort();
+            list.dedup();
+        }
+        ids
+    }
+}
+
+async fn models(key: &str) -> Result<Available, Error> {
+    let response = send(http::client()?.get(format!("{API}/models")), key).await?;
+    let catalog: Catalog = http::decode(response, 1024 * 1024).await?;
+    Ok(catalog.available())
+}
+
+fn api_key() -> Result<String, Error> {
+    std::env::var("HOMELAB_MIRA_OPENAI_API_KEY")
+        .ok()
+        .filter(|key| !key.is_empty())
+        .ok_or_else(|| {
+            Error::precondition("Voice needs HOMELAB_MIRA_OPENAI_API_KEY in Doppler.")
         })
-        .collect();
-    ids.sort();
-    Ok(ids)
+}
+
+async fn save(pool: &PgPool, owner: &str, choice: Choice) -> Result<Value, Error> {
+    if choice.voice.is_none() && choice.live_model.is_none() {
+        return Err(Error::bad("Choose a voice or call model."));
+    }
+    if let Some(id) = &choice.live_model
+        && (!live_id(id) || !models(&api_key()?).await?.live.contains(id))
+    {
+        return Err(Error::precondition("Choose an available Live call model."));
+    }
+    // Update only changed fields, even when another device saved a preference.
+    let saved = sqlx::query_scalar::<_, sqlx::types::Json<Preference>>(
+        "INSERT INTO mira_voice_preferences(owner,voice,live_model)
+         VALUES ($1,coalesce($2::jsonb->>'voice','marin'),coalesce($2->>'liveModel',$3))
+         ON CONFLICT (owner) DO UPDATE SET
+           voice=coalesce($2->>'voice',mira_voice_preferences.voice),
+           live_model=coalesce($2->>'liveModel',mira_voice_preferences.live_model)
+         RETURNING jsonb_build_object('voice',voice,'liveModel',live_model)",
+    )
+    .bind(owner)
+    .bind(json!(choice))
+    .bind(DEFAULT_LIVE)
+    .fetch_one(pool)
+    .await?;
+    Ok(json!(saved.0))
 }
 
 pub(super) async fn call(
@@ -196,16 +277,7 @@ pub(super) async fn call(
         return Ok(json!(Record { id }));
     }
     if op == "mira_voice_save" {
-        let choice: Preference = serde_json::from_value(input)?;
-        sqlx::query(
-            "INSERT INTO mira_voice_preferences(owner,voice) VALUES ($1,$2::jsonb->>'voice')
-             ON CONFLICT (owner) DO UPDATE SET voice=EXCLUDED.voice",
-        )
-        .bind(owner)
-        .bind(json!(choice))
-        .execute(pool)
-        .await?;
-        return Ok(json!(choice));
+        return save(pool, owner, serde_json::from_value(input)?).await;
     }
     if op == "mira_voice_progress" {
         return live::progress(pool, owner, serde_json::from_value(input)?).await;
@@ -213,23 +285,23 @@ pub(super) async fn call(
     if op == "mira_voice_transcript" {
         return transcript::save(pool, owner, serde_json::from_value(input)?).await;
     }
-    let key = std::env::var("HOMELAB_MIRA_OPENAI_API_KEY")
-        .ok()
-        .filter(|key| !key.is_empty());
     if op == "mira_voice_models" {
         let _: Empty = serde_json::from_value(input)?;
+        let key = api_key().ok();
+        let ids = match key.as_deref() {
+            Some(key) => models(key).await?,
+            None => Available::default(),
+        };
+        let saved = preference(pool, owner).await?;
         return Ok(json!(VoiceModels {
             configured: key.is_some(),
-            models: match key {
-                Some(key) => models(&key).await?,
-                None => Vec::new(),
-            },
-            voice: preference(pool, owner).await?,
+            models: ids.realtime,
+            live_models: ids.live,
+            live_model: saved.live_model,
+            voice: saved.voice,
         }));
     }
-    let key = key.ok_or_else(|| {
-        Error::precondition("Voice needs HOMELAB_MIRA_OPENAI_API_KEY in Doppler.")
-    })?;
+    let key = api_key()?;
     if op == "mira_voice_live" {
         return live::connect(pool, owner, &key, serde_json::from_value(input)?).await;
     }
@@ -252,7 +324,7 @@ pub(super) async fn call(
     {
         return Err(Error::bad("Invalid voice offer."));
     }
-    if !models(&key).await?.contains(&offer.model) {
+    if !models(&key).await?.realtime.contains(&offer.model) {
         return Err(Error::precondition(
             "The model for dictation and reading aloud is unavailable.",
         ));

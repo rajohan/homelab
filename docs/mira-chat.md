@@ -49,7 +49,8 @@ Open the Mira button in the corner to resume your last open chat, switch convers
 or start a new one. **Open full chat** keeps the selected conversation and its draft.
 A moving ring signals work and a question mark signals a pending request.
 
-The phone button [calls Mira](mira-runtime.md#call-mira) directly. Speech appears
+The phone button [calls Mira](mira-runtime.md#call-mira) with access to the chat and its
+enabled tools. Anyone the microphone picks up can ask for private information. Speech appears
 alongside typed messages. **Chat settings → Save calls as chat messages**
 keeps spoken messages after hang-up by default. Work sent to Chat remains available either
 way. Tap the preview in Chat to enlarge it or switch cameras on a phone. You can

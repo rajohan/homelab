@@ -20,7 +20,7 @@ export function ChatHeader({
 }) {
     if (compact)
         return (
-            <div className="@container/chat-tools flex w-full shrink-0 items-center gap-1 border-b border-primary-700 bg-surface-heading px-3 text-xs [&>div]:min-w-0">
+            <div className="@container/chat-tools flex w-full shrink-0 items-center gap-1 border-b border-primary-700 bg-surface-heading px-3 py-1.5 text-xs [&>div]:min-w-0">
                 {tools}
             </div>
         );

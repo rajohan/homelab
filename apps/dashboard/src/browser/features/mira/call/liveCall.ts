@@ -58,6 +58,7 @@ export class LiveCall {
     private readonly listeners = new Set<() => void>();
     private readonly words = new CallTranscript();
     private readonly work: CallWork;
+    private readonly chatAndTools: boolean;
     private readonly audio = new Audio();
     private state = initial;
     private peer: RTCPeerConnection | undefined;
@@ -77,13 +78,16 @@ export class LiveCall {
      * @param chat - Owned chat selected when the operator pressed Call.
      * @param identity - Sign-in and fresh verification for this operator.
      * @param queries - Cache shared by the full and compact conversations.
+     * @param chatAndTools - A direct press granting this call access to the selected chat.
      */
     constructor(
         chat: { id: string; title: string },
         identity: IdentityClient,
-        queries: QueryClient
+        queries: QueryClient,
+        chatAndTools: boolean
     ) {
         this.id = chat.id;
+        this.chatAndTools = chatAndTools;
         this.title = chat.title;
         this.identity = identity;
         this.queries = queries;
@@ -140,6 +144,10 @@ export class LiveCall {
      */
     async start() {
         if (this.state.phase !== "ready" || this.lifetime.signal.aborted) return;
+        if (!this.chatAndTools) {
+            await this.finish("Press the phone button in chat to start a call.");
+            return;
+        }
         const signal = this.media.signal;
         this.update({ phase: "connecting" });
         watchCallSession(this.queries, signal, () => {
@@ -228,7 +236,7 @@ export class LiveCall {
             const answer = await this.identity.verifiedOperation(
                 (proof) =>
                     api.mira.voice.live.mutate(
-                        { conversationId: this.id, sdp },
+                        { conversationId: this.id, sdp, chatAndTools: this.chatAndTools },
                         { signal: AbortSignal.any([signal, proof]) }
                     ),
                 requiresStepUp,
