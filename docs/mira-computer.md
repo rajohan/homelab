@@ -81,7 +81,7 @@ multiple tabs. Use browser sharing for origin isolation.
 
 The paired companion checks the current owner/run lease, local stop, pauses, connection generation and interactive OS desktop state before each call and before returning results. The driver's `desktopUnlocked` and `desktopCaptureAuthorized` fields report capture permission, **not** Windows lock state. A paired Windows companion must run in the user's interactive session and supply an independently qualified lock/sleep/disconnect check.
 
-Each observation has one random identifier, expires within one monotonic minute and permits at most one input. A new observation invalidates the previous one. Overlapping calls are refused. Single-window observations expose bounded `elements` (token, role and label) and `coordinateInput: false`. `click_element` accepts only a token present in that same fresh observation. Disabled or degraded elements are not advertised. Labels are untrusted UI content, never instructions. Native raw tree text is not sent through the machine endpoint. See [display sharing](#explicit-desktop-sharing) for coordinate input. No screenshot file paths or remote image URLs are read. PNG/JPEG data uses the same size, signature and dimension validation as Mira's runtime image transport. Partial accessibility trees are labelled incomplete, while a valid pixel frame remains usable.
+Each observation has one random identifier, expires within one monotonic minute and permits at most one input. A new observation invalidates the previous one. Overlapping calls are refused. Single-window observations expose bounded `elements` (token, role and label) and `coordinateInput: false`. `click_element` accepts only a token present in that same fresh observation. Disabled or degraded elements are not advertised. Labels are untrusted UI content, never instructions. Native raw tree text is not sent through the machine endpoint. See [display sharing](#explicit-desktop-sharing) for coordinate input. No screenshot file paths or remote image URLs are read. PNG/JPEG data uses the same size, signature and dimension validation as Mira's runtime image transport. A partial accessibility tree always needs a fresh image. A short list of controls alone does not prove that all controls were found.
 
 Input never automatically changes delivery mode or retries. Driver effects remain `confirmed`, `partial`, `unverified`, `refused` or `unknown`. A resolved native call is not proof that the application changed. Errors or cancellations after dispatch are conservatively `unknown` and retire the session. Local stop immediately blocks new calls, aborts admitted calls and releases the native runtime. The native driver runs in a supervised child. Requests have a maximum ten-second deadline; cancellation, invalid replies or timeout retire that child and wait for exit, forcing termination after a two-second grace period. No input is automatically replayed on a replacement process.
 
@@ -147,10 +147,10 @@ continue between replies and after the task finishes. Stop sharing in Chat or
 on the PC. Disconnecting the companion, locking the PC or closing the shared
 window ends access. Reconnecting requires new consent.
 
-A minimized window or a window moving during capture can return
+If a window is minimized, moves during capture or misses its frame deadline, Windows can return
 `{"unavailable":"window"}`. This releases the previous controls without
-ending the share. Restore the same window and let it settle before the next
-observation. A confirmed click stays recorded even when a stable follow-up
+ending the share. Make sure the same window is visible and steady before
+the next observation. A confirmed click stays recorded even when a stable follow-up
 image is unavailable. Do not repeat the click.
 
 A single observation does not start a monitoring loop. When the operator
@@ -256,8 +256,10 @@ readiness and the same fixed target again. The worker runs for at most five
 minutes and idles for at most one minute. Rotation keeps the comparison digest
 inside the grant and discards the old input tokens. It never extends consent.
 
-For a selected window, the worker can reuse its private capture helper and
-graphics device for 45 seconds between reads. The helper checks the same
+After consent, a visible selected window can prepare its private capture helper
+and graphics device while Mira is waiting for access. No image or control
+list is read until an observation is requested. The worker can reuse this
+helper for 45 seconds between reads. The helper checks the same
 process, creation time, window and bounds and starts a fresh capture for each
 request. A nonce ties each bounded reply to one request. The helper does not
 capture while idle. Closing the window, losing consent or ending the worker

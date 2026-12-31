@@ -231,7 +231,11 @@ fn capture(
         target.check()?;
         connected()?;
         if Instant::now() >= deadline {
-            return Err("Window capture timed out".into());
+            // A slow compositor can miss a single frame. Release this
+            // request without returning old pixels or extending its deadline.
+            session.Close()?;
+            pool.Close()?;
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(5));
     };
@@ -426,7 +430,7 @@ pub fn run() -> Result<()> {
     if warm {
         return serve(&target, gpu);
     }
-    let bytes = capture(&target, &gpu, || Ok(()))?.ok_or("Window geometry changed")?;
+    let bytes = capture(&target, &gpu, || Ok(()))?.ok_or("Window frame unavailable")?;
     target.check()?;
     io::stdout().lock().write_all(&bytes)?;
     Ok(())
