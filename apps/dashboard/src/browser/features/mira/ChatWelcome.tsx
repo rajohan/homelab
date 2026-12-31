@@ -35,6 +35,7 @@ import { AgentPicture } from "./AgentPicture";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
 import { AttentionSlot } from "./AttentionSlot";
+import { CallButton } from "./call/CallButton";
 import { chatMessage } from "./chatCommands";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
@@ -188,6 +189,15 @@ export function ChatWelcome({
         });
         forgetStart();
     });
+    const prepare = useOperation(async (_input: undefined, signal) => {
+        await api.mira.voice.draft.mutate({ conversationId, ...initial }, { signal });
+        forgetStart();
+        await navigate({
+            to: "/mira/$conversationId",
+            params: { conversationId },
+            search: {},
+        });
+    });
     const connections = useConnectionAttention(auth);
     // Before a conversation exists, the slot shows every action request that waits.
     const requests = useRequestAttention();
@@ -309,6 +319,16 @@ export function ChatWelcome({
                         </>
                     }
                 >
+                    <CallButton
+                        chat={{ id: conversationId, title }}
+                        onPrepare={() => prepare.mutateAsync(undefined)}
+                        disabled={
+                            prepare.isPending ||
+                            uploading ||
+                            start.isPending ||
+                            open.isPending
+                        }
+                    />
                     {connectionControl}
                     <DropdownMenu
                         label="Conversation actions"
@@ -336,6 +356,11 @@ export function ChatWelcome({
                         ]}
                     />
                 </ChatHeader>
+                {prepare.error && (
+                    <div className="p-3">
+                        <ErrorNotice error={prepare.error} />
+                    </div>
+                )}
                 <div className="chat-welcome-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                     <section className="chat-column my-auto shrink-0 py-5 sm:py-8 [@media(max-height:28rem)]:py-1">
                         <div className="w-full">
@@ -367,7 +392,7 @@ export function ChatWelcome({
                                 onAttachments={draft.setAttachments}
                                 uploading={uploading}
                                 onUploading={setUploading}
-                                sending={start.isPending}
+                                sending={start.isPending || prepare.isPending}
                                 onBrowse={() => setSelectingFile(true)}
                                 onSend={() => start.mutateAsync(undefined)}
                                 welcome

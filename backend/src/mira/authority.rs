@@ -69,6 +69,7 @@ pub(crate) struct RunPrincipal {
     mail_management: Option<i32>,
     mail_event: Option<String>,
     direct_chat: bool,
+    pub(in crate::mira) from_call: bool,
     browser: bool,
     report: bool,
     /// The brief and its specialist turns run without native web search or message content.
@@ -505,7 +506,12 @@ impl RunPrincipal {
         // operator's still working, so revoking the top ends every level at once. A run
         // that continues from an assignment's answer is bounded by that assignment's
         // conversations as well, and ends when any of them is archived or deleted.
-        let row=sqlx::query(concat!(authority_limits!(),"            SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,r.budget_seconds,
+        let row=sqlx::query(concat!(authority_limits!(),"            SELECT r.owner,r.conversation_id,r.manual,
+            (original.speech_id IS NOT NULL OR EXISTS(
+                SELECT FROM limits l JOIN mira_runs parent ON parent.id=l.parent_run_id AND parent.owner=l.owner
+                JOIN mira_messages request ON request.id=parent.user_message_id AND request.conversation_id=parent.conversation_id
+                WHERE request.speech_id IS NOT NULL
+            )) AS from_call,r.task_id,r.automation_id,r.automation_kind,r.budget_seconds,
             EXISTS(SELECT FROM mira_messages input WHERE input.id=r.user_message_id
               AND input.conversation_id=r.conversation_id AND jsonb_typeof(input.work_context->'investigation')='object') AS investigation,
             (SELECT s.version FROM mira_switches s JOIN mira_switches m ON m.owner=s.owner
@@ -548,6 +554,7 @@ impl RunPrincipal {
             (r.task_id IS NULL AND c.parent_run_id IS NULL) AS conversing,
             c.channel_id IS NOT NULL AS threaded
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+            JOIN mira_messages original ON original.id=r.user_message_id AND original.conversation_id=c.id
             WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
             AND (r.automation_id IS NULL OR r.started_at+make_interval(secs=>r.budget_seconds)>clock_timestamp())
             AND (r.manual OR r.automation_id IS NOT NULL OR EXISTS(
@@ -586,6 +593,7 @@ impl RunPrincipal {
             chat: row.get("conversation_id"),
             recall,
             history: recall && row.get("history"),
+            from_call: row.get("from_call"),
             direct_chat: manual
                 && row.get::<bool, _>("conversing")
                 && !row.get::<bool, _>("threaded")

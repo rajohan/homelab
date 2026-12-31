@@ -72,10 +72,13 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_source_prepare" => crate::tasks::output_schema("tasks.create"),
         "mira_source_offer" => serialized_schema::<Option<source::Offer>>(),
         "mira_source_accept" => serialized_schema::<StartedRun>(),
+        "mira_voice_live" => serialized_schema::<voice::CallAnswer>(),
         "mira_voice_connect" | "mira_voice_preview" => {
             serialized_schema::<voice::SessionAnswer>()
         }
         "mira_voice_models" => serialized_schema::<voice::VoiceModels>(),
+        "mira_voice_save" => serialized_schema::<voice::Preference>(),
+        "mira_voice_progress" => serialized_schema::<voice::Progress>(),
         "mira_proposals_inbox" => serialized_schema::<Vec<questions::InboxEntry>>(),
         "mira_proposals_list" => serialized_schema::<Vec<questions::Pending>>(),
         "mira_proposals_decide" => serialized_schema::<proposals::DecisionResult>(),
@@ -130,6 +133,8 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         | "mira_memory_restore"
         | "mira_reports_create"
         | "mira_conversations_create"
+        | "mira_voice_transcript"
+        | "mira_voice_draft"
         | "mira_chat_send" => serialized_schema::<Record>(),
         "mira_improvements_allow" | "mira_improvements_grant" => {
             serialized_schema::<improvements::Permission>()

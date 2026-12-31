@@ -39,6 +39,13 @@ pub(super) async fn totals(pool: &PgPool, owner: &str) -> Result<Value, Error> {
         listed!(),
         ")
         SELECT jsonb_build_object('total',coalesce(sum(unread),0)::bigint,
+            'working',ARRAY(SELECT DISTINCT r.conversation_id FROM mira_runs r
+                JOIN mira_conversations active ON active.id=r.conversation_id AND active.owner=r.owner
+                WHERE r.owner=$1 AND r.state IN ('queued','running') AND NOT r.cancel_requested
+                  AND active.deleted_at IS NULL AND active.archived_at IS NULL AND r.manual),
+            'waiting',ARRAY(SELECT DISTINCT r.conversation_id ",
+        crate::mira::questions::pending_requests!(),
+        "),
             'mira',coalesce(sum(unread) FILTER (WHERE channel IS NULL AND agent IS NULL),0)::bigint,
             'channels',coalesce((SELECT jsonb_agg(jsonb_build_object('id',channel,'unread',n) ORDER BY channel)
                 FROM (SELECT channel,sum(unread)::bigint AS n FROM counted WHERE channel IS NOT NULL

@@ -121,7 +121,7 @@ pub(super) async fn decision(
         SELECT m.conversation_id,p.id,(p.created_at AT TIME ZONE 'Europe/Oslo')::date
         FROM inputs i JOIN mira_messages m ON m.id=i.id AND m.conversation_id=i.conversation_id
         JOIN mira_message_replies p ON p.message_id=m.id
-        WHERE m.role='user' AND m.state='completed' AND m.sender IS NULL
+        WHERE m.role='user' AND m.state='completed' AND m.sender IS NULL AND m.speech_id IS NULL
           AND NOT EXISTS (SELECT FROM jsonb_array_elements(m.parts) part
               WHERE part->>'id'=p.id::text AND part->>'role'='assistant')
           AND strpos(substring(m.content FROM p.offset+1 FOR coalesce(p.end_offset,length(m.content))-p.offset),$3)>0

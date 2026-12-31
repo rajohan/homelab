@@ -240,6 +240,8 @@ macro_rules! pending_requests {
     };
 }
 
+pub(super) use pending_requests;
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct InboxEntry {

@@ -23,7 +23,9 @@ WITH active AS (
                   AND next.role='user' AND next.sender IS NULL AND next.state='completed'
             )
       )
-      AND r.manual AND r.automation_id IS NULL AND r.task_id IS NULL
+      AND r.manual AND r.automation_id IS NULL
+      -- A task-linked call must be able to open the same one-use decision.
+      AND (r.task_id IS NULL OR m.speech_id IS NOT NULL)
       AND r.state='running' AND NOT r.cancel_requested AND r.lease_token=$5
       AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
       AND m.role='user' AND m.sender IS NULL AND m.state='completed'
@@ -33,7 +35,7 @@ WITH active AS (
     SELECT m.id,m.created_at,false AS current_request
     FROM active a JOIN mira_messages m ON m.conversation_id=a.chat
     WHERE (m.created_at,m.id)<(a.created_at,a.root) AND m.state='completed'
-      AND m.sender IS NULL AND m.work_context IS NULL
+      AND m.sender IS NULL AND m.work_context IS NULL AND m.speech_id IS NULL
     ORDER BY m.created_at DESC,m.id DESC LIMIT 6
 ), requested AS (
     SELECT root AS id,created_at,true AS current_request FROM active

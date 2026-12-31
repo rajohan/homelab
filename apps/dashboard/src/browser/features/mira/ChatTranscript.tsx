@@ -13,8 +13,10 @@ import {
     useLayoutEffect,
     useRef,
     useState,
+    useSyncExternalStore,
 } from "react";
 
+import type { LiveCall } from "./call/liveCall";
 import { ChatMessage } from "./ChatMessage";
 
 // Reveal a step without scrolling an outer panel. A resize can run after
@@ -53,6 +55,14 @@ function showStep(log: HTMLElement, header: HTMLElement) {
 }
 
 const NO_REACTIONS: readonly MiraReaction[] = [];
+const noSpeech = (): MiraMessage[] | null => null;
+const subscribeNone = () => () => {};
+
+function withSpeech(stored: MiraMessage[], speech: MiraMessage[] | null) {
+    if (!speech || speech.length === 0) return stored;
+    const received = new Set(stored.map((message) => message.speechId));
+    return [...stored, ...speech.filter((line) => !received.has(line.id))];
+}
 
 /** What makes the operator move through the transcript, unlike following new replies. */
 const READER_SCROLL = ["wheel", "touchmove", "keydown"] as const;
@@ -64,7 +74,8 @@ const READER_SCROLL = ["wheel", "touchmove", "keydown"] as const;
  * @returns A bounded, accessible message log with automatic history loading.
  */
 export function ChatTranscript({
-    messages,
+    messages: stored,
+    call,
     agents,
     reactions,
     onReact,
@@ -88,6 +99,7 @@ export function ChatTranscript({
     /** One row with run details, activity, files and Git. */
     readonly activity?: ReactNode;
     readonly messages: MiraMessage[];
+    readonly call?: LiveCall | undefined;
     readonly agents: readonly MiraAgent[] | undefined;
     /** The reactions of each message, by its id. */
     readonly reactions: ReadonlyMap<string, readonly MiraReaction[]>;
@@ -104,6 +116,11 @@ export function ChatTranscript({
     /** The operator scrolled with a wheel, touch or keys. */
     readonly onReaderScroll?: () => void;
 }) {
+    const speech = useSyncExternalStore(
+        call?.subscribe ?? subscribeNone,
+        call?.spoken ?? noSpeech
+    );
+    const messages = withSpeech(stored, speech);
     const byName = new Map(agents?.map((agent) => [agent.name.toLowerCase(), agent]));
     const viewport = useRef<HTMLDivElement>(null);
     const readingSteps = useRef<HTMLButtonElement | null>(null);
@@ -300,7 +317,7 @@ export function ChatTranscript({
                     )}
                     {shown.map((message) => (
                         <div
-                            key={message.id}
+                            key={message.speechId ?? message.id}
                             data-message-id={message.id}
                             data-focused={message.id === focus ? "true" : undefined}
                             className="rounded-xl data-focused:outline-2 data-focused:outline-offset-8 data-focused:outline-accent-400/50"
@@ -325,7 +342,10 @@ export function ChatTranscript({
                                 message={message}
                                 reactions={reactions.get(message.id) ?? NO_REACTIONS}
                                 onReact={
-                                    onReact && ((emoji) => onReact(message.id, emoji))
+                                    message.speechId && message.state === "streaming"
+                                        ? undefined
+                                        : onReact &&
+                                          ((emoji) => onReact(message.id, emoji))
                                 }
                                 onReadAloud={onReadAloud}
                                 reading={readingId === message.id}

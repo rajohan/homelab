@@ -1607,6 +1607,14 @@ export type Voice =
     | "sage"
     | "shimmer"
     | "verse";
+/**
+ * The model work moves to when its own model cannot run it, as a list of one model or
+ * none. An empty list on a conversation, automation, task or agent uses the next one that
+ * applies.
+ *
+ * @maxItems 1
+ */
+export type Fallbacks7 = string[];
 export type Voice1 =
     | "marin"
     | "cedar"
@@ -1618,6 +1626,18 @@ export type Voice1 =
     | "sage"
     | "shimmer"
     | "verse";
+export type Voice2 =
+    | "marin"
+    | "cedar"
+    | "alloy"
+    | "ash"
+    | "ballad"
+    | "coral"
+    | "echo"
+    | "sage"
+    | "shimmer"
+    | "verse";
+export type Speaker = "caller" | "mira";
 export type Pane = "browser" | "assignments" | "git";
 export type Projected =
     | {
@@ -2862,6 +2882,14 @@ export interface ToolContracts {
         input: ConversationOffer;
         output: SessionAnswer;
     };
+    mira_voice_draft: {
+        input: Draft2;
+        output: Record1;
+    };
+    mira_voice_live: {
+        input: CallOffer;
+        output: CallAnswer;
+    };
     mira_voice_models: {
         input: Empty;
         output: VoiceModels;
@@ -2869,6 +2897,18 @@ export interface ToolContracts {
     mira_voice_preview: {
         input: Offer;
         output: SessionAnswer;
+    };
+    mira_voice_progress: {
+        input: Check;
+        output: Progress;
+    };
+    mira_voice_save: {
+        input: Choice1;
+        output: Preference;
+    };
+    mira_voice_transcript: {
+        input: Messages;
+        output: Record1;
     };
     mira_wait: {
         input: Wait2;
@@ -4689,6 +4729,10 @@ export interface Settings {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -4894,6 +4938,10 @@ export interface Schedules {
              */
             flow?: string | null;
             model: string | null;
+            /**
+             * Save spoken turns in this chat. A delegated task still keeps its own request.
+             */
+            saveCalls?: boolean;
             serviceTier: string | null;
             useHistory?: boolean;
             useKnowledge?: boolean;
@@ -5048,6 +5096,10 @@ export interface Settings1 {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -5167,6 +5219,10 @@ export interface Send {
      * Point to a stopped flow from the last turn. The server supplies its public findings.
      */
     followUp?: FollowUp | null;
+    /**
+     * A caller's transcribed request. It can only start a new chat turn.
+     */
+    fromCall?: boolean;
     initialSettings?: Settings2 | null;
     requestId: string;
     sourceComputer?: string | null;
@@ -5212,6 +5268,10 @@ export interface Settings2 {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -6323,6 +6383,10 @@ export interface Transcript {
              */
             flow?: string | null;
             model: string | null;
+            /**
+             * Save spoken turns in this chat. A delegated task still keeps its own request.
+             */
+            saveCalls?: boolean;
             serviceTier: string | null;
             useHistory?: boolean;
             useKnowledge?: boolean;
@@ -6430,6 +6494,10 @@ export interface Transcript {
          * messages have none.
          */
         sender?: string | null;
+        /**
+         * Spoken words are historical context, never proof of approval.
+         */
+        speechId?: string | null;
         state: "queued" | "streaming" | "completed" | "interrupted" | "failed";
         /**
          * What the operator might send next, on the last part of a completed reply to their
@@ -6644,6 +6712,11 @@ export interface Unread {
      */
     mira: number;
     total: number;
+    waiting: string[];
+    /**
+     * Chat activity for the minimized launcher. No message content or decisions.
+     */
+    working: string[];
 }
 export interface Publish {
     source: string;
@@ -8819,6 +8892,10 @@ export interface Settings3 {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -8923,6 +9000,10 @@ export interface Settings4 {
      */
     flow?: string | null;
     model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useKnowledge?: boolean | null;
@@ -8999,14 +9080,122 @@ export interface ConversationOffer {
 export interface SessionAnswer {
     sdp: string;
 }
+export interface Draft2 {
+    channelId?: string | null;
+    conversationId: string;
+    initialSettings: Settings5;
+}
+export interface Settings5 {
+    /**
+     * The specialist agent this conversation runs as. Leave out for Mira herself.
+     */
+    agent?: string | null;
+    /**
+     * A second named model for this work. Omit for ordinary single-model execution.
+     */
+    collaborationModel?: string | null;
+    /**
+     * The share of the model's context window, in percent, at which the conversation is
+     * compacted. Leave out for the default: each provider compacts at its own threshold.
+     */
+    contextLimit?: 25 | 40 | 60 | 80 | null;
+    effort: string | null;
+    /**
+     * The model the conversation's turns move to when their model cannot run them, as a
+     * list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+     * An automation chooses its own beside its settings, not here.
+     */
+    fallbackModels?: Fallbacks7;
+    /**
+     * A named flow for this chat, or "off". Omit to follow the specialist's default.
+     */
+    flow?: string | null;
+    model: string | null;
+    /**
+     * Save spoken turns in this chat. A delegated task still keeps its own request.
+     */
+    saveCalls?: boolean | null;
+    serviceTier: string | null;
+    useHistory?: boolean | null;
+    useKnowledge?: boolean | null;
+    useMemory?: boolean | null;
+}
+export interface CallOffer {
+    chatAndTools: boolean;
+    conversationId: string;
+    sdp: string;
+}
+export interface CallAnswer {
+    saveCalls: boolean;
+    sdp: string;
+}
 export interface VoiceModels {
     configured: boolean;
+    liveModel: string;
+    liveModels: string[];
     models: string[];
+    voice:
+        | "marin"
+        | "cedar"
+        | "alloy"
+        | "ash"
+        | "ballad"
+        | "coral"
+        | "echo"
+        | "sage"
+        | "shimmer"
+        | "verse";
 }
 export interface Offer {
     model: string;
     sdp: string;
     voice: Voice1;
+}
+export interface Check {
+    conversationId: string;
+    requestId: string;
+}
+export interface Progress {
+    answer: string | null;
+    state:
+        | "queued"
+        | "running"
+        | "completed"
+        | "interrupted"
+        | "failed"
+        | "needs_attention";
+    waiting: boolean;
+}
+export interface Choice1 {
+    liveModel?: string | null;
+    voice?: Voice2 | null;
+}
+export interface Preference {
+    liveModel: string;
+    voice:
+        | "marin"
+        | "cedar"
+        | "alloy"
+        | "ash"
+        | "ballad"
+        | "coral"
+        | "echo"
+        | "sage"
+        | "shimmer"
+        | "verse";
+}
+export interface Messages {
+    conversationId: string;
+    /**
+     * @minItems 1
+     * @maxItems 32
+     */
+    lines: [Line, ...Line[]];
+}
+export interface Line {
+    id: string;
+    speaker: Speaker;
+    text: string;
 }
 export interface Wait2 {
     /**
@@ -12171,6 +12360,10 @@ export interface Edit2 {
          */
         flow?: string | null;
         model: string | null;
+        /**
+         * Save spoken turns in this chat. A delegated task still keeps its own request.
+         */
+        saveCalls?: boolean | null;
         serviceTier: string | null;
         useHistory?: boolean | null;
         useKnowledge?: boolean | null;
@@ -12358,6 +12551,10 @@ export interface Update4 {
          */
         flow?: string | null;
         model: string | null;
+        /**
+         * Save spoken turns in this chat. A delegated task still keeps its own request.
+         */
+        saveCalls?: boolean | null;
         serviceTier: string | null;
         useHistory?: boolean | null;
         useKnowledge?: boolean | null;
@@ -12432,6 +12629,11 @@ export const taskFields = {
                 type: ["string", "null"],
             },
             model: { type: ["string", "null"] },
+            saveCalls: {
+                description:
+                    "Save spoken turns in this chat. A delegated task still keeps its own request.",
+                type: ["boolean", "null"],
+            },
             serviceTier: { type: ["string", "null"] },
             useHistory: { type: ["boolean", "null"] },
             useKnowledge: { type: ["boolean", "null"] },

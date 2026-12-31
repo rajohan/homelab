@@ -1,6 +1,6 @@
 import type { MiraAgent, MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import { Badge, CopyTextButton, formatDateTime, IconButton, Markdown } from "@homelab/ui";
-import { Bot, Square, Volume2 } from "lucide-react";
+import { Bot, Phone, Square, Volume2 } from "lucide-react";
 
 import { AGENT_COLORS, agentPicture, MIRA, OPERATOR } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
@@ -48,13 +48,18 @@ export function ChatMessage({
     // The writer's title, which Mira has as team lead as the sidebar shows it, in the
     // colour of the writer's picture.
     const personal = user && !writer;
+    const inlineHeader = personal || Boolean(message.speechId);
     const author = mira ? MIRA : undefined;
     const speaker = personal ? OPERATOR : author;
     const title = speaker?.title ?? agent?.title;
     const tint =
         speaker?.className ??
         (agent && AGENT_COLORS[agentPicture(agent).color].className);
-    const completed = !user && Boolean(message.content) && message.state === "completed";
+    const completed =
+        !user &&
+        !message.speechId &&
+        Boolean(message.content) &&
+        message.state === "completed";
     const buttons = completed || Boolean(onReact);
     const actions = buttons && (
         <fieldset
@@ -111,7 +116,7 @@ export function ChatMessage({
                 <div className="mb-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-1.5 gap-y-1 @min-[21rem]/message:flex @min-[21rem]/message:justify-between">
                     <div
                         className={
-                            personal
+                            inlineHeader
                                 ? "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
                                 : "contents @min-[21rem]/message:flex @min-[21rem]/message:min-w-0 @min-[21rem]/message:flex-wrap @min-[21rem]/message:items-center @min-[21rem]/message:gap-x-2 @min-[21rem]/message:gap-y-1"
                         }
@@ -133,7 +138,7 @@ export function ChatMessage({
                         </span>
                         <span
                             className={
-                                personal
+                                inlineHeader
                                     ? "contents"
                                     : "col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @min-[21rem]/message:contents"
                             }
@@ -144,6 +149,14 @@ export function ChatMessage({
                                 </Badge>
                             )}
                             <span className="flex flex-wrap items-center gap-1.5 text-xs text-primary-400">
+                                {message.speechId && (
+                                    <>
+                                        <Phone size={13} aria-hidden="true" />
+                                        <span className="sr-only">
+                                            Spoken during a call
+                                        </span>
+                                    </>
+                                )}
                                 <time
                                     dateTime={message.createdAt}
                                     title={formatDateTime(message.createdAt)}
@@ -177,10 +190,16 @@ export function ChatMessage({
                 </div>
                 {message.followUp && <ReviewReference reference={message.followUp} />}
                 {message.delivery?.step && <StepReference step={message.delivery.step} />}
-                {message.content && (
-                    <Markdown externalImages={user && !message.sender ? "show" : "ask"}>
-                        {message.content}
-                    </Markdown>
+                {message.speechId ? (
+                    <p className="wrap-anywhere whitespace-pre-wrap">{message.content}</p>
+                ) : (
+                    message.content && (
+                        <Markdown
+                            externalImages={user && !message.sender ? "show" : "ask"}
+                        >
+                            {message.content}
+                        </Markdown>
+                    )
                 )}
                 {message.attachmentIds.length > 0 && (
                     <div

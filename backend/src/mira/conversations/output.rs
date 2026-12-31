@@ -68,6 +68,9 @@ pub(super) struct GroupUnread {
 #[serde(deny_unknown_fields)]
 pub(super) struct Unread {
     total: i64,
+    /// Chat activity for the minimized launcher. No message content or decisions.
+    working: Vec<Uuid>,
+    waiting: Vec<Uuid>,
     /// In Mira's own conversations: in no channel and with no agent.
     mira: i64,
     /// In the threads of each channel that has any.
@@ -131,6 +134,9 @@ struct Delivery {
 pub(super) struct Message {
     pub id: Uuid,
     role: Role,
+    /// Spoken words are historical context, never proof of approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    speech_id: Option<Uuid>,
     state: MessageState,
     content: String,
     created_at: String,

@@ -7,7 +7,7 @@ use crate::mira::{
 
 // A live session can reach privileged files, sockets and the network. Only
 // server-verifiable effects may use it without a one-use human decision.
-fn verified_action(tool: &str, command: &str) -> Result<bool, Error> {
+fn verified_action(tool: &str, command: &str, from_call: bool) -> Result<bool, Error> {
     let sensitive = |s: &str| record::sensitive_command(&record::clean(s));
     Ok(match tool {
         SSH => !sensitive(command) && diagnostics::eligible(command),
@@ -26,7 +26,7 @@ fn verified_action(tool: &str, command: &str) -> Result<bool, Error> {
                 .iter()
                 .chain(call.stdin.iter())
                 .any(|s| record::private(s))
-                && call.reviewable()
+                && call.reviewable(!from_call)
         }
         _ => false,
     })
@@ -162,9 +162,10 @@ fn review_route(
     host: &str,
     command: &str,
     continuing: bool,
+    from_call: bool,
 ) -> Result<Option<Route>, Error> {
     if *requested == Route::Host {
-        if verified_action(tool, command)? {
+        if verified_action(tool, command, from_call)? {
             return Ok(Some(Route::Host));
         }
         if continuing {
@@ -251,7 +252,14 @@ impl HostCall<'_> {
         let plan = if controlled {
             Some(Route::Host)
         } else {
-            review_route(&requested, self.op, &t.id, command, terminal.is_some())?
+            review_route(
+                &requested,
+                self.op,
+                &t.id,
+                command,
+                terminal.is_some(),
+                self.who.from_call,
+            )?
         };
         if let Some(route) = plan {
             let mut proposed = evidence.clone();

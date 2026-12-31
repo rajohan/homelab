@@ -43,11 +43,25 @@ See [Mira](mira.md#choosing-who-runs-work) for delegation, review and execution 
   An authorized send or publication can select generated files that have
   been shared in the current conversation.
 
+## Quick chat and calls
+
+Open the Mira button in the corner to resume your last open chat, switch conversations
+or start a new one. **Open full chat** keeps the selected conversation and its draft.
+A moving ring signals work and a question mark signals a pending request.
+
+The phone button [calls Mira](mira-runtime.md#call-mira) with access to the chat and its
+enabled tools. Anyone the microphone picks up can ask for private information. Speech appears
+alongside typed messages. **Chat settings → Save calls as chat messages**
+keeps spoken messages after hang-up by default. Work sent to Chat remains available either
+way. Tap the preview in Chat to enlarge it or switch cameras on a phone. You can
+navigate the dashboard while sharing your camera or screen. Stop sharing from the
+call or the minimized control.
+
 ## Models and fallback
 
 - A conversation's model, Thinking, speed, compaction, partner and fallback are
   chosen in the header's model settings, which a new chat also has before its first
-  message. Chat settings hold its agent, voice, context and display. **Settings →
+  message. Chat settings hold its agent, Realtime model, context and display. **Settings →
   Agents and models** holds the shared default model, a thinking level for it
   and a default fallback model. When a conversation, task or automation leaves
   both model and Thinking open, it uses the assigned specialist's selection if

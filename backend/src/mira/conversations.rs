@@ -204,7 +204,7 @@ macro_rules! task_archive {
 macro_rules! countable {
     () => {
         "mira_message_replies p JOIN mira_messages m ON m.id=p.message_id
-            WHERE p.conversation_id=c.id AND (m.role='assistant' OR m.sender IS NOT NULL)
+            WHERE p.conversation_id=c.id AND m.speech_id IS NULL AND (m.role='assistant' OR m.sender IS NOT NULL)
             AND (p.completed OR (m.parts='[]'::jsonb AND m.state='completed'))"
     };
 }

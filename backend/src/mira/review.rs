@@ -265,8 +265,10 @@ pub(super) async fn before(
     op: &str,
     input: &Value,
 ) -> Result<Option<Reviewed>, Error> {
+    // A call can start in a channel or a task. Neither those conversations
+    // nor a delegated specialist may turn speech into a trusted request.
     if !external(op)
-        || !who.direct_chat()
+        || (!who.direct_chat() && !who.from_call)
         || (op == "ops_jobs_run"
             && matches!(
                 input["action"].as_str(),
@@ -284,7 +286,9 @@ pub(super) async fn before(
         return Err(changed());
     }
     let evidence = json!({"tool":tool, "arguments":input});
-    if intent.permits(&evidence, None).await {
+    // Transcribed speech can request work, but it is not a confirmation to
+    // send, publish or operate a service. Keep the usual one-use chat control.
+    if !who.from_call && intent.permits(&evidence, None).await {
         return Ok(Some(intent.reviewed));
     }
     intent

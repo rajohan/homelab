@@ -467,7 +467,10 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_mail_save"
             | "mira_voice_models"
             | "mira_voice_preview"
+            | "mira_voice_draft"
             | "mira_voice_connect"
+            | "mira_voice_progress"
+            | "mira_voice_save"
             | "mira_activity_list"
             | "mira_controls_list"
             | "mira_activity_output"
@@ -818,4 +821,35 @@ pub(crate) async fn channel_thread_settings(
     let mut settings = validated_chat_settings(db, owner, raw).await?;
     channels::lead(db, owner, channel, &mut settings).await?;
     Ok(settings)
+}
+
+/// The operator can start an unsent chat with a browser or a call. Both keep the
+/// same composer settings and draft ID. A retry must never change an existing chat.
+pub(crate) async fn create_chat_draft(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    owner: &str,
+    id: Uuid,
+    channel_id: Option<Uuid>,
+    raw: Value,
+) -> Result<bool, Error> {
+    let settings = match channel_id {
+        Some(channel) => channel_thread_settings(tx, owner, channel, raw).await?,
+        None => validated_chat_settings(tx, owner, raw).await?,
+    };
+    let created = sqlx::query(
+        "INSERT INTO mira_conversations(id,owner,title,settings,channel_id)
+        VALUES($1,$2,'New conversation',$3,$4) ON CONFLICT(id) DO NOTHING",
+    )
+    .bind(id)
+    .bind(owner)
+    .bind(settings)
+    .bind(channel_id)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if created {
+        crate::event(tx, owner, "conversation.created", &id.to_string()).await?;
+    }
+    Ok(created)
 }

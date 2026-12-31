@@ -1,10 +1,15 @@
-import { mutation, query } from "./mcp";
+import { backgroundMutation, mutation, query } from "./mcp";
 
 export const miraDevices = {
     voice: {
         models: query("mira_voice_models"),
         preview: mutation("mira_voice_preview"),
         connect: mutation("mira_voice_connect"),
+        live: mutation("mira_voice_live"),
+        draft: mutation("mira_voice_draft"),
+        progress: query("mira_voice_progress"),
+        save: mutation("mira_voice_save"),
+        transcript: backgroundMutation("mira_voice_transcript"),
     },
     chatgpt: {
         status: query("mira_chatgpt_status"),

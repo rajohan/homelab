@@ -31,8 +31,10 @@ WITH RECURSIVE chain AS (
              WHEN part.value->'completed' IS DISTINCT FROM 'false'::jsonb AND p.end_offset IS NOT NULL AND m.state IN ('streaming','completed') THEN 'completed'
              ELSE m.state END AS state,
         p.created_at, rtrim(substring(m.content FROM p.offset+1 FOR coalesce(p.end_offset,length(m.content))-p.offset),E' \t\n\r') AS body,
-        m.content AS source_body,
-        CASE WHEN coalesce(part.value->>'role',m.role)='user' THEN m.sender
+        m.content AS source_body,m.state AS source_state,
+        CASE WHEN m.speech_id IS NOT NULL THEN
+               CASE m.role WHEN 'user' THEN 'Caller (unverified speech)' ELSE 'Mira (unverified speech)' END
+             WHEN coalesce(part.value->>'role',m.role)='user' THEN m.sender
              -- A question an answer quotes names the agent that asked it.
              WHEN m.role='user' AND part.value->>'agent' IS NOT NULL THEN coalesce(
                  (SELECT a.name FROM mira_agents a WHERE a.owner=c.owner AND a.id::text=part.value->>'agent'),'Former specialist')

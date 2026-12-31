@@ -17,16 +17,19 @@ export function unreadCount(count: number): string {
  * @param message - A message as the transcript lists it.
  * @param message.role - Who wrote it: the operator or an agent passing it on, or a reply.
  * @param message.state - Whether it completed.
+ * @param message.speechId - Speech the operator heard during a call.
  * @param message.sender - The agent that passed a message on; the operator's have none.
  * @returns True when the server would count it as unread after the read marker.
  */
 export function countsAsUnread(message: {
     readonly role: string;
     readonly state: string;
+    readonly speechId?: string | null | undefined;
     readonly sender?: string | null | undefined;
 }): boolean {
     return (
         message.state === "completed" &&
+        !message.speechId &&
         (message.role === "assistant" || Boolean(message.sender))
     );
 }

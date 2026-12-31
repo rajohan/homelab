@@ -105,7 +105,7 @@ impl Invocation {
 
     /// No arbitrary API mutation, deletion, permissions change, release, workflow
     /// dispatch or merge can be authorized by a model alone.
-    pub fn reviewable(&self) -> bool {
+    pub fn reviewable(&self, allow_discussion: bool) -> bool {
         let Some((group, tail)) = self.args.split_first() else {
             return false;
         };
@@ -120,7 +120,9 @@ impl Invocation {
             | ("search", "code" | "commits" | "issues" | "prs" | "repos")
             | ("status" | "version" | "--version" | "help", _) => true,
             ("pr" | "issue", "edit" | "comment") => {
-                self.repository.is_some() && discussion(tail, self.stdin.as_deref())
+                allow_discussion
+                    && self.repository.is_some()
+                    && discussion(tail, self.stdin.as_deref())
             }
             _ => false,
         }

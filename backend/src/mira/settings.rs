@@ -130,6 +130,10 @@ pub(crate) struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "preference_schema")]
     use_history: Option<bool>,
+    /// Save spoken turns in this chat. A delegated task still keeps its own request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "preference_schema")]
+    save_calls: Option<bool>,
     /// A second named model for this work. Omit for ordinary single-model execution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     collaboration_model: Option<String>,
