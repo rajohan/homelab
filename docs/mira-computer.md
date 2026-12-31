@@ -754,6 +754,20 @@ another automatic invitation during that run. A later manual request can
 start a new invitation with fresh local consent. Locking the PC, disconnecting, or changing
 the monitor layout ends access.
 
+During an active session, address the PC explicitly for a single page key.
+For example, type or say “Press Page Down on my PC” or “På PC-en, trykk
+Page Up”. Windows sends the key to the focused control. The app decides
+what the key does. Mira reports whether the key was sent.
+
+The shortcut needs retained control of all displays, a successful PC
+exchange in the last minute and a new direct message in the same chat.
+It checks the complete operator message, including the original speech ID
+for a call. A warm executor can pick it up immediately. It uses a fresh
+compact observation and normal input receipts without a second model call.
+Windows refuses stale focus or intervening input. No automatic replay.
+Other instructions, shared browsers, specialists and collaboration stay
+on the normal model path.
+
 The display worker builds one image using physical monitor rectangles under
 Per-Monitor V2 DPI awareness. This preserves relative positions, including
 screens above or left of the primary monitor. Clicks use the image's pixels and
@@ -763,8 +777,9 @@ scrolling by one to eight ticks, dragging within one window, literal text and
 individual navigation or editing keys. A drag checks the path and each target
 checks the windows above it. The worker rechecks foreground, input activity and
 held modifiers before dispatch. Keystrokes also require the same focused control.
-Post-action display images use up to 1600 pixels on the longest side. Ask for a
-fresh observation for finer detail, up to 3200 pixels. Use the dimensions of the
+Post-action display images and observations with `compact: true` use up to
+1600 pixels on the longest side. The default observation supports finer
+detail up to 3200 pixels. Use the dimensions of the
 returned frame for the next action. View-only mode cannot send input. Existing
 primary-display-only grants retain their original scope.
 

@@ -152,6 +152,7 @@ struct Observation {
 #[derive(Clone, Copy)]
 pub(super) enum Read {
     Requested { elements_only: bool },
+    Compact,
     AfterInput { confirmed: bool },
 }
 
@@ -244,6 +245,7 @@ impl Driver {
         let elements_only = selection["windowId"].is_string()
             && match read {
                 Read::Requested { elements_only } => elements_only,
+                Read::Compact => false,
                 Read::AfterInput { confirmed } => confirmed,
             };
         let (worker, _) = self.worker.as_ref().ok_or(Failure::InvalidReceipt)?;
@@ -252,7 +254,7 @@ impl Driver {
         self.baseline = None;
         let args = if elements_only {
             json!({"elementsOnly":true})
-        } else if matches!(read, Read::AfterInput { .. })
+        } else if matches!(read, Read::Compact | Read::AfterInput { .. })
             && selection["scope"] == "displays"
         {
             json!({"compact":true})
@@ -308,6 +310,9 @@ impl Driver {
             Operation::Observe(options) => {
                 if let Some(id) = options.changes_since {
                     return self.compare(selection, id).await;
+                }
+                if options.compact {
+                    return self.observe(selection, Read::Compact).await;
                 }
                 return self
                     .observe(

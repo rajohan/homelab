@@ -6207,6 +6207,10 @@ export interface Observe {
      */
     changesSince?: string | null;
     /**
+     * Request a smaller all-displays frame when fine detail is unnecessary.
+     */
+    compact?: boolean;
+    /**
      * Prefer labeled controls for a single window. Fall back to a fresh frame when needed.
      */
     elementsOnly?: boolean;

@@ -85,7 +85,12 @@ struct MessageHash<'a> {
     text: &'a str,
     attachment_ids: &'a [Uuid],
 }
-fn hash(chat: Uuid, request: Uuid, text: &str, ids: &[Uuid]) -> Result<String, Error> {
+pub(super) fn hash(
+    chat: Uuid,
+    request: Uuid,
+    text: &str,
+    ids: &[Uuid],
+) -> Result<String, Error> {
     turns::fingerprint(&MessageHash {
         conversation_id: chat,
         request_id: request,
@@ -692,6 +697,12 @@ async fn queue(
         let id = turns::enqueue(tx, owner, &actor, turn).await?;
         if let Some(context) = context {
             context.attach(tx, owner, id, text).await?;
+        } else if !q.start_goal
+            && asker.is_none()
+            && files.is_empty()
+            && super::executor::computer::shortcut(text)
+        {
+            crate::companion::expedite(tx, q.conversation_id).await?;
         }
         return Ok(json!(Record { id }));
     };
