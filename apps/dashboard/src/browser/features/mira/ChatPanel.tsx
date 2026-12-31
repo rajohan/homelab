@@ -158,8 +158,8 @@ export function ChatPanel({
     const navigate = useNavigate();
     const identity = useIdentityClient();
     const { call } = useContext(CallContext);
-    const callRequest = useSyncExternalStore(call?.subscribe ?? withoutCall, () =>
-        call?.id === id && !compact ? call.snapshot().card?.proposal.id : undefined
+    const callCard = useSyncExternalStore(call?.subscribe ?? withoutCall, () =>
+        call?.id === id && !compact ? call.snapshot().card : undefined
     );
     const [voice] = useState(
         () =>
@@ -403,6 +403,7 @@ export function ChatPanel({
         conversationId: id,
         agents: agents.data,
         request: focusRequest,
+        spoken: callCard,
     });
     const computer = useComputerAttention(
         run,
@@ -523,14 +524,7 @@ export function ChatPanel({
                 },
             ],
         });
-    const waiting = [
-        ...connections,
-        ...failures,
-        ...computer,
-        ...requests.items.filter(
-            (item) => !callRequest || item.id !== `proposal:${callRequest}`
-        ),
-    ];
+    const waiting = [...connections, ...failures, ...computer, ...requests.items];
     const attention = <AttentionSlot items={waiting} preferred={focusRequest} />;
 
     const callBar = !compact && call?.id === id && <CallPanel call={call} />;

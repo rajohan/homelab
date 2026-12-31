@@ -11,11 +11,9 @@ import type { LiveCall } from "./liveCall";
 export function CallVideoPreview({
     call,
     sharing,
-    compact,
 }: {
     readonly call: LiveCall;
     readonly sharing: Sharing;
-    readonly compact: boolean;
 }) {
     const video = useRef<HTMLVideoElement>(null);
     const [expanded, setExpanded] = useState(false);
@@ -42,21 +40,19 @@ export function CallVideoPreview({
                 aria-label={camera ? "Camera preview" : "Shared screen preview"}
                 className={`size-full object-contain ${camera && !sharing.rear ? "-scale-x-100" : ""}`}
             />
-            {!compact && (
-                <button
-                    type="button"
-                    className="absolute inset-0 flex cursor-pointer items-end justify-end p-1 text-white hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
-                    aria-expanded={expanded}
-                    aria-label={expanded ? "Shrink preview" : "Expand preview"}
-                    onClick={() => setExpanded(!expanded)}
-                >
-                    <Resize
-                        className="rounded bg-black/65 p-0.5"
-                        size={18}
-                        aria-hidden="true"
-                    />
-                </button>
-            )}
+            <button
+                type="button"
+                className="absolute inset-0 flex cursor-pointer items-end justify-end p-1 text-white hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
+                aria-expanded={expanded}
+                aria-label={expanded ? "Shrink preview" : "Expand preview"}
+                onClick={() => setExpanded(!expanded)}
+            >
+                <Resize
+                    className="rounded bg-black/65 p-0.5"
+                    size={18}
+                    aria-hidden="true"
+                />
+            </button>
             {camera && (
                 <IconButton
                     variant="floating"

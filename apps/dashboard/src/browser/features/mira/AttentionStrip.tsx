@@ -5,12 +5,12 @@ import type { Ref } from "react";
 import type { AttentionItem } from "./attention";
 
 /**
- * The attention slot folded to one line: what needs the operator, how many more wait, and
+ * The folded attention slot shows what needs the operator, how many more wait, and
  * small buttons. An item whose main action is its primary one, such as a review, offers
  * that action beside a button that only opens the slot again, which works while the action
  * waits or is busy. Any other item, a question or a sign-in under way, has the one button
  * that opens the slot, so folding it never takes an action such as cancelling.
- * @returns A line the height of a touch target, with small buttons.
+ * @returns A compact row with space around each touch target.
  */
 export function AttentionStrip({
     item,
@@ -29,14 +29,14 @@ export function AttentionStrip({
     const main = last && (last.variant ?? "primary") === "primary" ? last : undefined;
     const compact = "shrink-0 gap-1.5 px-2.5 py-1 text-xs";
     return (
-        <div className="flex min-h-11 items-center gap-2 ps-3 pe-2 text-sm">
+        <div className="flex min-h-11 items-center gap-2 py-1.5 ps-3 pe-1.5 text-sm @max-[20rem]/attention:gap-1.5 @max-[20rem]/attention:ps-2">
             <span
                 aria-hidden="true"
-                className="size-2 shrink-0 rounded-full bg-amber-400 motion-safe:animate-pulse"
+                className="size-2 shrink-0 rounded-full bg-amber-400 motion-safe:animate-pulse @max-[22rem]/attention:hidden"
             />
             {item.picture}
-            <span className="min-w-0 truncate font-medium text-primary-50">
-                {item.title}
+            <span className="min-w-0 font-medium text-primary-50 @max-[26rem]/attention:line-clamp-2 @max-[26rem]/attention:text-balance @max-[20rem]/attention:text-xs @min-[26rem]/attention:truncate">
+                {item.title.replaceAll("-", "\u2011")}
             </span>
             <span className="hidden min-w-0 truncate text-primary-300 @min-[26rem]/attention:inline">
                 · {item.line}
@@ -56,7 +56,7 @@ export function AttentionStrip({
                         busy={main.busy ?? false}
                         {...(main.busyLabel ? { busyLabel: main.busyLabel } : {})}
                         disabled={main.disabled ?? false}
-                        className={compact}
+                        className={`${compact} @max-[20rem]/attention:[&_svg.shrink-0]:hidden`}
                         onClick={() => {
                             onExpand(false);
                             main.onClick();

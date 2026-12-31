@@ -21,6 +21,8 @@ export interface CallCardState {
     readonly proposal: MiraProposal;
     readonly answers: ReadonlyMap<string, string>;
     readonly call: { request: Request; lines: Record<string, string> };
+    readonly openReview: boolean;
+    readonly dismissReview: () => void;
     readonly manual: () => boolean;
     readonly visible: (visible: boolean) => void;
 }
@@ -33,6 +35,7 @@ export class CallReply {
     private readonly keys: string[];
     private prompt: Prompt | undefined;
     private paused = false;
+    private dismissed = false;
     private onScreen = false;
     private first = 0;
     private lastInput = 0;
@@ -88,7 +91,7 @@ export class CallReply {
                     !this.onScreen
                 )
                     this.say(
-                        "Ask the caller to open the call and review the exact details before deciding."
+                        "Ask the caller to open Review to see the exact details before deciding."
                     );
             }, 800);
             this.signal.addEventListener("abort", () => clearTimeout(reminder), {
@@ -102,10 +105,18 @@ export class CallReply {
             proposal: this.proposal,
             answers: new Map(this.answers),
             call: { request: this.request, lines: Object.fromEntries(this.lines) },
+            openReview: this.card.showDetails && !this.dismissed,
+            dismissReview: this.dismissReview,
             manual: this.manual,
             visible: this.visible,
         });
     }
+
+    private readonly dismissReview = () => {
+        if (this.signal.aborted || !this.card.showDetails || this.dismissed) return;
+        this.dismissed = true;
+        this.show(this.paused ? "" : "Review the request");
+    };
 
     private readonly manual = () => {
         if (this.signal.aborted || this.sending) return false;
@@ -130,9 +141,7 @@ export class CallReply {
         if (this.card.showDetails && !this.onScreen) {
             this.show("Review the request");
             if (repeat)
-                this.say(
-                    "Ask the caller to open the call panel to review the change first."
-                );
+                this.say("Ask the caller to open Review and check the change first.");
             return;
         }
         const approval = this.keys.length === 0;

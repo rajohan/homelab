@@ -1,5 +1,8 @@
-/* The quick chat is a sibling of the page scroll surface. Opening it never
-   resizes a dashboard card or changes the scroll position behind it. */
+/* The floating chat leaves the page scrollable. In full screen the shell
+   is inert and its document scrollbar must give the entire width to chat. */
+html:has(.mira-shortcut[aria-modal="true"]) {
+    overflow: hidden;
+}
 .mira-corner {
     --orb-size: 3.25rem;
     --orb-edge: max(1rem, env(safe-area-inset-right));
@@ -207,37 +210,6 @@
             var(--color-surface-heading);
     }
 }
-.mira-call-card {
-    margin: 0 0.75rem 0.75rem;
-    padding: 0.875rem;
-    background: var(--color-surface-card);
-    border: 1px solid var(--color-primary-700);
-    border-radius: 0.875rem;
-    overflow-wrap: anywhere;
-    min-width: 0;
-    container: call-card / inline-size;
-    & [aria-label="Review proposed change"] dl {
-        background: var(--color-surface-panel);
-    }
-}
-@container call-card (width < 17rem) {
-    .mira-call-decide button:not([aria-busy="true"]) svg {
-        display: none;
-    }
-}
-.mira-call[data-prompt] {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    overflow: hidden;
-    & .mira-call-card {
-        overflow-y: auto;
-        overscroll-behavior: contain;
-    }
-    &:not([data-compact]) {
-        max-height: min(52dvh, 27rem);
-    }
-}
 .mira-call-body {
     display: flex;
     align-items: center;
@@ -395,7 +367,17 @@
     }
 }
 .mira-call[data-compact][data-prompt] {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     justify-content: safe center;
+    overflow: hidden;
+    & .mira-call-card {
+        min-width: 0;
+        margin: 0 0.75rem 0.75rem;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
     & .mira-call-body {
         gap: 0.75rem;
         padding: 1rem 0.75rem;
@@ -415,12 +397,16 @@
             gap: 3px;
         }
     }
-    & .mira-call-preview {
+    & .mira-call-preview:not([data-expanded]) {
         width: 5rem;
         border-radius: 0.5rem;
+        & .mira-camera-flip {
+            display: none;
+        }
     }
 }
 .mira-call[data-compact] {
+    container-type: size;
     background:
         radial-gradient(ellipse at top, #12223955, transparent 65%),
         var(--color-surface-panel);
@@ -457,6 +443,91 @@
     & .mira-call-controls {
         order: 1;
         gap: 0.625rem;
+    }
+}
+/* Give the picture the remaining space after the controls and request,
+   including when the mobile keyboard reduces the height of the window. */
+.mira-call[data-compact]:has(.mira-call-preview:where([data-expanded])) {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: safe center;
+    & .mira-call-body {
+        flex: 0 1 auto;
+        min-height: 0;
+        flex-flow: column nowrap;
+        overflow-y: auto;
+        gap: 0.75rem;
+        padding: 0.75rem;
+    }
+    & .mira-call-now {
+        display: contents;
+    }
+    & .mira-call-preview {
+        width: 100%;
+        aspect-ratio: auto;
+        min-height: 4rem;
+        flex-shrink: 1;
+        & video {
+            height: auto;
+            max-height: 100%;
+        }
+    }
+    & .mira-call-controls {
+        flex: none;
+    }
+    & .mira-call-card {
+        flex: none;
+        max-height: min(44%, max(4rem, 100% - 11rem));
+    }
+}
+@media (width < 32rem), (height < 32rem) {
+    .mira-call[data-compact]:has(.mira-call-preview:where([data-expanded])) {
+        & .mira-call-body {
+            padding-inline: 0;
+            gap: 0.5rem;
+        }
+        & .mira-call-preview {
+            border-radius: 0;
+            border-inline: none;
+        }
+    }
+}
+@container call (height < 23rem) {
+    .mira-call[data-compact] {
+        & .mira-call-body {
+            padding-block: 0.5rem;
+            gap: 0.5rem;
+        }
+        & .mira-call-now {
+            gap: 0.75rem;
+        }
+        & .mira-call-preview:not([data-expanded]) {
+            max-width: 85cqh;
+        }
+    }
+}
+/* Short landscape screens have room for the request next to the call. */
+@media (width >= 32rem) and (height < 32rem) {
+    .mira-call[data-compact][data-prompt] {
+        flex-direction: row;
+        align-items: center;
+        & .mira-call-body {
+            min-width: 0;
+            flex: 1;
+            padding-inline: 0.75rem;
+            max-height: 100%;
+        }
+        & .mira-call-card {
+            flex: 1;
+            margin: 0.75rem 0.75rem 0.75rem 0;
+            max-height: calc(100% - 1.5rem);
+        }
+        & .mira-call-preview[data-expanded] {
+            border-radius: 0.5rem;
+            border-inline: 1px solid var(--color-primary-700);
+        }
     }
 }
 @media (prefers-reduced-motion: reduce) {
