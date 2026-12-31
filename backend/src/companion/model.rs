@@ -3,7 +3,7 @@ use super::{
     Empty,
     actions::Operation,
     commands, consent, device,
-    operator::{self, Mode, Request},
+    operator::{self, InviteScope, Mode, Request},
 };
 use crate::{Error, mira::authority::RunPrincipal};
 use schemars::JsonSchema;
@@ -17,6 +17,7 @@ use uuid::Uuid;
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Wait {
     request_mode: Option<Mode>,
+    request_scope: Option<InviteScope>,
     #[schemars(range(max = 60))]
     wait_seconds: Option<u8>,
 }
@@ -104,7 +105,7 @@ async fn access(db: &mut PgConnection, who: &RunPrincipal) -> Result<Access, Err
 async fn status(
     pool: &PgPool,
     who: &RunPrincipal,
-    invite: Option<Mode>,
+    invite: Option<(Mode, InviteScope)>,
 ) -> Result<Access, Error> {
     let mut tx = pool.begin().await?;
     if invite.is_some() {
@@ -112,7 +113,7 @@ async fn status(
     }
     let origin = current_run(&mut tx, who).await?;
     let mut state = access(&mut tx, who).await?;
-    if let Some(mode) = invite
+    if let Some((mode, scope)) = invite
         && matches!(state, Access::Waiting)
     {
         let routing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=$1 AND owner=$2 AND state='sending'
@@ -123,13 +124,13 @@ async fn status(
             ));
         }
         let choices=sqlx::query("SELECT id,version,platform,companion_version FROM mira_computers
-            WHERE owner=$1 AND state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp() AND ($2::text IS NULL OR id::text=$2)
+            WHERE owner=$1 AND platform='win32' AND state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp() AND ($2::text IS NULL OR id::text=$2)
             ORDER BY id LIMIT 2 FOR UPDATE").bind(who.owner()).bind(origin).fetch_all(&mut *tx).await?;
         if let [pc] = choices.as_slice()
             && super::sharing_compatible(pc)?
         {
             let request =
-                Request::displays(pc.get("id"), pc.get("version"), who.id(), mode);
+                Request::invite(pc.get("id"), pc.get("version"), who.id(), mode, scope);
             let request = operator::reserve(
                 &mut tx,
                 who.owner(),
@@ -152,7 +153,13 @@ async fn wait(pool: &PgPool, who: &RunPrincipal, options: Wait) -> Result<Value,
         return Err(Error::bad("Wait time exceeds one minute."));
     }
     let until = Instant::now() + Duration::from_secs(seconds.into());
-    let mut invite = options.request_mode;
+    let mut invite = match (options.request_mode, options.request_scope) {
+        (Some(mode), scope) => Some((mode, scope.unwrap_or(InviteScope::Displays))),
+        (None, None) => None,
+        (None, Some(_)) => {
+            return Err(Error::bad("A sharing scope needs a request mode."));
+        }
+    };
     let mut wake = if seconds > 0 {
         Some(super::wake::Wake::listen(pool).await)
     } else {

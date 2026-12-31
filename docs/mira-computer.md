@@ -389,7 +389,12 @@ See [Explicit desktop sharing](#explicit-desktop-sharing) for the available mode
 
 The model can use `mira_computer_wait` to read its own run's readiness or wait at most 60 seconds while the operator decides. Without a requested permission it only reads. With a requested permission it may send one invitation to the paired PC, which must approve locally. Automations cannot use it. Cancellation ends the wait without recording an uncertain input action. All observation/input commands still enforce the independent server and local authority checks.
 
-The chat's attention slot and the dialog offer Stop access without requiring another verification. Failed or old status reads show unavailable status while retaining an existing stop action. Device selections pin the displayed version, and switching runs clears the selection. Dialogs use the shared bounded, scrollable modal; narrow layouts stack full-width actions.
+While sharing, the chat header and access dialog offer **Stop access** without
+another verification. A pending invitation can be cancelled in the same place.
+The prompt above the composer appears only while selection or local approval
+is pending. Questions and approvals take precedence over it. A failed or stale
+status check preserves the stop control and flags the connection for review.
+Device selections pin the displayed version. Switching runs clears the selection.
 
 The development applications do not connect to an operator PC automatically. Computer access still requires pairing and local consent.
 
@@ -708,19 +713,27 @@ and [CreateFreeThreaded](https://learn.microsoft.com/en-us/uwp/api/windows.graph
 
 ## Explicit desktop sharing
 
-When you ask Mira to work on your PC in a manual chat, Mira requests viewing or
-control according to the task. The paired Windows app routes the invitation to
-its own device. From a web chat with one connected Windows PC, the invitation
+Ask Mira to show you where to click or to work in a particular app. Mira can
+request one window for that app or all displays for desktop work. **View only**
+allows pointers and highlights. **Control** also allows input. The paired
+Windows app routes the invitation to its own device. From a web chat with one connected Windows PC, the invitation
 goes to that PC. An ambiguous or unavailable device leaves the choice in
 **Computer access**. No routine chat message starts sharing.
 
-On Windows, choose **Allow viewing** or **Allow control** for the displays shown
-in the local prompt. All visible apps and notifications on those displays can
-be seen. To restrict sharing, decline and use **Choose a window** in Chat.
-That local selection limits both capture and input to the selected window.
+To choose the scope yourself during a reply, open **Computer access** in the
+conversation menu or use the monitor icon in quick chat or a call. Select
+**One window** or **All displays** and **View only** or **Control**. Turn off
+**Keep sharing between replies** for this reply only (up to five minutes).
+Select **Request access**. Approval always happens on the Windows PC.
 
-The grant stays available between manual replies in this chat. **Stop access**
-is available in Chat and locally. A declined, expired or stopped request blocks
+For one window, pick it on the PC. Background control works with supported
+labelled buttons while you use another app. Typing needs foreground control.
+For all displays, check the layout before allowing access. Mira can see visible
+apps and notifications on those displays. Sharing video in a call gives no
+permission to control Windows.
+
+By default access stays available between manual replies in this chat. Use
+**Stop access** in the chat header or on the PC at any time. A declined, expired or stopped request blocks
 another automatic invitation during that run. A later manual request can
 start a new invitation with fresh local consent. Locking the PC, disconnecting, or changing
 the monitor layout ends access.

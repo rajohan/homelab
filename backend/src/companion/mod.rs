@@ -51,7 +51,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool::<model::Wait>(
             "mira_computer_wait",
-            "When asked to use the PC, request view or control with waitSeconds=0. Local approval is required. While pending, wait without requestMode. Respect stopped or declined access. For chooseComputer, ask the operator to choose in Chat.",
+            "When asked to use the PC, choose requestMode view for guidance or control for input and waitSeconds=0. Prefer requestScope window for one app. Use displays for desktop tasks. The PC owner selects the target and approves locally. While pending, wait without requestMode or requestScope. Respect stopped or declined access. For chooseComputer, ask the operator to choose in Chat.",
         ),
         tool::<Empty>(
             "mira_live_assistance_finish",
