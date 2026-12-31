@@ -376,6 +376,7 @@ pub(in crate::mira) async fn call(
     }
     let result = result?;
     let mut content = if super::visual::observation(operation) {
+        super::continuation::computer(operation, input, &result);
         super::visual::content(result, operation)?
     } else {
         let result = if policy == Policy::Report {

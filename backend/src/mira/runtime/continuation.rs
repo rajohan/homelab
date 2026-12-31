@@ -1,8 +1,7 @@
 //! What carries a run past the end of its turn, the same way on every provider. When a
 //! run's screen observations fill their budget, the provider drops them and the run
-//! continues. While the operator's computer assistance goes on, the run continues with a
-//! fresh observation.
-use super::tools::Content;
+//! continues. Only an explicit PC watch requests a further turn after the reply.
+use super::tools::{self, Content, Invocation};
 use crate::{
     Error,
     mira::{
@@ -13,6 +12,8 @@ use crate::{
 use serde_json::Value;
 use sqlx::PgPool;
 use std::sync::{Mutex, PoisonError};
+use tokio::time::{Duration, Instant, sleep_until};
+use uuid::Uuid;
 
 /// Images a run's results hold before the provider drops the earlier ones.
 const IMAGES: usize = 12;
@@ -24,7 +25,7 @@ const OUTCOMES: i64 = 64;
 const WRITTEN: usize = 32_000;
 
 /// What a run that may assist on the operator's computer is told.
-pub(in crate::mira) const ASSISTANCE_POLICY: &str = "When the operator requests computer assistance, obtain a fresh screen observation. Local sharing alone does not request work. Call mira_live_assistance_finish when the task ends or the operator asks you to stop.";
+pub(in crate::mira) const ASSISTANCE_POLICY: &str = "When the operator requests computer assistance, obtain a fresh screen observation. Local sharing alone does not request work. Only if the operator asks you to monitor changes, set watchSeconds on an observation and end the reply. The PC compares locally. You resume on change, new guidance or timeout. Do not poll manually. Call mira_live_assistance_finish when the task ends or the operator asks you to stop.";
 const REFUSED: &str = "Finish this turn to compact the previous observations. A new observation can then be obtained.";
 const DUE: &str = "Finish this turn with verified progress and remaining work. The host will compact the observations and continue automatically.";
 
@@ -32,7 +33,7 @@ const DUE: &str = "Finish this turn with verified progress and remaining work. T
 struct State {
     images: usize,
     bytes: usize,
-    observed: bool,
+    watch: Option<(Uuid, u64)>,
     finished: bool,
 }
 impl State {
@@ -59,14 +60,41 @@ pub(in crate::mira) fn refused(operation: &str) -> Option<Error> {
         .then(|| Error::precondition(REFUSED))
 }
 
+/// Arm at most one follow-up. Only an observation explicitly requesting it can
+/// start a watch. A successful action can move the comparison to its readback.
+pub(super) fn computer(operation: &str, input: &Value, result: &Value) {
+    let id = |value: &Value| {
+        value["observationId"]
+            .as_str()
+            .and_then(|s| Uuid::parse_str(s).ok())
+    };
+    with(|state| match operation {
+        "mira_computer_observe" if result["comparison"].is_null() => {
+            state.watch = id(result).zip(
+                input["watchSeconds"]
+                    .as_u64()
+                    .filter(|s| (1..=120).contains(s)),
+            );
+        }
+        "mira_computer_input" => {
+            if result["effect"] != "confirmed" {
+                state.watch = None;
+            } else if let Some((_, seconds)) = state.watch
+                && !result["observation"].is_null()
+            {
+                state.watch = id(&result["observation"]).map(|id| (id, seconds));
+            }
+        }
+        _ => {}
+    });
+}
+
 /// Count the images a call returned, and note when assistance began or ended. Once the
 /// run's images are due to be dropped, the result asks the model to finish its turn.
 pub(in crate::mira) fn record(operation: &str, content: &mut Vec<Content>) {
     with(|state| {
-        match operation {
-            "mira_computer_observe" => state.observed = true,
-            "mira_live_assistance_finish" => state.finished = true,
-            _ => {}
+        if operation == "mira_live_assistance_finish" {
+            state.finished = true;
         }
         for item in content.iter() {
             if let Content::Image { data, .. } = item {
@@ -92,8 +120,10 @@ pub(in crate::mira) fn dropped() {
 pub(in crate::mira) enum Next {
     /// Its images are due to be dropped: the provider drops them, then the run goes on.
     Visual,
-    /// The operator's computer assistance goes on.
-    Assistance,
+    Changed,
+    Timeout,
+    Unavailable,
+    Guidance,
 }
 impl Next {
     /// What the turn that continues the run is told.
@@ -102,25 +132,93 @@ impl Next {
             Self::Visual => {
                 "Continue the same task after context maintenance. Preserve verified progress and decisions. Obtain a fresh observation before more screen input."
             }
-            Self::Assistance => {
-                "Continue the requested computer assistance with a fresh observation. Give a reply only when useful. Finish assistance once the requested work ends."
+            Self::Changed => {
+                "The PC noticed a change. Obtain a fresh observation to check what changed before continuing the requested work. Do not repeat a previous input."
+            }
+            Self::Timeout => {
+                "The requested PC watch elapsed without a detected change. Report only what was verified. Continue watching only if the operator requested a longer interval."
+            }
+            Self::Unavailable => {
+                "The PC could no longer compare the requested view. Report that the check was interrupted. Do not assume that the screen stayed the same or retry any input."
+            }
+            Self::Guidance => {
+                "Read the operator's new guidance before continuing computer assistance. Do not repeat a previous input."
             }
         }
     }
 }
 
-/// What continues the run after a turn that ended with `outcome`, if anything. Assistance
-/// continues once the operator's screen is shared again and the run may still work.
+/// The same authorized tool and durable read receipt as an ordinary observation.
+/// During the quiet period the worker receives a comparison, never a screenshot.
+async fn monitor(
+    pool: &PgPool,
+    claim: &Claim,
+    principal: &RunPrincipal,
+    turn: &str,
+    reference: Uuid,
+    seconds: u64,
+) -> Result<Option<Next>, Error> {
+    let end = Instant::now() + Duration::from_secs(seconds);
+    let mut interval = Duration::from_millis(750);
+    let mut check = Instant::now() + interval;
+    loop {
+        sleep_until(
+            check
+                .min(end)
+                .min(Instant::now() + Duration::from_millis(500)),
+        )
+        .await;
+        match crate::companion::model::watching(pool, principal).await? {
+            None => return Ok(None),
+            Some(true) => return Ok(Some(Next::Guidance)),
+            Some(false) => {}
+        }
+        if Instant::now() < check.min(end) {
+            continue;
+        }
+        let arguments = serde_json::json!({"changesSince":reference});
+        let id = format!("watch:{}", Uuid::now_v7());
+        let invocation = Invocation {
+            id: &id,
+            tool: "mira_computer_observe",
+            arguments: &arguments,
+        };
+        let content =
+            Box::pin(tools::call(pool, claim, principal, turn, invocation)).await;
+        match crate::companion::model::watching(pool, principal).await? {
+            None => return Ok(None),
+            Some(true) => return Ok(Some(Next::Guidance)),
+            Some(false) => {}
+        }
+        let Ok([Content::Text(summary)]) = content.as_deref() else {
+            return Ok(Some(Next::Unavailable));
+        };
+        let reply: Value = serde_json::from_str(summary)?;
+        match reply["result"]["comparison"].as_str() {
+            Some("changed") => return Ok(Some(Next::Changed)),
+            Some("unchanged") if Instant::now() >= end => return Ok(Some(Next::Timeout)),
+            Some("unchanged") => {}
+            _ => return Ok(Some(Next::Unavailable)),
+        }
+        interval = (interval * 2).min(Duration::from_secs(8));
+        check = Instant::now() + interval;
+    }
+}
+
+/// What continues the run after a completed turn. Sharing by itself never
+/// keeps a provider running or causes another read of the operator's screen.
 pub(in crate::mira) async fn next(
     pool: &PgPool,
+    claim: &Claim,
     principal: &RunPrincipal,
+    turn: &str,
     outcome: &Outcome,
 ) -> Result<Option<Next>, Error> {
     if !matches!(outcome, Outcome::Completed) {
         return Ok(None);
     }
-    let Some((due, observed, finished)) =
-        with(|state| (state.due(), state.observed, state.finished))
+    let Some((due, watch, finished)) =
+        with(|state| (state.due(), state.watch.take(), state.finished))
     else {
         return Ok(None);
     };
@@ -130,8 +228,8 @@ pub(in crate::mira) async fn next(
     if due {
         return Ok(Some(Next::Visual));
     }
-    if observed && crate::companion::model::continue_assistance(pool, principal).await? {
-        return Ok(Some(Next::Assistance));
+    if let Some((reference, seconds)) = watch {
+        return monitor(pool, claim, principal, turn, reference, seconds).await;
     }
     Ok(None)
 }

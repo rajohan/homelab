@@ -218,6 +218,15 @@ async fn enqueue(
             "This action is not available for the shared surface.",
         ));
     }
+    if let Operation::Observe(options) = op
+        && options.changes_since.is_some()
+        && sqlx::query_scalar::<_,bool>(
+            "SELECT run_id=$2 AND run_lease=$3 FROM mira_computer_commands
+             WHERE access_id=$1 AND state='consumed' ORDER BY created_at DESC,id DESC LIMIT 1"
+        ).bind(id).bind(who.id()).bind(who.lease()).fetch_optional(&mut *tx).await? != Some(true)
+    {
+        return Err(Error::precondition("Start with a fresh observation in this run."));
+    }
     if let Operation::Input(input) = op {
         let used=sqlx::query("UPDATE mira_computer_commands SET observation_id=NULL WHERE owner=$1 AND run_id=$2 AND run_lease=$3 AND access_id=$4
              AND connection_id=$5 AND target_id=$6 AND state='consumed' AND observation_id=$7 AND created_at>clock_timestamp()-interval '1 minute'")
@@ -269,6 +278,12 @@ async fn take(
         "completed" => {
             let data: Value = row.try_get("result")?;
             let summary = match row.try_get::<&str, _>("action")? {
+                "observe" if data.get("comparison").is_some() => {
+                    format!(
+                        "Shared screen comparison: {}.",
+                        data["comparison"].as_str().ok_or_else(inactive)?
+                    )
+                }
                 "observe" if data["content"].is_null() => {
                     "Read the shared window's controls.".to_owned()
                 }
@@ -287,7 +302,7 @@ async fn take(
             };
             // A new observation supersedes every earlier one on the device, even
             // when it came back with a previous action or a different run.
-            if !data["observationId"].is_null()
+            if row.get::<&str, _>("action") == "observe"
                 || !data["observation"]["observationId"].is_null()
             {
                 sqlx::query("UPDATE mira_computer_commands SET observation_id=NULL WHERE access_id=$1 AND owner=$2 AND observation_id IS NOT NULL AND state='consumed'")
@@ -333,31 +348,27 @@ async fn command(
             .await;
     }
 }
-/// Recheck consent during the idle period. An earlier grant alone never starts a continuation.
-pub(crate) async fn continue_assistance(
+/// None ends a watch. A typed follow-up wakes the model without waiting for a
+/// visual change. Attachments still require their own turn.
+pub(crate) async fn watching(
     pool: &PgPool,
     who: &RunPrincipal,
-) -> Result<bool, Error> {
-    let next = Instant::now() + Duration::from_secs(15);
-    let deadline = Instant::now() + Duration::from_secs(120);
-    loop {
-        let eligible:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_runs r WHERE r.id=$1 AND r.owner=$2 AND r.lease_token=$3
+) -> Result<Option<bool>, Error> {
+    let eligible: Option<bool> = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM mira_chat_inputs i WHERE i.run_id=r.id AND i.owner=r.owner
+                AND i.state IN ('pending','sending')) FROM mira_runs r
+            WHERE r.id=$1 AND r.owner=$2 AND r.lease_token=$3
             AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
             AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp()+interval '1 second')
             AND NOT EXISTS(SELECT FROM mira_tool_receipts WHERE run_id=r.id AND state IN ('running','unknown'))
             AND NOT EXISTS(SELECT FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id WHERE i.owner=r.owner AND i.conversation_id=r.conversation_id
-                AND i.state IN ('pending','sending') AND jsonb_array_length(m.attachment_ids)>0))")
-            .bind(who.id()).bind(who.owner()).bind(who.lease()).fetch_one(pool).await?;
-        if !eligible || Instant::now() >= deadline {
-            return Ok(false);
-        }
-        match status(pool, who, None).await? {
-            Access::Active(_) if Instant::now() >= next => return Ok(true),
-            Access::Active(_) | Access::Waiting | Access::Pending(_) => (),
-            _ => return Ok(false),
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+                AND i.state IN ('pending','sending') AND jsonb_array_length(m.attachment_ids)>0)")
+        .bind(who.id()).bind(who.owner()).bind(who.lease()).fetch_optional(pool).await?;
+    if eligible.is_none() || !matches!(status(pool, who, None).await?, Access::Active(_))
+    {
+        return Ok(None);
     }
+    Ok(eligible)
 }
 
 pub(crate) async fn call(

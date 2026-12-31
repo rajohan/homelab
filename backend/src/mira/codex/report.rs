@@ -207,7 +207,9 @@ impl Runtime {
             }
             .drive(rpc, pool, claim, principal, reply)
             .await?;
-            let Some(next) = continuation::next(pool, principal, &outcome).await? else {
+            let Some(next) =
+                continuation::next(pool, claim, principal, turn, &outcome).await?
+            else {
                 return Ok(outcome);
             };
             let (text, parts) = reply.snapshot();
