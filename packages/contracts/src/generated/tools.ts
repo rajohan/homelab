@@ -8414,6 +8414,10 @@ export interface Page14 {
         runId: string | null;
         source: "manual" | "chat" | "automation";
         taskId: string | null;
+        /**
+         * The original task is unavailable. Use the report without looking up its task.
+         */
+        taskUnavailable?: boolean;
         title: string;
         version: number;
     }[];
@@ -8438,6 +8442,10 @@ export interface Detail1 {
     runId: string | null;
     source: "manual" | "chat" | "automation";
     taskId: string | null;
+    /**
+     * The original task is unavailable. Use the report without looking up its task.
+     */
+    taskUnavailable?: boolean;
     title: string;
     version: number;
 }
@@ -8521,6 +8529,10 @@ export interface Page15 {
             | "failed"
             | "needs_attention";
         taskId: string | null;
+        /**
+         * This was task work, but the task and its progress are no longer available.
+         */
+        taskUnavailable?: boolean;
         title: string;
     }[];
 }
@@ -8594,6 +8606,10 @@ export interface Details {
             | "failed"
             | "needs_attention";
         taskId: string | null;
+        /**
+         * This was task work, but the task and its progress are no longer available.
+         */
+        taskUnavailable?: boolean;
         title: string;
         /**
          * The models that could not run the work before it moved to `model`, in the order
@@ -8960,6 +8976,10 @@ export interface TaskHistory {
             | "failed"
             | "needs_attention";
         taskId: string | null;
+        /**
+         * This was task work, but the task and its progress are no longer available.
+         */
+        taskUnavailable?: boolean;
         title: string;
     }[];
     version: number;

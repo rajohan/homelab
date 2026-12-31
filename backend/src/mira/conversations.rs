@@ -468,9 +468,10 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
                 k.chosen->>'effort' AS effort,k.chosen->>'serviceTier' AS "serviceTier",
                 k.chosen->>'collaborationModel' AS "collaborationModel",
                 r.effective_settings IS NOT NULL AS "settingsResolved",r.conversation_id AS "conversationId",r.automation_id AS "automationId",
-                r.task_id AS "taskId","#, super::runs::agent_name!("NULL"), r#",r.activity,r.state,r.cancel_requested AS "cancelRequested",r.message,r.created_at::text AS "createdAt",
+                t.id AS "taskId","#, super::runs::agent_name!("NULL"), r#",r.activity,r.state,r.cancel_requested AS "cancelRequested",r.message,r.created_at::text AS "createdAt",
                 r.started_at::text AS "startedAt",r.finished_at::text AS "finishedAt"
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+            LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner AND t.deleted_at IS NULL
             CROSS JOIN LATERAL (SELECT CASE
                 WHEN r.settings->>'collaborationModel' IS NOT NULL THEN coalesce(r.effective_settings,r.settings)
                 WHEN jsonb_array_length(coalesce(r.effective_settings->'unavailable','[]'::jsonb))>0 THEN r.settings

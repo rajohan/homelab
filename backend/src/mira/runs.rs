@@ -54,6 +54,9 @@ pub(super) struct Summary {
     conversation_id: Uuid,
     automation_id: Option<Uuid>,
     task_id: Option<Uuid>,
+    /// This was task work, but the task and its progress are no longer available.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    task_unavailable: bool,
     state: RunState,
     cancel_requested: bool,
     message: Option<String>,
@@ -113,7 +116,8 @@ pub(super) struct TaskHistory {
 /// A summary's columns but its title.
 macro_rules! columns {
     () => {r#"r.id,r.conversation_id AS "conversationId",r.automation_id AS "automationId",
-        r.task_id AS "taskId",r.state,r.cancel_requested AS "cancelRequested",r.message,r.created_at::text AS "createdAt",
+        t.id AS "taskId",r.task_id IS NOT NULL AND t.id IS NULL AS "taskUnavailable",
+        r.state,r.cancel_requested AS "cancelRequested",r.message,r.created_at::text AS "createdAt",
         r.started_at::text AS "startedAt",r.finished_at::text AS "finishedAt",
         a.title AS "automationName",c.id IS NOT NULL AS "conversationAvailable" "#};
 }
@@ -139,6 +143,7 @@ macro_rules! project {
 }
 macro_rules! joins {
     ()=>{" FROM mira_runs r LEFT JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL
+        LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner AND t.deleted_at IS NULL
         LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL WHERE r.owner="};
 }
 /// The conversation titles a runs list shows: all of them to the operator, and to a Mira

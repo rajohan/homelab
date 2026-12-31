@@ -40,6 +40,9 @@ pub(super) struct Report {
     kind: String,
     markdown: String,
     task_id: Option<Uuid>,
+    /// The original task is unavailable. Use the report without looking up its task.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    task_unavailable: bool,
     run_id: Option<Uuid>,
     version: i32,
     archived_at: Option<String>,
@@ -98,13 +101,15 @@ struct Change {
 macro_rules! report_query {
     ($extra:literal, $filter:literal) => { concat!(
         r#"SELECT to_jsonb(reports) FROM (
-        SELECT p.id,p.title,p.kind,p.markdown,p.task_id AS "taskId",p.run_id AS "runId",
+        SELECT p.id,p.title,p.kind,p.markdown,t.id AS "taskId",p.run_id AS "runId",
+            p.task_id IS NOT NULL AND t.id IS NULL AS "taskUnavailable",
             p.version,p.archived_at::text AS "archivedAt",p.created_at::text AS "createdAt",
             r.automation_id AS "automationId",c.id AS "conversationId",r.state AS outcome,
             CASE WHEN r.automation_id IS NOT NULL THEN 'automation'
                 WHEN r.id IS NOT NULL THEN 'chat' ELSE 'manual' END AS source "#,
         $extra,
         " FROM mira_reports p LEFT JOIN mira_runs r ON r.id=p.run_id AND r.owner=p.owner
+          LEFT JOIN mira_tasks t ON t.id=p.task_id AND t.owner=p.owner AND t.deleted_at IS NULL
           LEFT JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=p.owner AND c.deleted_at IS NULL
           WHERE p.owner=$1 ",$filter,") reports"
     ) };
