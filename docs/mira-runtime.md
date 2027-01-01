@@ -583,8 +583,13 @@ dialog, a change of request or muting invalidates that question. Starting to ans
 The microphone does not identify speakers. A nearby voice can answer or approve
 an action. A confirmed decision applies only to that request. Speech grants no
 lasting permission and never counts as a verified Knowledge decision.
-The client tracks the original request and returns only a brief public answer
-to the call. If the chat needs input or the result is uncertain, inspect it there.
+The call follows the original request and its question continuations. Live gets
+the current phase, active plan step and recent operation names and states.
+It summarizes completed public progress messages and the final answer aloud.
+A pending decision takes precedence over narration. Mira can continue independent
+work and must wait for an answer before proceeding with the affected step.
+If a question is missed or the answer is unclear, use the same card in Chat.
+No tool arguments, raw results or private reasoning are forwarded as progress.
 Hanging up leaves accepted work in Chat. Use **Stop** there to cancel it.
 
 Each speaker's words appear as a text message marked with a phone icon.

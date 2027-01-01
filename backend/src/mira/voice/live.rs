@@ -12,9 +12,11 @@ tools, records, current system state, changes or sustained work, delegate to the
 Also delegate when the answer depends on prior conversations, preferences, local setup \
 or decisions missing here. Do this even if the caller did not ask for a lookup. \
 Never guess at missing context or ask the caller to repeat what the chat can check. \
-Briefly acknowledge what you will check once, in the caller's language. Keep talking if \
-the caller has another question. Never invent readings, progress or success. Wait for a \
-result from Homelab and tell the caller when it arrives. When Homelab asks a question, \
+Rely on the latest Homelab status. A delegation is not a start or an answer. Briefly \
+relay new public updates as they arrive, using the caller's language. Keep talking if \
+the caller has another question. Never invent readings, progress or success. When a \
+step needs input, tell the caller what is blocked and ask now. Never imply that step \
+is proceeding. Wait for Homelab to confirm a reply or result. When it asks a question, \
 weave it naturally into the conversation. Ask one question at a time in the caller's \
 language. Ask a direct positive question ending with a question mark. Name the target, \
 action and impact. Explain consequences first. For approvals, ask one short question \
@@ -129,7 +131,7 @@ pub(super) async fn connect(
         "store":false,
         "audio":{"output":{"voice":voice}},
         "input":input,
-        "delegation":{"type":"client"},
+        "delegation":{"type":"client","acknowledgement_delay_ms":800},
         "client":{"data_channel":{"allowed_client_events":[
             "session.close", "session.instructions.append", "session.thinking.append",
             "session.commentary.append"
@@ -166,8 +168,64 @@ pub(in crate::mira) struct Check {
 pub(in crate::mira) struct Progress {
     state: RunState,
     waiting: bool,
+    confirming: bool,
+    activity: Option<String>,
+    updates: Vec<Notice>,
     answer: Option<String>,
     card: Option<super::card::Card>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Notice {
+    id: Uuid,
+    text: String,
+}
+
+// Filter the whole part before applying a display limit. In particular, do not
+// forward the beginning of a credential whose signature crosses the limit.
+fn excerpt(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() || !shareable(text) {
+        return None;
+    }
+    let mut chars = text.chars();
+    let mut safe: String = chars.by_ref().take(1800).collect();
+    if chars.next().is_some() {
+        let boundary = safe.rfind(". ").map(|pos| pos + 1).max(safe.rfind('\n'))?;
+        safe.truncate(boundary);
+        safe.push_str(" […]");
+    }
+    Some(safe)
+}
+
+fn activity(status: Value) -> String {
+    let phase = match status["phase"].as_str() {
+        Some("thinking") => "Considering the request",
+        Some("replying") => "Writing a reply",
+        Some("compacting") => "Preparing context",
+        _ => "Chat run active",
+    };
+    let mut facts = vec![phase.to_owned()];
+    if let Some(step) = status["step"].as_str().and_then(excerpt) {
+        facts.push(format!("Plan step: {step}"));
+    }
+    for action in status["tools"].as_array().into_iter().flatten() {
+        let Some(name) = action["tool"].as_str().and_then(crate::mcp::operation) else {
+            continue;
+        };
+        let state = match action["state"].as_str() {
+            Some("running") => "started",
+            Some("succeeded") => "returned",
+            Some("failed") => "failed",
+            Some("awaiting_approval") => "needs permission",
+            Some("rejected") => "declined",
+            Some("approved") => "approved",
+            _ => "outcome uncertain",
+        };
+        facts.push(format!("{name} {state}"));
+    }
+    facts.join(". ")
 }
 
 impl Check {
@@ -179,31 +237,35 @@ impl Check {
         let row = sqlx::query(concat!(
             include_str!("progress.sql"),
             crate::mira::questions::pending_requests!(),
-            " AND c.id=$2
-            )
-            SELECT a.state,
-              a.current AND EXISTS(SELECT FROM pending WHERE run_id=a.id) AS waiting,
-              CASE WHEN a.current AND a.state='completed' AND m.state='completed'
-                 AND NOT coalesce((m.parts->-1->>'commentary')::boolean,false)
-                 THEN substring(m.content FROM p.offset+1 FOR 1200) END AS answer,
-              t.id, t.input_hash, t.tool, t.proposal
-            FROM active a JOIN mira_messages m ON m.id=a.assistant_message_id AND m.conversation_id=$2
-            LEFT JOIN mira_message_replies p ON p.message_id=m.id AND p.end_offset IS NULL
-            LEFT JOIN pending t ON a.current AND t.run_id=a.id AND t.total=1
-              AND t.created_at>clock_timestamp()-interval '2 minutes'"
+            include_str!("snapshot.sql")
         ))
         .bind(owner)
         .bind(self.conversation_id)
         .bind(self.request_id)
         .fetch_optional(connection)
         .await?
-        .ok_or_else(|| Error::missing("The request is no longer available in this chat."))?;
+        .ok_or_else(|| {
+            Error::missing("The request is no longer available in this chat.")
+        })?;
         Ok(Progress {
             state: serde_json::from_value(json!(row.try_get::<String, _>("state")?))?,
             waiting: row.try_get("waiting")?,
+            confirming: row.try_get("confirming")?,
+            activity: row.try_get::<Option<Value>, _>("activity")?.map(activity),
+            updates: row
+                .try_get::<Option<sqlx::types::Json<Vec<Notice>>>, _>("notices")?
+                .into_iter()
+                .flat_map(|notices| notices.0)
+                .filter_map(|notice| {
+                    Some(Notice {
+                        id: notice.id,
+                        text: excerpt(&notice.text)?,
+                    })
+                })
+                .collect(),
             answer: row
                 .try_get::<Option<String>, _>("answer")?
-                .filter(|text| shareable(text)),
+                .and_then(|answer| excerpt(&answer)),
             card: if let Some(id) = row.try_get::<Option<Uuid>, _>("id")? {
                 super::card::Card::new(
                     id,

@@ -9325,6 +9325,7 @@ export interface Check2 {
     requestId: string;
 }
 export interface Progress {
+    activity: string | null;
     answer: string | null;
     card: {
         id: string;
@@ -9332,6 +9333,7 @@ export interface Progress {
         prompts: string[];
         showDetails: boolean;
     } | null;
+    confirming: boolean;
     state:
         | "queued"
         | "running"
@@ -9339,6 +9341,10 @@ export interface Progress {
         | "interrupted"
         | "failed"
         | "needs_attention";
+    updates: {
+        id: string;
+        text: string;
+    }[];
     waiting: boolean;
 }
 export interface Choice1 {
