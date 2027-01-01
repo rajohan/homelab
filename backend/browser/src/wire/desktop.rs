@@ -86,6 +86,14 @@ pub enum Action {
     },
     Pair {
         ticket: PairTicket,
+        #[serde(default)]
+        chat: bool,
+    },
+    ChatComputer {
+        #[serde(deserialize_with = "canonical_uuid")]
+        #[schemars(schema_with = "uuid_schema")]
+        computer: Uuid,
+        enabled: bool,
     },
     EmbedBrowser {
         #[serde(deserialize_with = "canonical_uuid")]
@@ -243,6 +251,9 @@ pub struct State {
     #[schemars(extend("x-maxUtf16Length"=512))]
     pub message: String,
     pub computer_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "bool")]
+    pub chat_control: Option<bool>,
     pub busy: bool,
     pub can_start: bool,
     pub can_stop: bool,

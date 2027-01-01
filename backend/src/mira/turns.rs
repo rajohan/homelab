@@ -238,6 +238,25 @@ pub(super) async fn enqueue_for(
         return Err(Error::precondition("Mira's queue is full."));
     }
 
+    // Resolve the same first Windows PC as Chat settings, including an
+    // offline one. Persist it with this turn so pairing or reconnecting a
+    // different PC cannot silently redirect a conversation.
+    let mut computer = None;
+    if !assignment
+        && turn.manual
+        && turn.ceiling.is_none()
+        && automation.is_none()
+        && task.is_none()
+        && settings.get("computer").is_none()
+    {
+        computer = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM mira_computers WHERE owner=$1 AND platform='win32'
+             AND state='paired' AND expires_at>clock_timestamp() ORDER BY created_at DESC,id DESC LIMIT 1",
+        ).bind(owner).fetch_optional(&mut **tx).await?;
+        if let Some(id) = computer {
+            settings["computer"] = serde_json::json!(id);
+        }
+    }
     let id = Uuid::now_v7();
     let user = match turn.existing_message {
         Some(ExistingMessage::Queued(id) | ExistingMessage::Confirmed(id)) => id,
@@ -307,8 +326,10 @@ pub(super) async fn enqueue_for(
         .execute(&mut **tx)
         .await?;
     }
-    sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
-        .bind(owner).bind(turn.chat).execute(&mut **tx).await?;
+    sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=now(),
+        settings=CASE WHEN $3::uuid IS NULL THEN settings ELSE jsonb_set(settings,'{computer}',to_jsonb($3::uuid)) END
+        WHERE owner=$1 AND id=$2")
+        .bind(owner).bind(turn.chat).bind(computer).execute(&mut **tx).await?;
     // A direct chat message can pick up a linked task (including /goal) above.
     // Give only a newly authored message its own audit receipt. Task launches
     // supply a generated prompt, and reused messages already have a receipt.

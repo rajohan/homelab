@@ -31,6 +31,7 @@ export function DesktopComputer() {
                 | "forget"
                 | "update"
                 | { action: "setPrereleases"; enabled: boolean }
+                | { action: "chatComputer"; computer: string; enabled: boolean }
         ) => requestDesktop(typeof command === "string" ? { action: command } : command),
         onMutate: () => queryClient.cancelQueries({ queryKey: stateKey, exact: true }),
         onSuccess: (value) => queryClient.setQueryData(stateKey, value),
@@ -129,6 +130,25 @@ export function DesktopComputer() {
                             onChange={(enabled) =>
                                 action.mutate({ action: "setPrereleases", enabled })
                             }
+                        />
+                    )}
+                    {current.computerId && current.chatControl !== undefined && (
+                        <Switch
+                            label="Computer use in chat"
+                            description="Let Mira see all displays, click and type on this PC during direct chats."
+                            checked={current.chatControl}
+                            disabled={
+                                action.isPending ||
+                                (!current.chatControl && !current.canStop)
+                            }
+                            onChange={(enabled) => {
+                                if (current.computerId)
+                                    action.mutate({
+                                        action: "chatComputer",
+                                        computer: current.computerId,
+                                        enabled,
+                                    });
+                            }}
                         />
                     )}
                     {!current.computerId && (

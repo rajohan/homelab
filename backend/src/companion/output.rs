@@ -36,6 +36,7 @@ pub(crate) struct Computer {
     last_seen_at: Option<DateTime<Utc>>,
     connected: bool,
     sharing_compatible: bool,
+    chat_control: bool,
 }
 
 impl Computer {
@@ -54,6 +55,7 @@ impl Computer {
             last_seen_at: row.try_get("last_seen_at")?,
             connected: row.try_get("connected")?,
             sharing_compatible: super::sharing_compatible(row)?,
+            chat_control: row.try_get("chat_control")?,
         })
     }
 }
@@ -108,6 +110,9 @@ pub(super) struct Access {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("const" = true))]
     pub keep_open: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("const" = true))]
+    pub automatic: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "SharedScope")]
     pub scope: Option<SharedScope>,

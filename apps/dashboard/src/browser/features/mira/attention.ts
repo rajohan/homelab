@@ -39,6 +39,5 @@ export const ATTENTION_PRIORITY = {
     failed: 30,
     question: 50,
     approval: 60,
-    computer: 65,
     reconnecting: 70,
 } as const;

@@ -33,7 +33,12 @@ pub(super) async fn select(
     origin: &str,
 ) -> Result<Option<Value>> {
     let object = request.as_object_mut().ok_or(Failure::InvalidReceipt)?;
-    object.remove("computerId");
+    if object.remove("automatic").is_some_and(|v| v == true) {
+        let id = object.remove("computerId").ok_or(Failure::InvalidReceipt)?;
+        object.insert("chatComputer".into(), id);
+    } else {
+        object.remove("computerId");
+    }
     object.remove("state");
     object.insert("origin".into(), json!(origin.trim_end_matches('/')));
     let scope = request["scope"].as_str().ok_or(Failure::InvalidReceipt)?;

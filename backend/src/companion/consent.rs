@@ -10,6 +10,8 @@ use uuid::Uuid;
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Connection {
     connection_id: Uuid,
+    #[serde(default)]
+    chat_control: bool,
 }
 
 #[derive(Deserialize)]
@@ -71,6 +73,7 @@ pub(super) fn summary(row: &PgRow) -> Result<Value, Error> {
         mode: serde_json::from_value(json!(row.try_get::<&str, _>("mode")?))?,
         expires_at: deadline(row, "expiresAt")?,
         keep_open: row.try_get("keepOpen")?,
+        automatic: row.try_get("automatic")?,
         scope: super::output::SharedScope::from_row(row.try_get("scope")?)?,
     }))
 }
@@ -101,9 +104,14 @@ pub(super) async fn call(
     let mut tx = pool.begin().await?;
     let result = match op {
         "access/pending" => {
-            let Connection { connection_id } = serde_json::from_value(input)?;
+            let Connection {
+                connection_id,
+                chat_control,
+            } = serde_json::from_value(input)?;
             let (dev, owner) =
                 device::require(&mut tx, token, Some(connection_id)).await?;
+            sqlx::query("UPDATE mira_computers SET chat_control=$3 WHERE id=$1 AND connection_id=$2 AND chat_control<>$3")
+                .bind(dev).bind(connection_id).bind(chat_control).execute(&mut *tx).await?;
             let id:Option<Uuid>=sqlx::query_scalar("SELECT id FROM mira_computer_access WHERE computer_id=$1 AND owner=$2 AND connection_id=$3 AND state='pending' LIMIT 1")
                 .bind(dev).bind(&owner).bind(connection_id).fetch_optional(&mut *tx).await?;
             let mut request = Value::Null;

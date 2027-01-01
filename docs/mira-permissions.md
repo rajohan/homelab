@@ -54,7 +54,7 @@ Service restart proposals still require an operator decision. A command approval
 
 ## Concrete controls
 
-PC access still requires operator selection and local consent. Browser navigation, clicking and typing require no separate website approval for requested manual work; account pauses, human takeover and stop remain effective. Saved sign-ins and file transfers retain their own controls. GitHub branch protection and code-owner approvals still apply. Deploy only a specifically authorized release through its backup, migration and verification procedure.
+Direct chats use the [selected Windows PC](mira-computer.md#chat-settings-and-stop-controls) on demand. Each run requires a matching local pairing with control enabled and an unlocked desktop. Stop ends access for that run. Browser navigation, clicking and typing require no separate website approval for requested manual work; account pauses, human takeover and stop remain effective. Saved sign-ins and file transfers retain their own controls. GitHub branch protection and code-owner approvals still apply. Deploy only a specifically authorized release through its backup, migration and verification procedure.
 
 Cancellation, stale leases, task stop, archive/deletion or revocation prevent later dispatch. A completed manual run may leave an already accepted action in its durable queue. Automatic runs retain their existing explicit policies and cannot inherit manual Chat authority. Questions and real action decisions use the attention slot on the composer; silence is never an answer.
 

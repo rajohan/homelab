@@ -35,12 +35,18 @@ struct Generation {
 struct Device {
     connection: Uuid,
     id: Uuid,
+    desktop: bool,
     directory: PathBuf,
     origin: Url,
     client: Client,
     credential: String,
 }
 impl Device {
+    fn chat_control(&self) -> bool {
+        self.desktop
+            && self.origin.as_str() == "https://computer.home.rajohan.no/"
+            && crate::installation::chat_computer(self.id)
+    }
     async fn post<T: DeserializeOwned>(&self, route: &str, body: &Value) -> Result<T> {
         let (request, response) = match route {
             "browser/poll" => (BROWSER_MAX, BROWSER_MAX),
@@ -205,6 +211,7 @@ async fn run(origin: &str) -> std::result::Result<(), WorkerFailure> {
     let device = Arc::new(Device {
         connection: binding.connection_id,
         id,
+        desktop: binding.desktop,
         directory,
         origin,
         client: client::http().map_err(|_| Failure::Unavailable)?,

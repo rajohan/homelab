@@ -128,6 +128,25 @@ const declarations = ['import type { HttpContracts } from "./http";'];
 function upper(name: string): string {
     return name.charAt(0).toUpperCase() + name.slice(1);
 }
+// Ajv embeds whole schemas in the browser. Keep descriptions in the source
+// contracts, but omit them from boolean guards. Never walk literal data.
+function omitDescriptions(schema: unknown) {
+    if (!schema || typeof schema !== "object") return;
+    if ("description" in schema && typeof schema.description === "string")
+        Reflect.deleteProperty(schema, "description");
+    for (const [key, child] of Object.entries(schema)) {
+        if (
+            ["properties", "patternProperties", "$defs", "dependentSchemas"].includes(key)
+        ) {
+            for (const entry of Object.values(child as object)) omitDescriptions(entry);
+        } else if (["oneOf", "allOf", "anyOf", "prefixItems"].includes(key)) {
+            for (const entry of child as unknown[]) omitDescriptions(entry);
+        } else if (
+            ["items", "additionalProperties", "not", "if", "then", "else"].includes(key)
+        )
+            omitDescriptions(child);
+    }
+}
 function register(guard: string, id: string, schema: unknown) {
     if (guards.has(guard)) throw new Error("Duplicate transport validator " + guard);
     if (
@@ -135,6 +154,7 @@ function register(guard: string, id: string, schema: unknown) {
         (schema === null || typeof schema !== "object" || Array.isArray(schema))
     )
         throw new Error("Invalid schema for " + id);
+    omitDescriptions(schema);
     const schemaKey = JSON.stringify(schema);
     let symbol = validatorNames.get(schemaKey);
     if (symbol === undefined) {

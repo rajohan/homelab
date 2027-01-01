@@ -136,7 +136,6 @@ enum Policy {
     ScreenObservation,
     ScreenInput,
     Tabs,
-    ScreenWait,
 }
 
 fn policy(op: &str) -> Policy {
@@ -153,7 +152,7 @@ fn policy(op: &str) -> Policy {
     match op {
         "mira_computer_observe" => Policy::ScreenObservation,
         "mira_computer_input" => Policy::ScreenInput,
-        "mira_computer_wait" => Policy::ScreenWait,
+        "mira_computer_wait" => Policy::Read,
         "mira_browser_tabs" => Policy::Tabs,
         operations::PUBLISH
         | operations::SSH
@@ -193,7 +192,6 @@ impl Policy {
         match self {
             Self::Read | Self::Report | Self::ScreenObservation => true,
             Self::Tabs => input["action"] == "list",
-            Self::ScreenWait => input.get("requestMode").is_none(),
             _ => false,
         }
     }

@@ -31,6 +31,20 @@ pub fn editor_grant_path(restore: bool) -> Result<PathBuf> {
     local_path(&path, true)?;
     Ok(path)
 }
+/// Local to the signed-in Windows user, outside the web profile and updates.
+/// The contents identify just one pairing, never a reusable credential.
+pub fn chat_computer_path() -> Result<PathBuf> {
+    let path = data_directory()?.join("chat-computer");
+    local_path(&path, true)?;
+    Ok(path)
+}
+
+pub fn chat_computer(computer: uuid::Uuid) -> bool {
+    chat_computer_path().is_ok_and(|path| {
+        fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == 36)
+            && fs::read(&path).is_ok_and(|v| v == computer.to_string().as_bytes())
+    })
+}
 pub fn data_directory() -> Result<PathBuf> {
     Ok(known_folder(&FOLDERID_LocalAppData)?
         .join("Homelab")

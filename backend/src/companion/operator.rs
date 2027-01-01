@@ -39,13 +39,6 @@ enum Scope {
     Desktop,
     Displays,
 }
-/// New invitations can target one window or the complete display layout.
-#[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub(super) enum InviteScope {
-    Window,
-    Displays,
-}
 pub(super) async fn list(
     pool: &PgPool,
     owner: &str,
@@ -73,29 +66,20 @@ pub(super) async fn request(
 ) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;
     device::lock_owner(&mut tx, owner).await?;
-    let out = reserve(&mut tx, owner, &format!("human:{owner}"), r).await?;
+    let out = reserve(&mut tx, owner, &format!("human:{owner}"), r, false).await?;
     tx.commit().await?;
     Ok(out)
 }
 
 impl Request {
-    pub(super) fn invite(
-        computer_id: Uuid,
-        computer_version: i32,
-        run_id: Uuid,
-        mode: Mode,
-        scope: InviteScope,
-    ) -> Self {
+    pub(super) fn chat(computer_id: Uuid, computer_version: i32, run_id: Uuid) -> Self {
         Self {
             computer_id,
             computer_version,
             run_id,
-            mode,
-            scope: Some(match scope {
-                InviteScope::Window => Scope::Window,
-                InviteScope::Displays => Scope::Displays,
-            }),
-            keep_open: true,
+            mode: Mode::Control,
+            scope: Some(Scope::Displays),
+            keep_open: false,
         }
     }
 }
@@ -106,6 +90,7 @@ pub(super) async fn reserve(
     owner: &str,
     actor: &str,
     r: Request,
+    automatic: bool,
 ) -> Result<Value, Error> {
     if r.computer_version < 1 {
         return Err(Error::bad("Invalid computer version."));
@@ -119,12 +104,17 @@ pub(super) async fn reserve(
         Mode::View => "view",
         Mode::Control => "control",
     };
-    let computer=sqlx::query("SELECT connection_id,expires_at,platform,companion_version FROM mira_computers WHERE id=$1 AND owner=$2 AND version=$3 AND state='paired'
+    let computer=sqlx::query("SELECT connection_id,expires_at,platform,companion_version,chat_control FROM mira_computers WHERE id=$1 AND owner=$2 AND version=$3 AND state='paired'
       AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp() FOR UPDATE").bind(r.computer_id).bind(owner).bind(r.computer_version).fetch_optional(&mut **tx).await?
       .ok_or_else(|| Error::conflict("Computer changed or is offline. Refresh before allowing access."))?;
     if !super::sharing_compatible(&computer)? {
         return Err(Error::precondition(
             "Sharing requires a Windows app matching the dashboard version.",
+        ));
+    }
+    if automatic && !computer.try_get::<bool, _>("chat_control")? {
+        return Err(Error::precondition(
+            "Select this PC and save Chat settings in the Windows app first.",
         ));
     }
     let open = sqlx::query(concat!(
@@ -141,27 +131,31 @@ pub(super) async fn reserve(
     }
     let (busy,recent):(bool,i64)=sqlx::query_as("SELECT coalesce(bool_or(state IN ('pending','active') AND (computer_id=$1 OR run_id=$2 OR (keep_open AND run_id IN
         (SELECT other.id FROM mira_runs other JOIN mira_runs requested ON requested.conversation_id=other.conversation_id AND requested.owner=other.owner
-         WHERE requested.id=$2 AND requested.owner=$3)))),false),count(*) FILTER(WHERE created_at>clock_timestamp()-interval '1 hour') FROM mira_computer_access WHERE owner=$3")
-        .bind(r.computer_id).bind(r.run_id).bind(owner).fetch_one(&mut **tx).await?;
-    if busy || recent >= 20 {
+         WHERE requested.id=$2 AND requested.owner=$3)))),false),count(*) FILTER(WHERE automatic=$4 AND created_at>clock_timestamp()-interval '1 hour') FROM mira_computer_access WHERE owner=$3")
+        .bind(r.computer_id).bind(r.run_id).bind(owner).bind(automatic).fetch_one(&mut **tx).await?;
+    if busy || recent >= if automatic { 120 } else { 20 } {
         return Err(Error::precondition(
             "Computer access is already pending or active, or its request limit was reached.",
         ));
     }
     let id = Uuid::now_v7();
     let result=sqlx::query("WITH timing AS MATERIALIZED (SELECT clock_timestamp() AS at),
-        run AS (SELECT r.lease_token, CASE WHEN $5 THEN $6::timestamptz ELSE least($6::timestamptz,timing.at+interval '5 minutes',r.started_at+nullif(r.budget_seconds,0)*interval '1 second') END AS until,
+        run AS (SELECT r.lease_token, CASE WHEN $5 THEN $6::timestamptz ELSE least($6::timestamptz,
+          timing.at+CASE WHEN $11 THEN interval '8 hours' ELSE interval '5 minutes' END,
+          r.started_at+nullif(r.budget_seconds,0)*interval '1 second') END AS until,
           timing.at,jsonb_build_array(coalesce(u.version,1),a.version,s.version,CASE WHEN a.schedule->>'event'='agentmail' THEN i.version END) AS controls
           FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner CROSS JOIN timing
           LEFT JOIN mira_switches u ON u.owner=r.owner AND u.key='autonomy' LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner
           LEFT JOIN mira_switches s ON s.owner=r.owner AND s.key='automation:'||a.id::text LEFT JOIN mira_switches i ON i.owner=r.owner AND i.key='integration:agentmail'
           WHERE r.id=$3 AND r.owner=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>timing.at
+          AND (NOT $11 OR (r.manual AND r.automation_id IS NULL AND r.task_id IS NULL AND r.ceiling_conversation_id IS NULL
+              AND c.parent_run_id IS NULL AND c.settings->>'computer'=($4::uuid)::text AND r.settings->>'computer'=($4::uuid)::text))
           AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>timing.at) AND c.deleted_at IS NULL AND c.archived_at IS NULL AND coalesce(u.enabled,true)
           AND (NOT $5 OR (r.manual AND r.automation_id IS NULL)) AND (r.automation_id IS NULL OR (a.deleted_at IS NULL AND s.enabled AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR i.enabled))) FOR SHARE OF r)
-        INSERT INTO mira_computer_access(id,owner,computer_id,computer_version,connection_id,run_id,run_lease,controls,mode,keep_open,scope,expires_at,created_at)
-        SELECT $1,$2,$4,$7,$8,$3,lease_token,controls,$9,$5,$10,until,at FROM run WHERE until>at")
+        INSERT INTO mira_computer_access(id,owner,computer_id,computer_version,connection_id,run_id,run_lease,controls,mode,keep_open,scope,expires_at,created_at,automatic)
+        SELECT $1,$2,$4,$7,$8,$3,lease_token,controls,$9,$5,$10,until,at,$11 FROM run WHERE until>at")
         .bind(id).bind(owner).bind(r.run_id).bind(r.computer_id).bind(r.keep_open).bind(computer.try_get::<DateTime<Utc>,_>("expires_at")?)
-        .bind(r.computer_version).bind(computer.try_get::<Uuid,_>("connection_id")?).bind(mode).bind(scope).execute(&mut **tx).await?;
+        .bind(r.computer_version).bind(computer.try_get::<Uuid,_>("connection_id")?).bind(mode).bind(scope).bind(automatic).execute(&mut **tx).await?;
     if result.rows_affected() != 1 {
         return Err(Error::precondition(
             "The selected run is no longer available for computer access.",

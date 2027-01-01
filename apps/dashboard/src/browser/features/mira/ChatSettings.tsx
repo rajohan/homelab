@@ -1,5 +1,6 @@
 import { FormField, QueryStatus, Select, Switch } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
+import { Monitor } from "lucide-react";
 import { useState } from "react";
 
 import { useIdentityClient } from "../../identity/IdentityClientContext";
@@ -12,6 +13,7 @@ import {
 } from "./chatDisplay";
 import { FlowField } from "./FlowField";
 import { RecallSettings } from "./RecallSettings";
+import { useChatComputer } from "./useChatComputer";
 import { type ChatSettingsProps, useChatSettings } from "./useChatSettings";
 import { MiraVoiceConnection } from "./voiceConnection";
 import { voiceModels } from "./voiceModels";
@@ -33,6 +35,8 @@ export function ChatSettings(
 ) {
     const { choices, onClose, live } = props;
     const { draft, setDraft, original, save, submit } = useChatSettings(props);
+    const pc = useChatComputer(draft.computer ?? undefined);
+    const pcChanged = draft.computer !== original.computer;
     const { agents } = choices;
     const agent = agents.data?.find((entry) => entry.id === draft.agent);
     const identity = useIdentityClient();
@@ -51,6 +55,7 @@ export function ChatSettings(
         display.showActivity !== initialDisplay.showActivity ||
         display.showFiles !== initialDisplay.showFiles;
     const settingsChanged =
+        pcChanged ||
         (draft.agent ?? "") !== (original.agent ?? "") ||
         (draft.flow ?? "") !== (original.flow ?? "") ||
         (draft.useMemory ?? true) !== (original.useMemory ?? true) ||
@@ -59,8 +64,11 @@ export function ChatSettings(
         (draft.useHistory ?? true) !== (original.useHistory ?? true) ||
         (draft.saveCalls ?? true) !== (original.saveCalls ?? true);
     const dirty = settingsChanged || displayChanged || voiceChanged;
+    // A save for another preference must never turn on PC control.
+    const enablePC = pc.canEnable && (!dirty || pcChanged);
     async function saveSettings() {
         if (settingsChanged) await submit();
+        if (enablePC) await pc.setup.mutateAsync(pc.value);
         if (displayChanged) {
             saveChatDisplay(display);
             live?.onDisplayChange(display);
@@ -72,11 +80,14 @@ export function ChatSettings(
             kind="chat"
             title="Chat settings"
             editing
-            submitLabel="Save settings"
+            submitLabel={enablePC ? "Save and enable control" : "Save settings"}
             dirty={dirty}
-            pending={save.isPending}
-            invalid={!dirty}
-            error={save.error}
+            pending={save.isPending || pc.setup.isPending}
+            invalid={
+                (!dirty && !enablePC) ||
+                (pcChanged && pc.value !== "off" && (!pc.selected || !pc.fresh))
+            }
+            error={save.error ?? pc.setup.error}
             onSave={saveSettings}
             onClose={onClose}
         >
@@ -105,6 +116,33 @@ export function ChatSettings(
                     setDraft(flow ? { ...rest, flow } : rest);
                 }}
             />
+            {pc.visible && (
+                <FormField label="Computer" description={pc.hint}>
+                    <Select
+                        value={pc.value}
+                        options={pc.options.map((option) => ({
+                            ...option,
+                            selected: (
+                                <span
+                                    className="flex min-w-0 items-center gap-1.5"
+                                    title={option.label}
+                                >
+                                    <Monitor
+                                        size={15}
+                                        className="shrink-0 text-primary-300"
+                                        aria-hidden
+                                    />
+                                    <span className="min-w-0 truncate">
+                                        {option.label}
+                                    </span>
+                                </span>
+                            ),
+                        }))}
+                        onChange={(computer) => setDraft({ ...draft, computer })}
+                        disabled={save.isPending || pc.setup.isPending}
+                    />
+                </FormField>
+            )}
             {catalog.data?.configured && (
                 <FormField label="Dictation and read-aloud model">
                     <Select

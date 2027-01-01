@@ -83,7 +83,8 @@ export function computerAccessLabel(
         (!access.keepOpen && (run?.state !== "running" || run.cancelRequested))
     )
         return "Unavailable";
-    if (access.state === "pending") return "Awaiting local approval";
+    if (access.state === "pending")
+        return access.automatic ? "Starting" : "Awaiting local approval";
     return access.mode === "view" ? "View only" : "Control";
 }
 

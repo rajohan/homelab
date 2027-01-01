@@ -148,7 +148,7 @@ pub(super) async fn connect(
     let generation = Uuid::now_v7();
     let mut tx = db.begin().await?;
     let (id, owner) = require(&mut tx, token, None).await?;
-    sqlx::query("UPDATE mira_computers SET companion_version=$2,connection_id=$3,sequence=0,last_seen_at=now(),
+    sqlx::query("UPDATE mira_computers SET companion_version=$2,connection_id=$3,sequence=0,last_seen_at=now(),chat_control=false,
         expires_at=now()+interval '30 days',connection_expires_at=clock_timestamp()+interval '45 seconds' WHERE id=$1")
         .bind(id).bind(info.version).bind(generation).execute(&mut *tx).await?;
     retire(&mut tx, &owner, id).await?;
