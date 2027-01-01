@@ -602,10 +602,11 @@ If a question is missed or the answer is unclear, use the same card in Chat.
 No tool arguments, raw results or private reasoning are forwarded as progress.
 Hanging up leaves accepted work in Chat. Use **Stop** there to cancel it.
 
-A phone icon marks spoken messages. When Live repeats a complete chat reply
-word for word with only formatting or punctuation changes, Chat marks the
-formatted reply instead of showing a second bubble. A correction, extra detail
-or follow-up stays visible. The original transcript remains searchable.
+A phone icon marks spoken messages. When Live reads a chat reply word for
+word, Chat shows one formatted reply even if a list is spoken as a sentence.
+Corrections, extra details and follow-up questions stay visible. The original
+transcript remains searchable. You can copy a completed spoken reply and
+use **Read aloud** after the call in an active chat.
 **Chat settings → Save calls as chat messages** is on by default and applies
 to new calls in that chat across devices. Saved speech is searchable history
 subject to the chat’s context settings.
