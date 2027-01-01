@@ -20,6 +20,7 @@ import { StepReference } from "./StepReference";
  */
 export function ChatMessage({
     message,
+    readBack,
     agents,
     reactions,
     onReact,
@@ -28,6 +29,7 @@ export function ChatMessage({
     today,
 }: {
     readonly message: MiraMessage;
+    readonly readBack: boolean;
     readonly agents: ReadonlyMap<string, MiraAgent>;
     /** The emoji the message was given. */
     readonly reactions: readonly MiraReaction[];
@@ -149,7 +151,7 @@ export function ChatMessage({
                                 </Badge>
                             )}
                             <span className="flex flex-wrap items-center gap-1.5 text-xs text-primary-400">
-                                {message.speechId && (
+                                {(message.speechId || readBack) && (
                                     <>
                                         <Phone size={13} aria-hidden="true" />
                                         <span className="sr-only">
