@@ -13,7 +13,12 @@ const images = new Set([
 ]);
 const unavailable = "This preview is unavailable. You can download the original file.";
 
-async function imageSource(response: Response, signal: AbortSignal) {
+/** Read a bounded response as a passive image without a persistent URL.
+ * @param response - The authenticated image response.
+ * @param signal - Cancels decoding when the view closes.
+ * @returns A data URL for an image element.
+ */
+export async function imageSource(response: Response, signal: AbortSignal) {
     const blob = await response.blob();
     signal.throwIfAborted();
     if (blob.size > httpOperations.mailAttachment.maxBytes) throw new Error(unavailable);

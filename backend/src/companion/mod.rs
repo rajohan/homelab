@@ -3,6 +3,7 @@ mod actions;
 pub(crate) mod browser;
 mod commands;
 mod consent;
+pub(crate) use consent::read as read_grant;
 mod device;
 pub(crate) mod editor;
 pub(crate) mod model;

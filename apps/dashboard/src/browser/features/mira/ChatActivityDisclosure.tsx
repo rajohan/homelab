@@ -54,29 +54,34 @@ export function ChatActivityDisclosure({
                 />
             )}
             <span
+                data-work-label=""
                 className={
                     phase
-                        ? "work-label phase-label min-w-0 truncate font-medium"
-                        : "work-label min-w-0 truncate font-medium"
+                        ? "phase-label min-w-0 truncate font-medium"
+                        : "min-w-0 truncate font-medium"
                 }
             >
                 {label}
             </span>
             {count !== undefined && (
-                <span className="work-count shrink-0 text-[0.6875rem] tabular-nums">
+                <span
+                    data-work-count=""
+                    className="shrink-0 text-[0.6875rem] tabular-nums"
+                >
                     {count}
                 </span>
             )}
             {summary && (
                 <span
                     id={id + "-summary"}
-                    className="work-summary min-w-0 flex-1 truncate text-primary-400"
+                    data-work-summary=""
+                    className="min-w-0 flex-1 truncate text-primary-400"
                 >
                     {summary}
                 </span>
             )}
             {since && (
-                <span className="work-time">
+                <span data-work-time="">
                     <Elapsed since={since} label="Started" />
                 </span>
             )}
@@ -85,7 +90,8 @@ export function ChatActivityDisclosure({
     if (!children && !controls)
         return (
             <div
-                className="work-action flex min-w-0 items-center gap-1.5 px-2 text-xs text-primary-300"
+                data-work-control=""
+                className="flex min-w-0 items-center gap-1.5 px-2 text-xs text-primary-300"
                 data-phase={phase}
                 title={info}
             >
@@ -95,7 +101,8 @@ export function ChatActivityDisclosure({
     return (
         <>
             <div
-                className="work-action flex min-w-0 items-center rounded-lg"
+                data-work-control=""
+                className="flex min-w-0 items-center rounded-lg"
                 data-jump={(open && !!onLatest) || undefined}
             >
                 <button
@@ -114,7 +121,8 @@ export function ChatActivityDisclosure({
                     {content}
                     {children && (
                         <ChevronDown
-                            className="work-chevron shrink-0 text-primary-400 group-aria-expanded/action:rotate-180 motion-safe:transition-transform"
+                            data-work-chevron=""
+                            className="shrink-0 text-primary-400 group-aria-expanded/action:rotate-180 motion-safe:transition-transform"
                             size={14}
                             aria-hidden="true"
                         />

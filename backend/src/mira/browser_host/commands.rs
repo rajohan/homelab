@@ -184,7 +184,7 @@ impl Command {
                 self.payload["method"].as_str().ok_or_else(lost)?,
             )
             .await?;
-            sqlx::query("UPDATE mira_browser_commands SET result=$5,state='completed',finished_at=clock_timestamp() WHERE id=$1 AND access_id=$2 AND process_id=$3 AND process_token=$4 AND state='claimed' AND expires_at>clock_timestamp()").bind(self.id).bind(l.access).bind(l.id).bind(l.token).bind(result).execute(&mut *tx).await?
+            sqlx::query("UPDATE mira_browser_commands SET result=$5,state='completed',finished_at=clock_timestamp() WHERE id=$1 AND access_id=$2 AND process_id=$3 AND process_token=$4 AND state='claimed' AND expires_at>clock_timestamp()").bind(self.id).bind(l.access).bind(l.id).bind(l.token).bind(&result).execute(&mut *tx).await?
         };
         if n.rows_affected() != 1 {
             return Err(lost());
@@ -197,6 +197,20 @@ impl Command {
             sqlx::query("UPDATE mira_browser_consoles SET file_frame=$2,file_frame_at=clock_timestamp() WHERE access_id=$1").bind(l.access).bind(preview).execute(&mut *tx).await?;
         }
         tx.commit().await?;
+        if !self.human
+            && let Some(image) = result.pointer("/content/content/0")
+        {
+            crate::browser::preview::remember(
+                crate::browser::preview::Binding {
+                    owner: l.owner.clone(),
+                    access: l.access,
+                    process: l.id,
+                    epoch: self.epoch,
+                    command: self.id,
+                },
+                image,
+            );
+        }
         Ok(true)
     }
 }

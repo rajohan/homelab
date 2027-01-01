@@ -162,6 +162,16 @@ pub(crate) async fn read(
     served(body)
 }
 
+/// Make one in-memory preview from a validated screenshot without opening the file store.
+pub(crate) async fn transient(bytes: &[u8]) -> Option<Vec<u8>> {
+    let _permit = DECODING.acquire().await.ok()?;
+    helper::run(&["picture", "raster"], &[bytes], 2 << 20)
+        .await
+        .ok()
+        .flatten()
+        .filter(|body| matches!(media(body), Ok("image/jpeg" | "image/png")))
+}
+
 /// The first frame of a stored image as a PNG, reduced to at most 2048 pixels on a side, for
 /// a model that cannot read the image itself. `None` when the helper cannot make it.
 pub(crate) async fn still(original: &[u8]) -> Option<Vec<u8>> {

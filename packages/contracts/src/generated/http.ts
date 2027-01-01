@@ -1076,6 +1076,9 @@ export interface HttpContracts {
         output: Size;
         query: QueryParams;
     };
+    chatObservation: {
+        input: Request;
+    };
     desktopBrowserEvent: {
         output: Event;
     };
@@ -1293,8 +1296,8 @@ export interface HttpContracts {
         output: Reply1;
     };
     proposalQuestions: {
-        input: Request;
-        output: Request1;
+        input: Request1;
+        output: Request2;
     };
     terminalEnd: {
         input: TerminalEnd;
@@ -1811,6 +1814,14 @@ export interface Size {
               width: number;
           };
 }
+export interface Request {
+    accessId: string;
+    conversationId: string;
+    expanded?: boolean | null;
+    known?: string | null;
+    runId: string;
+    source: "browser" | "computer";
+}
 export interface Event {
     action: "focusAddress" | "presentationChanged";
     protocol: 1;
@@ -2208,7 +2219,7 @@ export interface Consent {
     scopes: string[];
     username: string;
 }
-export interface Request {
+export interface Request1 {
     /**
      * Brief visible results, including units and exit status. If the operator
      * asked to defer the numbers, report only scope and outcome here.
@@ -2238,7 +2249,7 @@ export interface Request {
         }[],
     ];
 }
-export interface Request1 {
+export interface Request2 {
     /**
      * Brief visible results, including units and exit status. If the operator
      * asked to defer the numbers, report only scope and outcome here.
@@ -2569,6 +2580,14 @@ export const httpOperations = {
         },
         method: "POST",
         path: "/api/mira/browser/viewer",
+        transport: "http",
+    },
+    chatObservation: {
+        method: "POST",
+        path: "/api/mira/observation",
+        responseMediaType: ["image/png", "image/jpeg"],
+        responseStatus: [200, 202, 204],
+        revisionHeader: "x-observation-revision",
         transport: "http",
     },
     desktopBrowserEvent: { channel: "dashboard", transport: "webview" },

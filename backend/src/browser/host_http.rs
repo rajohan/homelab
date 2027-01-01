@@ -41,7 +41,7 @@ pub(super) async fn post(
     }
     Ok(response)
 }
-async fn request(
+pub(super) async fn request(
     host: Uuid,
     path: &'static str,
     body: Value,

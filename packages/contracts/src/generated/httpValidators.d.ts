@@ -544,6 +544,13 @@ export declare const browserViewerViewport: {
     readonly checkOutput: typeof checkBrowserViewerViewportOutput;
     readonly checkQuery: typeof checkBrowserViewerViewportQuery;
 };
+export declare function checkChatObservationInput(
+    value: unknown
+): value is HttpContracts["chatObservation"]["input"];
+export declare const chatObservation: {
+    readonly name: "chatObservation";
+    readonly checkInput: typeof checkChatObservationInput;
+};
 export declare function checkDesktopBrowserEventOutput(
     value: unknown
 ): value is HttpContracts["desktopBrowserEvent"]["output"];

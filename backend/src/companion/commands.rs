@@ -259,12 +259,29 @@ pub(super) async fn finish(
         }
         let observed=result(&action,&f.result)?;
         if f.result["effect"]!="unknown"{accepted=sqlx::query("UPDATE mira_computer_commands SET state='completed',result=$1,observation_id=$2,finished_at=clock_timestamp() WHERE id=$3 AND state='claimed' AND expires_at>clock_timestamp()")
-            .bind(f.result).bind(observed).bind(f.command_id).execute(&mut *tx).await?.rows_affected()==1;}
+            .bind(&f.result).bind(observed).bind(f.command_id).execute(&mut *tx).await?.rows_affected()==1;}
         if !accepted{retire(&mut tx,&owner,b.access_id).await?;}
     }
     if accepted {
         super::wake::signal(&mut tx, f.command_id).await?;
     }
     tx.commit().await?;
+    if accepted
+        && let Some(image) = f
+            .result
+            .pointer("/content/0")
+            .or_else(|| f.result.pointer("/observation/content/0"))
+    {
+        crate::browser::preview::remember(
+            crate::browser::preview::Binding {
+                owner,
+                access: b.access_id,
+                process: b.connection_id,
+                epoch: b.target_id,
+                command: f.command_id,
+            },
+            image,
+        );
+    }
     Ok(json!({"commandId":f.command_id,"accepted":accepted}))
 }

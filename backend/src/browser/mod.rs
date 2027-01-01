@@ -13,6 +13,7 @@ pub(crate) mod live;
 pub(crate) mod model;
 pub(crate) mod observation;
 pub(crate) mod output;
+pub(crate) mod preview;
 pub(crate) use output::output_schema;
 mod profiles;
 mod readiness;

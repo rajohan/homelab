@@ -323,6 +323,15 @@ pub(super) async fn dashboard(
     commands::enqueue(pool, &who.owner, c, None).await
 }
 
+/// Suppress passive previews during any sign-in's verification prompt.
+pub(super) fn verifying(id: Uuid) -> bool {
+    slot(id, false).is_some_and(|s| {
+        s.window.try_lock().map_or(true, |mut handle| {
+            handle.as_mut().is_some_and(|w| w.pending().is_some())
+        })
+    })
+}
+
 pub(super) async fn pending(
     who: &Browser,
     id: Uuid,

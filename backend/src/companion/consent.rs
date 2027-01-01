@@ -37,7 +37,7 @@ pub(super) struct Id {
     pub(super) id: Uuid,
 }
 
-pub(super) async fn read(
+pub(crate) async fn read(
     db: &mut PgConnection,
     owner: &str,
     id: Uuid,
