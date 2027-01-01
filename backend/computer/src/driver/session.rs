@@ -221,7 +221,7 @@ impl Session {
             }
         }
         let manifest = json!({"version":3,"expires_after":"5m","idle_timeout":"1m","allow":{"tools":tools},"resources":resource});
-        Ok(Self {
+        let mut session = Self {
             driver: BoundedDriver::open(&manifest, 300)?,
             grant,
             target,
@@ -230,7 +230,15 @@ impl Session {
             process,
             review: false,
             halted: false,
-        })
+        };
+        // Consent is active. Prepare the private graphics device while the
+        // first command travels. Only observe can request an actual frame.
+        if let Grant::Window(w) = &session.grant
+            && !session.shape(w)?.minimized
+        {
+            capture::Helper::ensure(&mut session.capture, w)?;
+        }
+        Ok(session)
     }
     pub(super) fn close(&mut self) -> Result<()> {
         self.capture = None;
@@ -570,9 +578,8 @@ impl Session {
     ) -> Result<Option<Observation>> {
         let (tree, frame) = if let Some(bound) = fast {
             let tree = self.tree(w, stop)?;
-            // A retained helper has already captured this exact held process.
             if tree.trusted
-                && (helper.is_some() || self.started(w))
+                && self.started(w)
                 && self.binding().is_some_and(|now| now == *bound)
             {
                 return Ok(Some(Observation {
@@ -630,8 +637,11 @@ impl Session {
                 && let Some(items) = tree["elements"].as_array()
             {
                 let prefix = format!("{snapshot}:");
-                // A list at the requested limit may be truncated.
-                trusted = items.len() < 200;
+                // The accessibility walk can stop on time or depth before
+                // it reaches the element cap. Keep the image in those cases.
+                trusted = tree["elements_complete"] == true
+                    && tree["truncated"] == false
+                    && items.len() < 200;
                 for item in items.iter().take(200) {
                     let enabled = item["enabled"] == true;
                     let Some(token) = item["element_token"]
