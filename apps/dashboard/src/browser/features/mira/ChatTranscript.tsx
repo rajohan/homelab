@@ -16,6 +16,7 @@ import {
     useSyncExternalStore,
 } from "react";
 
+import { groupReadbacks } from "./call/callReadbacks";
 import type { LiveCall } from "./call/liveCall";
 import { ChatMessage } from "./ChatMessage";
 
@@ -215,11 +216,15 @@ export function ChatTranscript({
         resize.observe(body);
         return () => resize.disconnect();
     }, []);
-    const shown = messages.filter(
-        (message) =>
-            message.role === "user" ||
-            message.content.trim() ||
-            message.attachmentIds.length > 0
+    const { shown, spoken } = groupReadbacks(
+        messages.filter(
+            (message) =>
+                message.role === "user" ||
+                message.content.trim() ||
+                message.attachmentIds.length > 0
+        ),
+        reactions,
+        focus
     );
     const newest = shown.at(-1)?.id;
     const endInView = useEffectEvent((inView: boolean) => onEndInView?.(inView));
@@ -362,6 +367,7 @@ export function ChatTranscript({
                             <ChatMessage
                                 agents={byName}
                                 message={message}
+                                readBack={spoken.has(message.id)}
                                 reactions={reactions.get(message.id) ?? NO_REACTIONS}
                                 onReact={
                                     message.speechId && message.state === "streaming"

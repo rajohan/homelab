@@ -573,7 +573,10 @@ as questions arise during work, without waiting for an explicit request to searc
 Searching other conversations requires
 history to be enabled on both sides. Memory and Knowledge follow the chat's context
 settings. A client delegation uses
-recent caller words from the input transcript. It follows the chat's model, partner,
+recent caller words from the input transcript. Live allows extra time for short
+pauses. If speech recognition joins terms in a status question, Mira can report
+separate totals from the same authorized observation or ask for clarification.
+It follows the chat's model, partner,
 fallback, specialist and permission settings. External actions such as sending mail
 require a one-use decision even in channels, task chats and delegated work.
 Mira asks one question at a time. Both tap and voice use the chat's pending
@@ -599,7 +602,10 @@ If a question is missed or the answer is unclear, use the same card in Chat.
 No tool arguments, raw results or private reasoning are forwarded as progress.
 Hanging up leaves accepted work in Chat. Use **Stop** there to cancel it.
 
-Each speaker's words appear as a text message marked with a phone icon.
+A phone icon marks spoken messages. When Live repeats a complete chat reply
+word for word with only formatting or punctuation changes, Chat marks the
+formatted reply instead of showing a second bubble. A correction, extra detail
+or follow-up stays visible. The original transcript remains searchable.
 **Chat settings → Save calls as chat messages** is on by default and applies
 to new calls in that chat across devices. Saved speech is searchable history
 subject to the chat’s context settings.
