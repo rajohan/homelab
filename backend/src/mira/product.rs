@@ -176,17 +176,7 @@ async fn write_reviewed(
     } else if op == "mira_workspace_show" {
         conversations::show(&mut tx, run, receipt, input.clone()).await?
     } else if op == "mira_reports_create" {
-        if kind.as_deref() == Some("memory")
-            && (input["kind"] != "other" || !input["taskId"].is_null())
-        {
-            return Err(Error::bad("Save an upkeep report without a linked task."));
-        }
-        if let Some(kind) = kind.as_deref()
-            && matches!(kind, "brief" | "summary")
-            && (input["kind"] != kind || !input["taskId"].is_null())
-        {
-            return Err(Error::bad("Save this automation's own scheduled report."));
-        }
+        let report = report_input(kind.as_deref(), input.clone())?;
         if kind.is_some()
             && let Some(task) = task
             && !super::executor::task::trigger_current(&mut tx, owner, task, run.id())
@@ -196,7 +186,7 @@ async fn write_reviewed(
                 "The task changed before the report was saved.",
             ));
         }
-        reports::create_in(&mut tx, owner, input.clone(), Some(run.id())).await?
+        reports::create_in(&mut tx, owner, report, Some(run.id())).await?
     } else {
         let result = apply(&mut tx, owner, op, input.clone()).await?;
         if matches!(op, "mira_memory_create" | "mira_memory_update") {
@@ -233,6 +223,28 @@ async fn write_reviewed(
         )?;
     }
     Ok(result)
+}
+
+fn report_input(automation: Option<&str>, mut input: Value) -> Result<Value, Error> {
+    match automation {
+        Some("memory") => {
+            if !input["taskId"].is_null() {
+                return Err(Error::bad("Omit taskId when reporting memory changes."));
+            }
+            // Existing schedules ask for a summary. Keep it out of scheduled summaries.
+            match input["kind"].as_str() {
+                Some("other" | "summary") => input["kind"] = json!("other"),
+                _ => return Err(Error::bad("Use kind=other for a memory report.")),
+            }
+        }
+        Some(kind @ ("brief" | "summary"))
+            if input["kind"] != kind || !input["taskId"].is_null() =>
+        {
+            return Err(Error::bad("Save this automation's own scheduled report."));
+        }
+        _ => {}
+    }
+    Ok(input)
 }
 
 async fn apply(
