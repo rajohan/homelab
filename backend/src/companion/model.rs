@@ -274,6 +274,9 @@ async fn enqueue(
         grant.try_get("scope")?,
         grant.try_get("automatic")?,
     ) {
+        if let Operation::Input(input) = op {
+            input.check_arguments().map_err(Error::bad)?;
+        }
         return Err(Error::forbidden(
             "This action is not available for the shared surface.",
         ));

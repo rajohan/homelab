@@ -250,7 +250,7 @@ impl Operation {
                     });
             }
         };
-        input.fits(8192, 8192)
+        input.check_arguments().is_ok()
             && (input.guide()
                 || mode == "control"
                     && match input {
@@ -266,6 +266,29 @@ impl Operation {
     }
 }
 impl Input {
+    // Validate against the largest possible frame before dispatch. The PC
+    // still checks the exact frame, token membership and local permissions.
+    pub(super) fn check_arguments(&self) -> Result<(), &'static str> {
+        if self.fits(8192, 8192) {
+            return Ok(());
+        }
+        Err(match self {
+            Self::Type {
+                element_token: Some(token),
+                ..
+            } if !text_field(token) => {
+                "No input sent. For background typing, copy the exact text_field token from a fresh elementsOnly observation. Omit elementToken for foreground typing."
+            }
+            Self::Type { .. } => "No input sent. Use 1 to 4096 UTF-16 units without NUL.",
+            Self::ClickElement { .. } => {
+                "No click sent. Use a clickable control token from a fresh observation. A text_field token is for type only."
+            }
+            _ => {
+                "No input sent. Check gesture parameters and coordinates against a fresh observation."
+            }
+        })
+    }
+
     pub fn observation(&self) -> Uuid {
         match self {
             Self::Click { observation_id, .. }
