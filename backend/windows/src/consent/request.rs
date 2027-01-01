@@ -226,24 +226,29 @@ impl State {
                     .map(|window| (Uuid::new_v4(), window))
                     .collect();
                 self.choices_until = Instant::now() + Duration::from_secs(60);
+                let front = unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow()
+                } as usize;
                 let windows: Vec<_> = self
                     .choices
                     .iter()
                     .map(|(id, w)| {
                         let name =
                             w.exe.file_name().unwrap_or_default().to_string_lossy();
-                        let label: String = format!("{name} · {}", w.title.trim())
-                            .chars()
-                            .filter(|c| !c.is_control())
-                            .take(64)
-                            .collect();
+                        let prefix = if w.hwnd == front { "[Foreground] " } else { "" };
+                        let label: String =
+                            format!("{prefix}{name} · {}", w.title.trim())
+                                .chars()
+                                .filter(|c| !c.is_control())
+                                .take(64)
+                                .collect();
                         json!({"id":id,"label":label})
                     })
                     .collect();
                 self.check()?;
                 Ok(json!({"windows":windows}))
             }
-            Some("window") => {
+            Some("window" | "foreground") => {
                 keys(params, &["kind", "id"])?;
                 let id: Uuid = serde_json::from_value(params["id"].clone())?;
                 if Instant::now() >= self.choices_until {
@@ -256,11 +261,16 @@ impl State {
                 else {
                     return Ok(json!({"unavailable":"window"}));
                 };
+                if params["kind"] == "foreground"
+                    && crate::worker::layout::visible_window(w.hwnd as _).is_none()
+                {
+                    return Ok(json!({"unavailable":"window"}));
+                }
                 self.windows = vec![w.clone()];
                 self.selected = Some(0);
-                self.background = true;
+                self.background = params["kind"] == "window";
                 self.check()?;
-                Ok(window_target(w, true))
+                Ok(window_target(w, self.background))
             }
             Some("desktop") => {
                 keys(params, &["kind"])?;

@@ -233,8 +233,12 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
                 drop(mark.take());
                 state.chat_target(&request.params)?
             } else {
-                drop(mark.take());
-                mark = guide::Guide::show(&state, &request.method, request.params);
+                mark = guide::Guide::show(
+                    &state,
+                    &request.method,
+                    request.params,
+                    mark.as_ref(),
+                );
                 json!({"effect":if mark.is_some() {"confirmed"}else{"refused"}})
             };
             life.send(&json!({"id":request.id,"result":result}))?;
@@ -257,7 +261,11 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
             }
             next = now + Duration::from_millis(250);
         }
-        let wait_ms = if mark.is_some() { 12 } else { 80 };
+        let wait_ms = if mark.as_ref().is_some_and(guide::Guide::animating) {
+            8
+        } else {
+            80
+        };
         // Always service Stop, lock and session notifications before requests.
         unsafe {
             MsgWaitForMultipleObjectsEx(

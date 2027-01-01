@@ -7,35 +7,47 @@ fn color(rgb: u32, opacity: f32) -> u32 {
     (a << 24) | channel(16) | channel(8) | channel(0)
 }
 
-fn triangle(p: (f32, f32), a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
-    let edge = |(x, y): (f32, f32), (u, v): (f32, f32)| {
-        ((u - x) * (p.1 - y) - (v - y) * (p.0 - x)) / (u - x).hypot(v - y)
-    };
-    edge(a, b).min(edge(b, c)).min(edge(c, a))
+/// Distance to the four finite edges keeps the outline round at the tip and notch.
+fn pointer(x: f32, y: f32) -> f32 {
+    let mut inside = false;
+    let mut d2 = f32::MAX;
+    let (mut a, mut b) = (0., 0.);
+    for (u, v) in [(18., 13.), (8., 14.), (2., 23.), (0., 0.)] {
+        let (dx, dy) = (u - a, v - b);
+        if (b > y) != (v > y) && x < a + (y - b) * dx / dy {
+            inside = !inside;
+        }
+        let t = (((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+        d2 = d2.min((x - a - t * dx).powi(2) + (y - b - t * dy).powi(2));
+        (a, b) = (u, v);
+    }
+    if inside { -d2.sqrt() } else { d2.sqrt() }
 }
 
 pub(super) fn cursor(pixels: &mut [u32], size: SIZE, scale: f32, t: f32) {
-    let phase = (t * 1.5) % 1.;
+    let phase = (t * 2.).min(1.);
     let radius = 9. + phase * 13.;
-    let rise = (1. - (t * 6.).min(1.)).powi(3) * 6.;
     for (i, v) in pixels.iter_mut().enumerate() {
         let x = (i % size.cx as usize) as f32 / scale - 24.;
         let y = (i / size.cx as usize) as f32 / scale - 24.;
         let d = x.hypot(y);
-        let p = (x - rise * 0.6, y - rise);
-        // Split the pointer at its notch. The tip settles at the requested pixel.
-        let arrow = triangle(p, (0., 0.), (19., 14.), (8., 15.)).max(triangle(
-            p,
-            (0., 0.),
-            (8., 15.),
-            (2., 24.),
-        ));
-        *v = if arrow > -0.4 {
-            color(0x2874ef, 1.)
-        } else if arrow > -2. {
-            color(0xf5f9ff, (-arrow * 3.).min((arrow + 2.) * scale))
-        } else if arrow > -3.6 {
-            color(0x071227, 0.55 * (arrow + 3.6))
+        // Leave the right side of the hotspot free for the Windows pointer.
+        let edge = pointer(-x - 1., y - 1.);
+        *v = if edge < 1.5 {
+            let light = ((edge - 0.5) * scale + 0.5).clamp(0., 1.);
+            let mix =
+                |blue: f32, white: f32| (blue + light * (white - blue)).round() as u32;
+            color(
+                mix(40., 245.) << 16 | mix(116., 249.) << 8 | mix(239., 255.),
+                1.,
+            )
+        } else if edge < 3. {
+            let shadow = ((edge - 2.) * scale + 0.5).clamp(0., 1.);
+            let light = (1. - shadow) * 255.;
+            color(
+                (light as u32) * 0x010101,
+                (3. - edge).min(1.) * (1. - 0.4 * shadow),
+            )
         } else {
             let ring = (1.5 - (radius - d).abs()).clamp(0., 1.) * (1. - phase) * 0.95;
             color(0x5bafff, ring + (1. - d / 23.).max(0.) * 0.35)

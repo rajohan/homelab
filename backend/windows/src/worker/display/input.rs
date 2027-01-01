@@ -1,10 +1,10 @@
-//! Foreground gestures for an authorized all-displays control grant.
+//! Foreground gestures for an authorized window or display layout.
 //!
 //! Each gesture is planned completely, rechecked against the state its frame was captured
 //! with, and then injected by one `SendInput` call that includes every release.
 use super::super::{
     identity::{self, Identity},
-    layout::Layout,
+    layout::{Layout, Rect, visible_window},
     protocol::{self, Result},
 };
 use serde_json::Value;
@@ -162,6 +162,7 @@ pub(super) struct Stamp {
     /// Absent while the shell, or nothing, is in the foreground.
     window: Option<Identity>,
     scene: Scene,
+    scoped: Option<Rect>,
 }
 impl Stamp {
     /// Returns nothing while an elevated, consent or unidentifiable window has the foreground.
@@ -183,7 +184,22 @@ impl Stamp {
             control: focused_control(),
             window,
             scene: Scene::read(foreground)?,
+            scoped: None,
         })
+    }
+    pub(super) fn for_window(id: &Identity) -> Option<Self> {
+        if unsafe { GetForegroundWindow() as usize } != id.hwnd {
+            return None;
+        }
+        let mut stamp = Self::read()?;
+        if !stamp.window.as_ref()?.same(id) {
+            return None;
+        }
+        stamp.scoped = Some(visible_window(id.hwnd as HWND)?);
+        Some(stamp)
+    }
+    pub(super) fn bounds(&self) -> Option<Rect> {
+        self.scoped
     }
     pub(super) fn current(&self) -> bool {
         self.window.as_ref().is_none_or(Identity::current) && self.quiet()
@@ -192,12 +208,19 @@ impl Stamp {
     fn quiet(&self) -> bool {
         let foreground = unsafe { GetForegroundWindow() } as usize;
         foreground == self.foreground
+            && self
+                .scoped
+                .is_none_or(|r| visible_window(foreground as HWND) == Some(r))
             && !HELD.into_iter().any(|k| unsafe { GetAsyncKeyState(k) } < 0)
             && last_input() == Some(self.tick)
     }
     fn focused(&self) -> bool {
         self.window.is_some()
-            && self.control.is_some()
+            && self.control.is_some_and(|control| {
+                self.scoped.is_none()
+                    || unsafe { GetAncestor(control as HWND, GA_ROOT) as usize }
+                        == self.foreground
+            })
             && self.control == focused_control()
     }
 }
@@ -304,6 +327,7 @@ impl Aim {
                 // A clipped cursor would land, and press, somewhere other than the target.
                 let mut clip = RECT::default();
                 *hwnd != 0
+                    && (stamp.scoped.is_none() || *hwnd == stamp.foreground)
                     && unsafe { GetClipCursor(&mut clip) } != 0
                     && Scene::read(stamp.foreground as HWND)
                         .is_some_and(|live| stamp.scene.holds(&live, points, *hwnd))
@@ -351,12 +375,7 @@ fn drag_path(layout: &Layout, from: POINT, to: POINT, hwnd: usize) -> Option<Vec
             y: axis(from.y, to.y),
         }
     };
-    let visible = |p: POINT| {
-        layout
-            .monitors
-            .iter()
-            .any(|m| (m.x..m.x + m.w).contains(&p.x) && (m.y..m.y + m.h).contains(&p.y))
-    };
+    let visible = |p| layout.contains(p);
     if !(0..=span).map(at).all(|p| visible(p) && root_at(p) == hwnd) {
         return None;
     }
@@ -373,6 +392,12 @@ fn plan(
     let point = |x: &str, y: &str| {
         let axis = |k: &str| args[k].as_i64().and_then(|v| i32::try_from(v).ok());
         let pixel = (axis(x)?, axis(y)?);
+        if let Some(area) = stamp.scoped {
+            let p = area.map_pixel(pixel, frame)?;
+            return layout
+                .contains(p)
+                .then_some(((p.x - area.x, p.y - area.y), p));
+        }
         Some((pixel, layout.map(pixel, frame)?))
     };
     let foreground = stamp.window.as_ref().map(|w| w.hwnd);

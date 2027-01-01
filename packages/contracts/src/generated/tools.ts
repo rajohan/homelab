@@ -990,6 +990,13 @@ export type ComputerTarget =
           kind: "window";
       }
     /**
+     * Work visually in this window only, while it has foreground focus.
+     */
+    | {
+          id: string;
+          kind: "foreground";
+      }
+    /**
      * Return explicitly to foreground control of the shared displays.
      */
     | {

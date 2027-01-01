@@ -56,7 +56,12 @@ pub fn run() -> Result<i32> {
             "mira-computer-worker-host.exe",
             vec!["--display-driver".to_owned()],
         ),
-        [v] if v == "--display-driver" => return display::run().map(|()| 0),
+        [v] if v == "--window" => (
+            "mira-computer-worker-host.exe",
+            vec!["--window-driver".to_owned()],
+        ),
+        [v] if v == "--display-driver" => return display::run(false).map(|()| 0),
+        [v] if v == "--window-driver" => return display::run(true).map(|()| 0),
         _ => return Ok(1),
     };
     let exe = crate::installation::package_file(name)?;

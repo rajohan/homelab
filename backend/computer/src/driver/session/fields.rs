@@ -100,8 +100,14 @@ impl Fields {
                     continue;
                 };
                 let token = Uuid::new_v4().simple().to_string();
+                let label = if state.label.is_empty() {
+                    format!("Text field {}", fields.items.len() + 1)
+                } else {
+                    state.label.clone()
+                };
                 controls.push(
-                    json!({"role":"text_field", "token":token, "label":state.label}),
+                    json!({"role":"text_field", "token":token, "label":label,
+                      "pointer":[state.rect[0].midpoint(state.rect[2]),state.rect[1].midpoint(state.rect[3])]}),
                 );
                 fields.items.push(Field {
                     token,
@@ -159,7 +165,7 @@ impl Fields {
             }
             let name = element.CurrentName().ok()?;
             let label = if name == value || name.is_empty() || name.len() > 128 {
-                format!("Text field at {}, {}", r.left, r.top)
+                String::new()
             } else {
                 String::from_utf16(&name)
                     .ok()?

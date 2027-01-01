@@ -1,0 +1,119 @@
+//! A foreground window never uses a desktop DC, even for the pre-click check.
+use super::{Observation, Rect, Result, Tiles, input, protocol, tiles};
+use crate::{
+    capture::{Frame, WindowCapture, image},
+    worker::identity::{self, Identity},
+};
+use serde_json::Value;
+use std::time::Instant;
+
+pub(super) struct Window {
+    id: Identity,
+    capture: WindowCapture,
+}
+impl Window {
+    pub fn open(grant: &Value) -> Result<Self> {
+        protocol::keys(
+            grant,
+            &[
+                "mode",
+                "scope",
+                "delivery",
+                "visualWindow",
+                "pid",
+                "windowId",
+                "startedAt",
+                "executable",
+            ],
+        )?;
+        let hwnd: usize = grant["windowId"]
+            .as_str()
+            .ok_or("Missing window")?
+            .parse()?;
+        let id = identity::get(hwnd as _)?;
+        if grant["scope"] != "window"
+            || grant["mode"] != "control"
+            || grant["delivery"] != "foreground"
+            || grant["visualWindow"] != true
+            || grant["pid"] != id.pid
+            || grant["startedAt"].as_str().and_then(|s| s.parse().ok())
+                != Some(id.started)
+            || grant["executable"]
+                .as_str()
+                .is_none_or(|exe| id.exe != std::path::Path::new(exe))
+        {
+            return Err("Invalid window grant".into());
+        }
+        let capture = WindowCapture::open(id.pid, id.hwnd, id.started)?;
+        Ok(Self { id, capture })
+    }
+    fn read(&self, stamp: &input::Stamp) -> Result<Option<Frame>> {
+        if !stamp.current() {
+            return Ok(None);
+        }
+        let captured = self.capture.read();
+        if !stamp.current() {
+            return Ok(None);
+        }
+        let Some(frame) = captured? else {
+            return Ok(None);
+        };
+        let area = Rect {
+            x: frame.left,
+            y: frame.top,
+            w: frame.width as i32,
+            h: frame.height as i32,
+        };
+        Ok((stamp.bounds() == Some(area)).then_some(frame))
+    }
+    pub fn observe(&self) -> Result<Option<(Observation, Vec<u8>)>> {
+        let Some(stamp) = input::Stamp::for_window(&self.id) else {
+            return Ok(None);
+        };
+        let Some(frame) = self.read(&stamp)? else {
+            return Ok(None);
+        };
+        let Some((jpg, w, h)) = image::encode_frame(
+            &frame.pixels,
+            frame.width,
+            frame.height,
+            true,
+            1_500_000,
+            true,
+        )?
+        else {
+            return Err("Window frame too large".into());
+        };
+        let tiles = Tiles::new(&frame.pixels, frame.width as usize);
+        if !stamp.current() {
+            return Ok(None);
+        }
+        Ok(Some((
+            Observation {
+                when: Instant::now(),
+                frame: (w as i32, h as i32),
+                control: Some((stamp, tiles)),
+            },
+            jpg,
+        )))
+    }
+    pub fn unchanged(
+        &self,
+        stamp: &input::Stamp,
+        tiles: &Tiles,
+        targets: &[(i32, i32)],
+    ) -> bool {
+        if targets.is_empty() {
+            return stamp.current();
+        }
+        let Ok(Some(frame)) = self.read(stamp) else {
+            return false;
+        };
+        let dim = (frame.width as i32, frame.height as i32);
+        targets.iter().all(|&p| {
+            tiles::region(p, dim).is_some_and(|area| {
+                tiles.matches_frame(&frame.pixels, frame.width as usize, area)
+            })
+        })
+    }
+}

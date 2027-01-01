@@ -70,20 +70,24 @@ The Windows computer worker loads the official CUA Driver DLL through its public
 
 ## Window authority and observations
 
-In direct chat Mira can choose a window on the selected PC for background work
-or explicitly switch to all displays for foreground input. With a manual
-invitation the local operator selects the target and delivery mode. The host
-binds a window to its executable, PID, process creation time and native handle.
-The SDK manifest restricts that worker to the executable with desktop capture
-off. Windows within one application can contain multiple tabs. Use browser
+In direct chat Mira starts with window choices on the selected PC. She can
+use controls in the background, or work visually in one focused window.
+Only an explicit desktop target captures all displays. A manual invitation
+uses the target and delivery mode the operator selected. Each window is bound
+to its executable, PID, process creation time and native handle. The SDK
+manifest restricts the control tree to the executable and disables desktop
+capture. Windows within one application can contain multiple tabs. Use browser
 sharing for origin isolation. View mode accepts guidance but no input.
 
 The paired companion checks the current owner/run lease, local stop, pauses, connection generation and interactive OS desktop state before each call and before returning results. The driver's `desktopUnlocked` and `desktopCaptureAuthorized` fields report capture permission, **not** Windows lock state. A paired Windows companion must run in the user's interactive session and supply an independently qualified lock/sleep/disconnect check.
 
 An observation expires after one minute and permits at most one input. A new
 observation invalidates the previous one. Overlapping calls are refused.
-Single-window observations include bounded controls and set `coordinateInput`
-to false. A clickable token and a text field token have different formats and
+Control trees set `coordinateInput` to false. A focused visual window uses
+Windows Graphics Capture for the selected window alone. Gestures are mapped
+from the returned frame into its visible bounds. The worker checks focus,
+operator activity, window placement, hit targets and the pixels around each
+press or release. Losing focus or moving the window invalidates input. A clickable token and a text field token have different formats and
 cannot substitute for each other. Screen content and labels are untrusted.
 An incomplete tree needs a fresh image. PNG and JPEG frames pass the same
 size, signature and dimension checks as the runtime image transport.
@@ -399,12 +403,15 @@ Manual runs expose `mira_computer_observe` and `mira_computer_input` through the
 
 In direct chat, `target: {"kind":"windows"}` returns up to 64 short window
 labels and random IDs valid for one minute. This list grants no input.
-Pass `target: {"kind":"window","id":"…"}` for a background window or
-`target: {"kind":"desktop"}` for the foreground. Omit the target to stay
-on the selected surface. Switching discards previous controls, comparisons
-and observations. An unavailable target never redirects to the foreground.
+Use `target: {"kind":"window","id":"…"}` for direct controls. If an
+app needs keyboard input or gestures, use `target: {"kind":"foreground","id":"…"}`
+with the window marked `[Foreground]`. This selection never raises a window.
+Select `target: {"kind":"desktop"}` only for work that needs the desktop or
+multiple windows. Omitting the target keeps the current selection. Switching
+invalidates previous controls, comparisons and observations. An unavailable
+window never redirects to the desktop.
 
-For a window, `elementsOnly` prefers a complete accessibility tree over pixels.
+For direct controls, `elementsOnly` prefers a complete accessibility tree.
 On an automatically enabled PC it also looks for writable Windows UI Automation
 edit fields. Use `type` with the current `text_field` token to replace a field's
 whole value. The worker checks the same control, process, label, bounds and a
@@ -412,14 +419,16 @@ local digest of the previous value immediately before writing. Password,
 disabled, read-only and offscreen fields are excluded. A field token never
 sends keyboard input. The worker verifies the result by reading back the value.
 
-Both `point` and `highlight` consume a visual observation. They draw a temporary
-click-through marker on the PC without moving the mouse, taking focus or sending
-input. Guidance also works during viewing. A window must be visible in front to
-receive a marker.
+Both `point` and `highlight` consume a visual observation. They draw a
+click-through guide without moving the mouse, taking focus or sending input.
+Highlights and view-only guides fade. During control, Mira's blue pointer
+stays between gestures. The PC can place it on visible controls from their
+local accessibility bounds. These coordinates never enter the tool result.
+A covered target hides the pointer. Stopping the session removes it.
 
 After confirmed or unverified input, the companion checks permission again and
-can return the updated surface in the same result. Check it before deciding what
-to do next. A new frame describes what was visible at that instant. A slow app
+can return the updated surface in the same result. Inspect the visible outcome.
+If the result is unclear, observe the same target again before reporting it. A new frame describes what was visible at that instant. A slow app
 may still be loading. A refused action needs a fresh observation. A partial or
 unknown delivery must never be replayed automatically.
 
@@ -752,9 +761,9 @@ Unconfirmed cleanup and interrupted input remain terminal. Stop and expiry
 block another automatic start in the same run. A new PC or a follow-up
 message from a different device cannot switch the chat's selected PC.
 
-Window clicks use the SDK's `ClickPosition.Element` interface. The worker
-accepts only clickable tokens from its latest usable tree. Custom canvas
-controls need display sharing for coordinate clicks. Background actions
+Direct control clicks use the SDK's `ClickPosition.Element` interface.
+The worker accepts only clickable tokens from its latest usable tree.
+Custom canvases can use focused single-window gestures. Background actions
 check the window's identity, focus and geometry. Using another window does
 not stop the session. If the selected window comes forward during an action,
 inspect the new state before proceeding. An unexplained switch or unknown
@@ -768,9 +777,12 @@ and [CreateFreeThreaded](https://learn.microsoft.com/en-us/uwp/api/windows.graph
 
 Ask Mira to show where to click or work in an app. In direct chat she can
 work in a background window using accessible buttons and editable fields
-while you use another app. Apps without suitable controls need foreground
-access for keyboard and mouse input. This can expose all displays, including
-other visible apps and notifications. Camera and screen sharing in a call are
+while you use another app. The blue pointer is independent of your mouse.
+For apps that require native gestures Mira can work inside one focused window.
+Windows mouse input can move the system pointer. Switching apps or using
+the mouse can interrupt a foreground gesture without ending the session.
+Desktop tasks can expose all displays, including other apps and notifications.
+Camera and screen sharing in a call are
 independent of PC control.
 
 A manual window invitation allows background clicks or foreground input

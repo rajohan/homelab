@@ -55,6 +55,17 @@ impl Tiles {
         Self { cols, hashes }
     }
 
+    /// A window is re-captured in full. Hash only the tiles around the input.
+    pub(super) fn matches_frame(&self, pixels: &[u8], width: usize, area: Rect) -> bool {
+        let x = area.x as usize / SIDE;
+        let y = area.y as usize / SIDE;
+        (y..y + (area.h as usize).div_ceil(SIDE)).all(|row| {
+            (x..x + (area.w as usize).div_ceil(SIDE)).all(|col| {
+                self.hashes.get(row * self.cols + col)
+                    == Some(&fingerprint(pixels, width, col, row))
+            })
+        })
+    }
     pub(super) fn matches(&self, pixels: &[u8], area: Rect) -> bool {
         let origin = area.y as usize / SIDE * self.cols + area.x as usize / SIDE;
         let width = area.w as usize;

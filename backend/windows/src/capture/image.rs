@@ -16,6 +16,19 @@ pub(crate) fn encode(
     jpeg: bool,
     budget: usize,
 ) -> Result<Option<Vec<u8>>> {
+    Ok(encode_frame(pixels, w, h, jpeg, budget, false)?.map(|(bytes, _, _)| bytes))
+}
+
+/// Desktop callers own their scaling. A captured window can use WIC's
+/// downscaler as long as the worker maps input against the encoded size.
+pub(crate) fn encode_frame(
+    pixels: &[u8],
+    w: u32,
+    h: u32,
+    jpeg: bool,
+    budget: usize,
+    resize_jpeg: bool,
+) -> Result<Option<(Vec<u8>, u32, u32)>> {
     let factory: IWICImagingFactory = unsafe {
         CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?
     };
@@ -92,8 +105,8 @@ pub(crate) fn encode(
     };
     let native = src.cast::<IWICBitmapSource>()?;
     let original = encode(&native, w, h)?;
-    if jpeg || original.is_some() {
-        return Ok(original);
+    if jpeg && !resize_jpeg || original.is_some() {
+        return Ok(original.map(|bytes| (bytes, w, h)));
     }
     for limit in [1600, 1024, 640] {
         let longest = w.max(h);
@@ -109,7 +122,7 @@ pub(crate) fn encode(
             scaler.Initialize(&native, sw, sh, WICBitmapInterpolationModeFant)?;
         }
         if let Some(output) = encode(&scaler.cast::<IWICBitmapSource>()?, sw, sh)? {
-            return Ok(Some(output));
+            return Ok(Some((output, sw, sh)));
         }
     }
     Ok(None)
