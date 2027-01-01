@@ -6,6 +6,7 @@ use crate::{
         executor::leases::{Claim, Outcome},
     },
 };
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{
@@ -273,7 +274,10 @@ impl ActiveTurn<'_> {
             start: reply.parts_len(),
             ..TurnMessages::default()
         };
+        const IN_FLIGHT: usize = 4;
         let mut ledger = tools::Ledger::default();
+        let order = tools::Order::default();
+        let mut calls = FuturesUnordered::new();
         let mut provider_items = HashSet::new();
         let mut generated = HashSet::new();
         let mut progress = Progress::default();
@@ -284,26 +288,40 @@ impl ActiveTurn<'_> {
         let mut steering: Option<super::steering::Pending> = None;
         let mut finished = None;
         let outcome = loop {
-            let frame = if let Some(frame) = self.early.pop_front() {
-                frame
-            } else if let Some(sent) = &steering {
-                tokio::time::timeout_at(sent.deadline, rpc.receive())
-                    .await
-                    .map_err(|_| {
-                        Error::conflict("Codex did not acknowledge the operator update.")
-                    })??
-            } else {
-                tokio::select! {
-                    result = rpc.receive() => result?,
-                    _ = edits.tick(), if interactive => {
-                        progress.flush(pool, claim, turn).await?;
-                        steering = super::steering::Pending::send(rpc, pool, claim, thread, turn, self.skills).await?;
-                        if steering.is_some() {
-                            messages.steers.insert(reply.steer_position(messages.start));
-                        }
-                        continue;
-                    }
+            // Keep receiving progress and independent requests during approvals.
+            // Only this driver writes RPC replies. Bound the queued arguments
+            // and never leave a detached tool running after the turn ends.
+            let frame = tokio::select! {
+                biased;
+                Some(response) = calls.next(), if !calls.is_empty() => {
+                    rpc.send(response).await?;
+                    continue;
                 }
+                _ = edits.tick(), if interactive && steering.is_none() && self.early.is_empty() => {
+                    progress.flush(pool, claim, turn).await?;
+                    if reply.dirty {
+                        let (text, parts) = reply.snapshot();
+                        claim.checkpoint(pool, &text, &parts).await?;
+                        reply.dirty = false;
+                        checkpoint = Instant::now();
+                    }
+                    steering = super::steering::Pending::send(rpc, pool, claim, thread, turn, self.skills).await?;
+                    if steering.is_some() {
+                        messages.steers.insert(reply.steer_position(messages.start));
+                    }
+                    continue;
+                }
+                result = async {
+                    if let Some(frame) = self.early.pop_front() {
+                        Ok(frame)
+                    } else if let Some(sent) = &steering {
+                        tokio::time::timeout_at(sent.deadline, rpc.receive())
+                            .await
+                            .map_err(|_| Error::conflict("Codex did not acknowledge the operator update."))?
+                    } else {
+                        rpc.receive().await
+                    }
+                }, if calls.len() < IN_FLIGHT || steering.is_some() => result?,
             };
             if frame.get("method").is_none() {
                 let sent = steering.take().ok_or_else(invalid)?;
@@ -370,36 +388,49 @@ impl ActiveTurn<'_> {
                         } else {
                             provider_call.to_owned()
                         };
-                        let result = if let Err(refused) = ledger.admit(&call) {
-                            Err(refused)
-                        } else {
-                            if interactive {
-                                progress
-                                    .calling(pool, claim, turn, principal, tool)
-                                    .await?;
-                            }
-                            tools::call(
-                                pool,
-                                claim,
-                                principal,
-                                turn,
-                                Invocation {
-                                    id: &call,
-                                    tool,
-                                    arguments: &p["arguments"],
-                                },
+                        if let Err(refused) = ledger.admit(&call) {
+                            rpc.send(
+                                json!({"id":id,"result":{"success":false,"contentItems":[{
+                                    "type":"inputText","text":refused.1
+                                }]}}),
                             )
-                            .await
-                        };
-                        let (success, items) = match result {
-                            Ok(v) => (true, v.into_iter().map(super::item).collect()),
-                            Err(e) => {
-                                (false, vec![json!({"type":"inputText","text":e.1})])
-                            }
-                        };
-                        let mut response = json!({"id":id,"result":{"success":success}});
-                        response["result"]["contentItems"] = Value::Array(items);
-                        response
+                            .await?;
+                            continue;
+                        }
+                        // A steer acknowledgement may be behind more requests.
+                        // Keep its deadline without buffering unbounded inputs.
+                        if calls.len() == IN_FLIGHT {
+                            rpc.send(json!({"id":id,"result":{"success":false,"contentItems":[{
+                                "type":"inputText","text":"Busy accepting an operator update. This call was not started. Read the latest instructions before continuing."
+                            }]}})).await?;
+                            continue;
+                        }
+                        if interactive {
+                            progress.calling(pool, claim, turn, principal, tool).await?;
+                        }
+                        let (order, id, tool, arguments) =
+                            (&order, id.clone(), tool.to_owned(), p["arguments"].clone());
+                        calls.push(async move {
+                            let invocation = Invocation {
+                                id: &call,
+                                tool: &tool,
+                                arguments: &arguments,
+                            };
+                            let work =
+                                tools::call(pool, claim, principal, turn, invocation);
+                            let result = order.run(&tool, work).await;
+                            let (success, items) = match result {
+                                Ok(v) => (true, v.into_iter().map(super::item).collect()),
+                                Err(e) => {
+                                    (false, vec![json!({"type":"inputText","text":e.1})])
+                                }
+                            };
+                            let mut response =
+                                json!({"id":id,"result":{"success":success}});
+                            response["result"]["contentItems"] = Value::Array(items);
+                            response
+                        });
+                        continue;
                     }
                     _ => {
                         json!({"id":id,"error":{"code":-32601,"message":"This request is unavailable for this turn."}})
@@ -444,6 +475,16 @@ impl ActiveTurn<'_> {
                 && let Some(outcome) =
                     notification(reply, &mut messages, thread, turn, method, p)?
             {
+                if !calls.is_empty() {
+                    // An interrupted provider can close the turn without waiting
+                    // for its tool responses. Nothing may resume on a later steer.
+                    calls.clear();
+                    if matches!(outcome, Outcome::Completed | Outcome::Unknown) {
+                        return Err(Error::conflict(
+                            "Codex ended the turn with outstanding tool calls.",
+                        ));
+                    }
+                }
                 progress.flush(pool, claim, turn).await?;
                 if steering.is_none() {
                     break outcome;

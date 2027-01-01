@@ -17,6 +17,13 @@ the call and its result. A chat or task run shows what it is doing through
 with `tools::receipt`, and takes the operator's messages and task changes from
 `runtime/guidance.rs` while it works. Codex and Claude are the two implementations.
 
+A question card leaves the run free to continue independent work. During a
+one-use approval the requested action waits. Both providers can submit
+independent dashboard reports during this wait. Other changes stay in order.
+The action must regain exclusive access and pass the approval, expiry and
+lease checks before it can proceed. If the only remaining work depends on
+the answer, Mira tells the operator what is waiting.
+
 The first executor heartbeat waits for both configured accounts to report.
 Subsequent checks run independently, 30 seconds after the previous check
 finishes or on a login update. The dashboard and queue require a fresh executor

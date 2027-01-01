@@ -206,7 +206,8 @@ impl Intent {
         // Only this waiting call can consume the decision. A new message
         // invalidates both a pending request and an unconsumed approval.
         loop {
-            tokio::time::sleep(Duration::from_millis(750)).await;
+            super::runtime::tools::Order::wait_for_operator(Duration::from_millis(750))
+                .await;
             let row: Option<(String,bool)>=sqlx::query_as("SELECT t.state,
                 c.version=$5 AND c.archived_at IS NULL AND c.deleted_at IS NULL
                 AND r.state='running' AND NOT r.cancel_requested AND r.lease_token IS NOT DISTINCT FROM $3

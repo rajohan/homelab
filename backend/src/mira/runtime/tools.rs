@@ -8,9 +8,11 @@ use rmcp::model::Tool;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{
+    cell::Cell,
     collections::HashSet,
     sync::{Arc, Mutex, PoisonError},
 };
+use tokio::sync::{OwnedRwLockWriteGuard, RwLock};
 use uuid::Uuid;
 
 /// The most tool calls one run may make.
@@ -71,11 +73,19 @@ impl Ledger {
     }
 }
 
-/// The order a run's tool calls run in when the provider sends several at once: calls
-/// that only read overlap, and any other call has the run to itself, so a change never
-/// races another call of the same run.
+tokio::task_local! {
+    // Scoped to the one exclusive invocation, including when a provider polls
+    // several invocations on one task. Cancellation drops any held guard.
+    static REPORT_BARRIER: Cell<Option<OwnedRwLockWriteGuard<()>>>;
+}
+
+/// Mutations stay serialized even while one waits for a decision. Only
+/// independent dashboard reports can run during that wait.
 #[derive(Default)]
-pub(in crate::mira) struct Order(tokio::sync::RwLock<()>);
+pub(in crate::mira) struct Order {
+    exclusive: tokio::sync::Mutex<()>,
+    reports: Arc<RwLock<()>>,
+}
 impl Order {
     /// Run `work`, the call of `tool`, in its turn.
     pub(in crate::mira) async fn run<T>(
@@ -84,11 +94,29 @@ impl Order {
         work: impl Future<Output = T>,
     ) -> T {
         if concurrent(tool) {
-            let _shared = self.0.read().await;
+            let _shared = self.reports.read().await;
             work.await
         } else {
-            let _alone = self.0.write().await;
-            work.await
+            let _alone = self.exclusive.lock().await;
+            let guard = self.reports.clone().write_owned().await;
+            REPORT_BARRIER.scope(Cell::new(Some(guard)), work).await
+        }
+    }
+
+    /// Yield to reports only between approval polls. Always resume exclusively
+    /// before checking the lease, expiry and exact proposal again.
+    pub(in crate::mira) async fn wait_for_operator(delay: std::time::Duration) {
+        let reports = REPORT_BARRIER
+            .try_with(|slot| {
+                slot.take()
+                    .map(|guard| OwnedRwLockWriteGuard::rwlock(&guard).clone())
+            })
+            .ok()
+            .flatten();
+        tokio::time::sleep(delay).await;
+        if let Some(reports) = reports {
+            let guard = reports.write_owned().await;
+            REPORT_BARRIER.with(|slot| slot.set(Some(guard)));
         }
     }
 }
