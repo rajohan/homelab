@@ -592,8 +592,10 @@ Each speaker's words appear as a text message marked with a phone icon.
 to new calls in that chat across devices. Saved speech is searchable history
 subject to the chat’s context settings.
 Saving a transcript never queues work or generates unread replies. Each utterance has a
-stable identifier shared by the saved message and any delegated request. The browser
-sends completed messages in batches and flushes remaining text on hang-up. After a
+stable identifier shared by the saved message and any delegated request. Sending a
+spoken request seals the caller's words independently of Mira's reply. During a pause
+in an unfinished reply the browser holds the text for up to 24 seconds before its
+next save. It batches completed messages and flushes remaining text on hang-up. After a
 connection failure, retry unsaved text before dismissing the call. Abruptly closing
 the tab can lose the last unsent words. Turning saving off still keeps submitted work
 and its answers in the thread. Homelab stores no call audio or video.
