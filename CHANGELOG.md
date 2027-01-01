@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.0.0-alpha.25](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.24...v2.0.0-alpha.25) (2027-01-01)
+
+
+### Features
+
+* **chat:** open links from Mira in the conversation browser ([#1035](https://github.com/rajohan/homelab/issues/1035)) ([80f2b1b](https://github.com/rajohan/homelab/commit/80f2b1b75609279ce64b3f6e91fab661ea60f95d))
+* **chat:** show recent PC and browser views alongside Activity ([#1034](https://github.com/rajohan/homelab/issues/1034)) ([f362b48](https://github.com/rajohan/homelab/commit/f362b4826ef05804871a4de12da144893b54b077))
+* **chat:** use the selected Windows PC on demand ([#1033](https://github.com/rajohan/homelab/issues/1033)) ([72f0f7d](https://github.com/rajohan/homelab/commit/72f0f7d88ac24595627479747fb8fd7a7fff9b5f))
+* **chat:** work in a selected Windows app in the background ([#1036](https://github.com/rajohan/homelab/issues/1036)) ([4a8923d](https://github.com/rajohan/homelab/commit/4a8923dadd58549f443d40a539fce453feb574dc))
+
+
+### Bug Fixes
+
+* **chat:** keep spoken replies together during Live calls ([#1029](https://github.com/rajohan/homelab/issues/1029)) ([621e671](https://github.com/rajohan/homelab/commit/621e6715a8b0e15898b8ce6a9ea8597e269aa805))
+* **chat:** let independent reports proceed while approvals wait ([#1031](https://github.com/rajohan/homelab/issues/1031)) ([4f56182](https://github.com/rajohan/homelab/commit/4f561824d9ef6e96a8732329e0bcb9f6e5551f58))
+* **chat:** relay live progress and make blocked questions audible ([#1030](https://github.com/rajohan/homelab/issues/1030)) ([6dc0d99](https://github.com/rajohan/homelab/commit/6dc0d99ef1336ab1f1638dad2a71dd8f8032b58f))
+
 ## [2.0.0-alpha.24](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.23...v2.0.0-alpha.24) (2027-01-01)
 
 
