@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.0-alpha.26](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.25...v2.0.0-alpha.26) (2027-01-01)
+
+
+### Features
+
+* **chat:** show a persistent Mira pointer and control one focused window ([#1040](https://github.com/rajohan/homelab/issues/1040)) ([42a7f5e](https://github.com/rajohan/homelab/commit/42a7f5e06cdf7fdeb40eac2f08beac8d6aa2f47c))
+
+
+### Bug Fixes
+
+* **chat:** show one reply when Live reads the chat answer aloud ([#1038](https://github.com/rajohan/homelab/issues/1038)) ([baa899e](https://github.com/rajohan/homelab/commit/baa899ef86c01abc4ce40b60d1c5be5ca9d816ff))
+* **mira:** save memory review summaries as unlinked change reports ([#1037](https://github.com/rajohan/homelab/issues/1037)) ([386ada5](https://github.com/rajohan/homelab/commit/386ada50bb97d47dcc97df34959d634c576128a7))
+
 ## [2.0.0-alpha.25](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.24...v2.0.0-alpha.25) (2027-01-01)
 
 
