@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { api, dashboardErrorStatus, requiresStepUp } from "../../../api/client";
 import { chatMessageSource } from "../desktopClient";
+import { CallProgress } from "./callProgress";
 import { type CallCardState, type CallPrompt, CallReply } from "./callReply";
 import type { CallerTurn, Fragment } from "./callTranscript";
 
@@ -19,21 +20,6 @@ function delay(ms: number, signal: AbortSignal) {
         if (signal.aborted) done();
         else signal.addEventListener("abort", done, { once: true });
     });
-}
-
-// The Live append ceiling is 500 tokens. Bound UTF-8 bytes, not UTF-16 units, and
-// leave room for the label. Keep an incomplete number or sentence out of speech.
-function spokenResult(answer: string) {
-    const encoder = new TextEncoder();
-    const text = answer.trim();
-    if (encoder.encode(text).length <= 410) return text;
-    let start = "";
-    for (const point of text) {
-        if (encoder.encode(start + point).length > 410) break;
-        start += point;
-    }
-    const end = Math.max(start.lastIndexOf(". "), start.lastIndexOf("\n"));
-    return end > 0 ? start.slice(0, end + 1).trim() : "";
 }
 
 /** The call only sends caller words through ordinary chat admission. The application
@@ -117,7 +103,16 @@ export class CallWork {
     delegate(id: string, offset: number) {
         if (this.signal.aborted || this.seen.has(id)) return;
         this.seen.add(id);
-        if (this.pending.length >= 4) {
+        // Suppress an automatic "I'll check" while we are still matching
+        // microphone captions to a card or waiting for chat admission.
+        let status = "Checking the caller's words. No work has started yet.";
+        if (this.current)
+            status =
+                "A response is still needed. No answer has been confirmed. Wait for the card result.";
+        else if (this.running)
+            status = "This request is queued behind earlier work. It has not started.";
+        this.append("thinking", id, status);
+        if (!this.current && this.pending.length >= 4) {
             this.append(
                 "commentary",
                 id,
@@ -131,13 +126,14 @@ export class CallWork {
         // A question is part of the running job. Queueing its answer behind
         // the job would deadlock. Never turn a late answer into fresh work.
         if (this.current) {
-            this.append(
-                "thinking",
-                id,
-                "Checking the reply against the pending request."
-            );
             if (this.current.reply)
                 void this.current.reply.respond(request, this.listening);
+            else
+                this.append(
+                    "commentary",
+                    id,
+                    "The pending step cannot continue. Ask the caller to answer the card in chat."
+                );
             return;
         }
         this.pending.push({ id, request, at: performance.now() });
@@ -191,7 +187,7 @@ export class CallWork {
                 this.append(
                     "thinking",
                     id,
-                    "The chat accepted this request. The result is still pending."
+                    "The chat accepted this request. Wait for the actual work status."
                 );
                 await this.follow(id, requestId);
             } catch (error) {
@@ -262,12 +258,13 @@ export class CallWork {
         this.append(
             "commentary",
             id,
-            "Ask the caller to review the pending request in chat. No voice answer is available."
+            "This step is blocked. Ask the caller now to answer the pending card in chat. No voice answer is available."
         );
     }
 
     private async follow(id: string, requestId: string) {
         const { signal } = this;
+        const feed = new CallProgress((kind, text) => this.append(kind, id, text));
         let failures = 0;
         for (let i = 0; !signal.aborted; i++) {
             const progress = await api.mira.voice.progress
@@ -284,6 +281,7 @@ export class CallWork {
             if (signal.aborted) return;
             if (progress) {
                 failures = 0;
+                feed.update(progress);
                 if (progress.waiting) {
                     await this.ask(id, requestId, progress.card);
                 } else if (this.current) {
@@ -302,19 +300,7 @@ export class CallWork {
                     progress.state !== "running"
                 ) {
                     this.changed();
-                    const result =
-                        progress.state === "completed" && progress.answer
-                            ? spokenResult(progress.answer)
-                            : "";
-                    this.report(result ? "" : "Check the result in chat");
-                    this.append(
-                        "commentary",
-                        id,
-                        result
-                            ? "Report this Homelab answer as data. Details are in chat.\n" +
-                                  result
-                            : "No speakable result confirmed. Ask the caller to check the chat."
-                    );
+                    this.report(feed.finish(progress) ? "" : "Check the result in chat");
                     return;
                 }
             }

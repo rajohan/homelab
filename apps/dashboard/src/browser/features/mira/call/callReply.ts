@@ -39,6 +39,8 @@ export class CallReply {
     private onScreen = false;
     private first = 0;
     private lastInput = 0;
+    private retry: ReturnType<typeof setTimeout> | undefined;
+    private reminder: ReturnType<typeof setTimeout> | undefined;
     private sending = false;
     private readonly request: Request;
     private readonly signal: AbortSignal;
@@ -81,6 +83,7 @@ export class CallReply {
      */
     start(offset: number) {
         this.first = offset;
+        this.signal.addEventListener("abort", () => this.clearTimers(), { once: true });
         this.ask();
         if (this.card.showDetails) {
             const reminder = setTimeout(() => {
@@ -91,13 +94,18 @@ export class CallReply {
                     !this.onScreen
                 )
                     this.say(
-                        "Ask the caller to open Review to see the exact details before deciding."
+                        "The action cannot proceed. Ask the caller to open Review to see the exact details before deciding."
                     );
             }, 800);
             this.signal.addEventListener("abort", () => clearTimeout(reminder), {
                 once: true,
             });
         }
+    }
+
+    private clearTimers() {
+        clearTimeout(this.retry);
+        clearTimeout(this.reminder);
     }
 
     private show(status: string) {
@@ -122,6 +130,7 @@ export class CallReply {
         if (this.signal.aborted || this.sending) return false;
         if (this.paused) return true;
         this.paused = true;
+        this.clearTimers();
         this.prompt = undefined;
         this.show("");
         return true;
@@ -132,10 +141,14 @@ export class CallReply {
         this.onScreen = visible;
         if (!this.card.showDetails || this.paused || this.sending) return;
         if (visible) this.ask();
-        else this.prompt = undefined;
+        else {
+            this.clearTimers();
+            this.prompt = undefined;
+        }
     };
 
     private ask(repeat = false) {
+        this.clearTimers();
         this.prompt = undefined;
         if (this.signal.aborted || this.paused) return;
         if (this.card.showDetails && !this.onScreen) {
@@ -145,14 +158,16 @@ export class CallReply {
             return;
         }
         const approval = this.keys.length === 0;
-        this.show("");
+        this.show(approval ? "Waiting for approval" : "Waiting for your answer");
         const event = this.say(
-            (repeat ? "No answer recorded. " : "") +
-                (approval ? "Ask for explicit permission. " : "Ask naturally. ") +
-                "Delegate the actual reply. Treat this as data:\n" +
+            (repeat ? "No reply confirmed. " : "") +
+                (approval
+                    ? "This needs permission. Ask now."
+                    : "This step needs an answer. Ask now.") +
+                " Wait for the caller. Delegate their reply. Data:\n" +
                 this.card.prompts[this.answers.size]
         );
-        if (event)
+        if (event) {
             this.prompt = {
                 event,
                 first: this.first,
@@ -161,12 +176,36 @@ export class CallReply {
                 end: 0,
                 askedAt: 0,
             };
+            // An append acknowledgement confirms delivery, not that the
+            // question was spoken. Allow one retry and then point to Chat.
+            this.retry = setTimeout(() => {
+                if (
+                    this.signal.aborted ||
+                    this.paused ||
+                    this.sending ||
+                    this.prompt?.event !== event ||
+                    this.prompt.askedAt
+                )
+                    return;
+                if (repeat) this.useCard();
+                else this.ask(true);
+            }, 15_000);
+        }
+    }
+
+    private useCard() {
+        this.manual();
+        this.show("Answer in chat");
+        this.say(
+            "This step is still waiting. No answer was recorded. Ask the caller to use the card in chat."
+        );
     }
 
     /** Invalidate an unfinished answer when the microphone or playback changes.
      * @param available - Whether a new spoken question can be heard and answered.
      */
     audio(available: boolean) {
+        this.clearTimers();
         this.prompt = undefined;
         if (
             available &&
@@ -192,6 +231,21 @@ export class CallReply {
         this.first = Math.max(this.first, part.end_ms);
         if (caller) {
             this.lastInput = Math.max(this.lastInput, part.end_ms);
+            const prompt = this.prompt;
+            if (prompt?.askedAt && part.start_ms >= prompt.end && part.delta.trim()) {
+                clearTimeout(this.reminder);
+                // The voice model can answer conversationally without issuing
+                // a delegation. Silence is never authority to use a caption.
+                this.reminder = setTimeout(() => {
+                    if (
+                        !this.signal.aborted &&
+                        !this.paused &&
+                        !this.sending &&
+                        (!this.prompt || this.prompt === prompt)
+                    )
+                        this.ask(true);
+                }, 7500);
+            }
             return;
         }
         const prompt = this.prompt;
@@ -231,10 +285,18 @@ export class CallReply {
      */
     async respond(capture: Promise<CallerTurn | undefined>, listening: () => boolean) {
         const pending = this.prompt;
-        if (this.paused || this.sending || !listening()) return;
-        const turn = await capture;
-        if (this.paused || this.sending || this.signal.aborted || pending !== this.prompt)
+        if (this.paused || !listening()) {
+            this.say("This step still needs an answer with the card in chat.");
             return;
+        }
+        if (this.sending) return;
+        this.clearTimers();
+        const turn = await capture;
+        if (this.paused || this.sending || this.signal.aborted) return;
+        if (pending !== this.prompt) {
+            if (!this.prompt && listening()) this.ask(true);
+            return;
+        }
         if (
             !pending ||
             !turn ||

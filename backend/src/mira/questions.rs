@@ -229,7 +229,7 @@ pub(super) async fn ask(pool: &PgPool, input: Value) -> Result<Value, Error> {
     tx.commit().await?;
     Ok(json!(Asked::AwaitingAnswer {
         request_id: rid,
-        message: "The questions are visible above the chat composer. The operator's answer resumes this conversation."
+        message: "The card is waiting for the operator. Continue any independent work now. Do not repeat the question or proceed with dependent steps. If nothing else is possible, say what is blocked. The answer returns to this conversation."
     }))
 }
 

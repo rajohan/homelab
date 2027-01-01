@@ -18,7 +18,7 @@ WITH RECURSIVE work(id, depth) AS (
     WHERE w.depth<12 AND next.manual AND next.automation_id IS NULL AND next.id>w.id
       AND previous.state='completed' AND NOT previous.cancel_requested AND previous.approval_revoked_at IS NULL
 ), active AS (
-    SELECT r.id,r.assistant_message_id,
+    SELECT r.id,r.assistant_message_id,r.activity,
       CASE WHEN r.state='completed' AND EXISTS (
           SELECT FROM mira_chat_inputs i JOIN mira_tool_receipts t ON i.request_key=$1||':'||t.id::text
           WHERE t.run_id=r.id AND t.state='succeeded' AND t.tool='mira_request_user_input'

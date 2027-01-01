@@ -106,7 +106,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<live::Check>(
         "mira_voice_progress",
-        "Check the status and final public answer of one request from a call.",
+        "Follow public updates, work status, requests for input and the answer to one call delegation.",
     ),
     Operation::operator::<transcript::Messages>(
         "mira_voice_transcript",
