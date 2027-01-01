@@ -123,9 +123,13 @@ impl Grant<'_> {
         &self,
         surface: &Rpc,
         driver: &mut Driver,
-        selection: Value,
+        mut selection: Value,
     ) -> Result<()> {
-        driver.open(self.device, &selection).await?;
+        // A window list doesn't need a display worker. Start only the worker
+        // selected by the first actual observation in direct chat.
+        if !self.request.automatic {
+            driver.open(self.device, &selection).await?;
+        }
         self.check(surface).await?;
         let mut seen = HashSet::new();
         loop {
@@ -155,22 +159,35 @@ impl Grant<'_> {
             let operation = async {
                 self.check(surface).await?;
                 let observe = matches!(command.operation, Operation::Observe(_));
-                if !command
-                    .operation
-                    .permitted(&self.request.mode, &self.request.scope)
-                {
+                if !command.operation.permitted(
+                    &self.request.mode,
+                    &self.request.scope,
+                    self.request.automatic,
+                ) {
                     return Err(Failure::Rejected);
                 }
-                if observe && driver.rotate_due() {
-                    driver.close_worker().await?;
-                    self.check(surface).await?;
-                    driver.open(self.device, &selection).await?;
-                    self.check(surface).await?;
-                }
-                dispatched = !observe;
-                let mut result = driver
-                    .perform(&command.operation, surface, &selection)
-                    .await?;
+                let mut result = if let Operation::Observe(options) = &command.operation
+                    && let Some(reply) = driver
+                        .select_target(surface, &mut selection, options.target)
+                        .await?
+                {
+                    if options.changes_since.is_some() {
+                        json!({"comparison":"expired"})
+                    } else {
+                        reply
+                    }
+                } else {
+                    if observe && driver.rotate_due() {
+                        driver.close_worker().await?;
+                        self.check(surface).await?;
+                        driver.open(self.device, &selection).await?;
+                        self.check(surface).await?;
+                    }
+                    dispatched = !observe;
+                    driver
+                        .perform(&command.operation, surface, &selection)
+                        .await?
+                };
                 let delivered = Instant::now();
                 self.check(surface).await?;
                 // Inspect on the PC, without another model turn. Never repeat an

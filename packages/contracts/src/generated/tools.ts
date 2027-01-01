@@ -891,6 +891,11 @@ export type Input4 =
       }
     | {
           action: "type";
+          /**
+           * In a background window, replace the entire value of this text_field.
+           * Omit for ordinary foreground typing.
+           */
+          elementToken?: string | null;
           observationId: string;
           text: string;
       }
@@ -970,8 +975,28 @@ export type Key1 =
     | "right"
     | "up"
     | "down";
+export type ComputerTarget =
+    /**
+     * Return only temporary window choices. This gives no input authority.
+     */
+    | {
+          kind: "windows";
+      }
+    /**
+     * Select this window for background work without raising it.
+     */
+    | {
+          id: string;
+          kind: "window";
+      }
+    /**
+     * Return explicitly to foreground control of the shared displays.
+     */
+    | {
+          kind: "desktop";
+      };
 /**
- * A comparison never returns control handles, coordinates or pixels.
+ * Window lists and comparisons never return input authority or pixels.
  */
 export type ReadResult =
     | {
@@ -1008,6 +1033,15 @@ export type ReadResult =
           height?: number | null;
           observationId: string;
           width?: number | null;
+      }
+    | {
+          /**
+           * @maxItems 64
+           */
+          windows: {
+              id: string;
+              label: string;
+          }[];
       }
     | {
           comparison: "changed";
@@ -6235,6 +6269,10 @@ export interface Observe {
      * Prefer labeled controls for a single window. Fall back to a fresh frame when needed.
      */
     elementsOnly?: boolean;
+    /**
+     * In direct chat, switch the current target. Omit to stay on it.
+     */
+    target?: ComputerTarget | null;
     /**
      * For an explicit monitoring request, wake the model on a change or after this many seconds.
      */

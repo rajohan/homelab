@@ -10,7 +10,11 @@ use crate::{
 mod deadlines;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashSet, time::Instant};
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Incoming {
@@ -32,6 +36,9 @@ pub(super) struct State {
     pub displays: bool,
     pub keep_open: bool,
     pub windows: Vec<Identity>,
+    // Only the opaque ID and a short display label leave this process.
+    choices: Vec<(Uuid, Identity)>,
+    choices_until: Instant,
     pub destroyed: HashSet<usize>,
     pub selected: Option<usize>,
     pub active: bool,
@@ -40,6 +47,9 @@ pub(super) struct State {
     pub layout: Layout,
     pub background: bool,
     desktop: DesktopSession,
+}
+fn window_target(w: &Identity, background: bool) -> Value {
+    json!({"executable":w.exe,"pid":w.pid,"windowId":w.hwnd.to_string(),"startedAt":w.started.to_string(),"delivery":if background{"background"}else{"foreground"}})
 }
 impl State {
     pub fn parse(v: Value) -> Result<Self> {
@@ -101,6 +111,8 @@ impl State {
             consent_deadline: deadlines.selection,
             session_deadline: deadlines.session,
             windows: vec![],
+            choices: vec![],
+            choices_until: Instant::now(),
             destroyed: HashSet::new(),
             selected: None,
             background: false,
@@ -143,6 +155,7 @@ impl State {
         Ok(())
     }
     pub fn destroyed(&mut self, hwnd: usize) -> bool {
+        self.choices.retain(|(_, w)| w.hwnd != hwnd);
         if self.windows.iter().any(|w| w.hwnd == hwnd) {
             self.destroyed.insert(hwnd);
         }
@@ -186,7 +199,7 @@ impl State {
             }
             self.selected = Some(i);
             self.background = background;
-            json!({"executable":w.exe,"pid":w.pid,"windowId":w.hwnd.to_string(),"startedAt":w.started.to_string(),"delivery":if background{"background"}else{"foreground"}})
+            window_target(w, background)
         };
         self.active = true;
         Ok(Some(target))
@@ -198,6 +211,69 @@ impl State {
         self.check()?;
         self.active = true;
         Ok(json!({"scope":"displays","layout":self.layout.id,"delivery":"foreground"}))
+    }
+    pub fn chat_target(&mut self, params: &Value) -> Result<Value> {
+        use crate::worker::protocol::keys;
+        if self.chat_computer.is_none() || !self.active {
+            return Err("No PC selected for chat.".into());
+        }
+        match params["kind"].as_str() {
+            Some("windows") => {
+                keys(params, &["kind"])?;
+                self.choices = identity::inventory()?
+                    .into_iter()
+                    .take(64)
+                    .map(|window| (Uuid::new_v4(), window))
+                    .collect();
+                self.choices_until = Instant::now() + Duration::from_secs(60);
+                let windows: Vec<_> = self
+                    .choices
+                    .iter()
+                    .map(|(id, w)| {
+                        let name =
+                            w.exe.file_name().unwrap_or_default().to_string_lossy();
+                        let label: String = format!("{name} · {}", w.title.trim())
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(64)
+                            .collect();
+                        json!({"id":id,"label":label})
+                    })
+                    .collect();
+                self.check()?;
+                Ok(json!({"windows":windows}))
+            }
+            Some("window") => {
+                keys(params, &["kind", "id"])?;
+                let id: Uuid = serde_json::from_value(params["id"].clone())?;
+                if Instant::now() >= self.choices_until {
+                    self.choices.clear();
+                }
+                let Some((_, w)) = self
+                    .choices
+                    .iter()
+                    .find(|(token, w)| *token == id && w.current())
+                else {
+                    return Ok(json!({"unavailable":"window"}));
+                };
+                self.windows = vec![w.clone()];
+                self.selected = Some(0);
+                self.background = true;
+                self.check()?;
+                Ok(window_target(w, true))
+            }
+            Some("desktop") => {
+                keys(params, &["kind"])?;
+                self.selected = None;
+                self.windows.clear();
+                self.background = false;
+                self.check()?;
+                Ok(
+                    json!({"scope":"displays","layout":self.layout.id,"delivery":"foreground"}),
+                )
+            }
+            _ => Err("Unknown computer target.".into()),
+        }
     }
     fn display_label(&self) -> String {
         if self.displays {

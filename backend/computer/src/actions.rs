@@ -3,9 +3,23 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub(super) enum ComputerTarget {
+    /// Return only temporary window choices. This gives no input authority.
+    Windows,
+    /// Select this window for background work without raising it.
+    Window { id: Uuid },
+    /// Return explicitly to foreground control of the shared displays.
+    Desktop,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Observe {
+    /// In direct chat, switch the current target. Omit to stay on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ComputerTarget>,
     /// Prefer labeled controls for a single window. Fall back to a fresh frame when needed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub elements_only: bool,
@@ -92,6 +106,10 @@ pub(super) enum Input {
     },
     Type {
         observation_id: Uuid,
+        /// In a background window, replace the entire value of this text_field.
+        /// Omit for ordinary foreground typing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element_token: Option<String>,
         text: String,
     },
     Move {
@@ -144,7 +162,18 @@ pub(super) enum Input {
     },
 }
 
-pub(super) fn element(token: &str) -> bool {
+fn text_field(token: &str) -> bool {
+    token.len() == 32
+        && token
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+pub(super) fn control(token: &str, role: &str, background: bool) -> bool {
+    element(token) || background && role == "text_field" && text_field(token)
+}
+
+fn element(token: &str) -> bool {
     token.len() <= 32
         && token
             .strip_prefix('s')
@@ -177,15 +206,34 @@ impl Operation {
             },
         }
     }
-    pub fn permitted(&self, mode: &str, scope: &str) -> bool {
+    pub fn permitted(&self, mode: &str, scope: &str, automatic: bool) -> bool {
         if !matches!(mode, "control" | "view")
             || !matches!(scope, "window" | "desktop" | "displays")
         {
             return false;
         }
+        let chat = automatic && mode == "control" && scope == "displays";
         let input = match self {
             Self::Input(input) => input,
             Self::Observe(options) => {
+                if let Some(target) = options.target {
+                    if !chat || options.changes_since.is_some() {
+                        return false;
+                    }
+                    match target {
+                        ComputerTarget::Windows => {
+                            return !options.elements_only
+                                && !options.compact
+                                && options.watch_seconds.is_none();
+                        }
+                        ComputerTarget::Window { id }
+                            if id.is_nil() || options.compact =>
+                        {
+                            return false;
+                        }
+                        _ => (),
+                    }
+                }
                 return (!options.compact
                     || (scope == "displays" && !options.elements_only))
                     && options
@@ -203,7 +251,11 @@ impl Operation {
             && (input.guide()
                 || mode == "control"
                     && match input {
-                        Input::ClickElement { .. } => scope == "window",
+                        Input::ClickElement { .. } => scope == "window" || chat,
+                        Input::Type {
+                            element_token: Some(_),
+                            ..
+                        } => chat,
                         Input::Type { .. } => true,
                         Input::Click { .. } => scope != "window",
                         _ => scope == "displays",
@@ -255,8 +307,13 @@ impl Input {
                 x, y, to_x, to_y, ..
             } => inside(x, y) && inside(to_x, to_y) && (x, y) != (to_x, to_y),
             Self::ClickElement { element_token, .. } => element(element_token),
-            Self::Type { text, .. } => {
-                !text.is_empty()
+            Self::Type {
+                text,
+                element_token,
+                ..
+            } => {
+                element_token.as_deref().is_none_or(text_field)
+                    && !text.is_empty()
                     && !text.contains('\0')
                     && text.encode_utf16().count() <= 4096
             }

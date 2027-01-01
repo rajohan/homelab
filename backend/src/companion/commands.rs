@@ -1,5 +1,5 @@
 use super::{
-    actions::{Comparison, Operation, Unavailable, element},
+    actions::{Comparison, ComputerTarget, Operation, Unavailable, control},
     consent, device,
 };
 use crate::{Error, browser::image::Image};
@@ -48,11 +48,27 @@ struct Observation<'a> {
     elements: Option<Vec<Element<'a>>>,
     coordinate_input: Option<bool>,
 }
-/// A comparison never returns control handles, coordinates or pixels.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Choice<'a> {
+    id: Uuid,
+    label: &'a str,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Choices<'a> {
+    #[schemars(length(max = 64))]
+    #[serde(borrow)]
+    windows: Vec<Choice<'a>>,
+}
+
+/// Window lists and comparisons never return input authority or pixels.
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 enum ReadResult<'a> {
     Frame(#[serde(borrow)] Observation<'a>),
+    Choices(#[serde(borrow)] Choices<'a>),
     Comparison(Comparison),
     Unavailable(Unavailable),
 }
@@ -85,6 +101,21 @@ fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
     let o = if action == "observe" {
         match ReadResult::deserialize(data)? {
             ReadResult::Frame(frame) => frame,
+            ReadResult::Choices(list) => {
+                let mut ids = HashSet::new();
+                if list.windows.len() > 64
+                    || list.windows.iter().any(|w| {
+                        w.id.is_nil()
+                            || !ids.insert(w.id)
+                            || w.label.trim().is_empty()
+                            || w.label.encode_utf16().count() > 128
+                            || w.label.chars().any(char::is_control)
+                    })
+                {
+                    return Err(invalid());
+                }
+                return Ok(None);
+            }
             ReadResult::Unavailable(value) => {
                 if data != &json!(value) {
                     return Err(invalid());
@@ -118,7 +149,7 @@ fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
         let mut seen = HashSet::new();
         if elements.len() > 200
             || elements.iter().any(|e| {
-                !element(e.token)
+                !control(e.token, e.role, o.background == Some(true))
                     || e.role.encode_utf16().count() > 64
                     || e.label.encode_utf16().count() > 128
                     || !seen.insert(e.token)
@@ -127,7 +158,9 @@ fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
             return Err(invalid());
         }
     }
-    if o.background == Some(true) && o.coordinate_input != Some(false) {
+    if o.observation_id.is_nil()
+        || o.background == Some(true) && o.coordinate_input != Some(false)
+    {
         return Err(invalid());
     }
     match (o.content, o.width, o.height) {
@@ -210,7 +243,7 @@ pub(super) async fn claim(
             AND c.state='queued' AND c.expires_at>clock_timestamp() FOR UPDATE OF c")
         .bind(&owner).bind(b.access_id).bind(b.connection_id).bind(b.target_id).fetch_optional(&mut *tx).await?{
         let op:Operation=serde_json::from_value(row.try_get("payload")?)?;
-        if op.permitted(grant.try_get("mode")?,grant.try_get("scope")?){
+        if op.permitted(grant.try_get("mode")?,grant.try_get("scope")?,grant.try_get("automatic")?){
             let id:Uuid=row.try_get("id")?;
             if row.try_get::<bool,_>("stale")? {
                 // A short navigation command became obsolete before pickup.
@@ -222,9 +255,11 @@ pub(super) async fn claim(
                 tx.commit().await?;
                 return Ok(json!({"command": null}));
             }
-            // Until completion, this distinguishes a comparison from an ordinary read
-            // after the queued payload is wiped. Only a consumed row can authorize input.
+            // The payload is wiped at claim. A nil marker distinguishes a list
+            // from a comparison (always a non-nil ID) and a regular read (NULL).
+            // The marker is cleared on completion, before the row can authorize input.
             let compare = match op {
+                Operation::Observe(ref options) if matches!(options.target, Some(ComputerTarget::Windows)) => Some(Uuid::nil()),
                 Operation::Observe(ref options) => options.changes_since,
                 Operation::Input(_) => None,
             };
@@ -251,10 +286,11 @@ pub(super) async fn finish(
     let mut tx = pool.begin().await?;
     let (dev, owner) = device::require(&mut tx, token, Some(b.connection_id)).await?;
     let mut accepted = false;
-    if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some((action,comparison))=sqlx::query_as::<_,(String,bool)>("SELECT action, observation_id IS NOT NULL FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
+    if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some((action,marker))=sqlx::query_as::<_,(String,Option<Uuid>)>("SELECT action, observation_id FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
        .bind(f.command_id).bind(&owner).bind(b.access_id).bind(b.connection_id).bind(b.target_id).fetch_optional(&mut *tx).await?{
-        if comparison != f.result.get("comparison").is_some() ||
-           (f.result.get("unavailable").is_some() && grant.try_get::<&str,_>("scope")? != "window") {
+        if marker.is_some_and(|id| !id.is_nil()) != f.result.get("comparison").is_some() ||
+           (marker == Some(Uuid::nil())) != f.result.get("windows").is_some() ||
+           (f.result.get("unavailable").is_some() && !grant.try_get::<bool,_>("automatic")? && grant.try_get::<&str,_>("scope")? != "window") {
             return Err(Error::bad("The result does not match the computer request."));
         }
         let observed=result(&action,&f.result)?;
