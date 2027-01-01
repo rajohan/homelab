@@ -357,7 +357,7 @@ export function ChatTranscript({
                         </div>
                     ))}
                     {activity && (
-                        <div className="-mt-3 empty:hidden has-[.chat-work:empty]:hidden sm:-mt-4">
+                        <div className="-mt-3 empty:hidden has-[[data-chat-work]:empty]:hidden sm:-mt-4">
                             {activity}
                         </div>
                     )}

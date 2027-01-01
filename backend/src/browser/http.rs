@@ -22,6 +22,10 @@ pub(crate) fn router(pool: PgPool) -> Router {
         .route(transports::DISPLAY, get(display))
         .route(transports::VIEWER, post(viewer::viewer))
         .route(
+            transports::PREVIEW,
+            post(preview::show).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
             transports::DOWNLOAD,
             post(download::download).layer(DefaultBodyLimit::max(4096)),
         )

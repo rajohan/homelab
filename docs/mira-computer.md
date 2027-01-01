@@ -408,6 +408,19 @@ unknown delivery must never be replayed automatically.
 
 The executor waits for at most fifteen seconds without holding a transaction open. Cancellation, uncertain delivery, lost consumption, invalid results or receipt-finalization failure stop the exact grant and erase outstanding command content. Final disclosure locks the same account controls and live run, checks the consumed command deadline and current access, and commits receipt success before releasing the result. A human stop that wins that fence discards the image. Repeated call IDs remain blocked across recreated tool routers.
 
+## Activity previews
+
+Chat and quick chat show the same Activity feed. During work, select a PC
+thumbnail to enlarge the last screen Mira received, or a browser thumbnail
+to open the active browser. A picture alone does not take control. Viewing
+Activity never requests a new screen capture.
+
+The receiver keeps only the latest validated picture per session in memory
+for up to 30 seconds. The signed-in owner can read it during the first 25
+seconds after receipt while the same run, target and access are active.
+Closing access, cancelling work or taking browser control ends the preview.
+Chat history, activity records and the file library contain no preview images.
+
 ## Chat settings and stop controls
 
 **Chat settings → Computer** lists the operator's paired Windows PCs in

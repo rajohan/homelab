@@ -6,6 +6,7 @@ import type {
 } from "@homelab/contracts/mira";
 import { useRef, useState } from "react";
 
+import "./chat-work.css";
 import { ChatChanges } from "./ChatChanges";
 import type { ChatDisplaySettings } from "./chatDisplay";
 import { GitShortcut } from "./GitShortcut";
@@ -79,7 +80,7 @@ export function ChatWork({
             aria-label="Conversation work"
             data-chat-work=""
             data-panel={panel}
-            className="chat-work min-w-0 rounded-xl bg-white/3 p-1 ring-1 ring-white/8 ring-inset"
+            className="min-w-0 rounded-xl bg-white/3 p-1 ring-1 ring-white/8 ring-inset"
         >
             <LiveChatActivity
                 conversationId={id}

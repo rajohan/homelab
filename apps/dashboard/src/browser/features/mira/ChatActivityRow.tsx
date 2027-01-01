@@ -103,7 +103,16 @@ export function ChatActivityRow({
                             </span>
                         )}
                     {showState ? (
-                        <Badge tone={tone}>{state}</Badge>
+                        <Badge
+                            tone={tone}
+                            className={
+                                live && !row.jobStatus
+                                    ? "@max-[19rem]/trail:sr-only"
+                                    : undefined
+                            }
+                        >
+                            {state}
+                        </Badge>
                     ) : (
                         receipt && <span className="sr-only">{state}</span>
                     )}
@@ -147,7 +156,8 @@ export function ChatActivityRow({
     return (
         <li
             data-live={live || undefined}
-            className="activity-event relative before:absolute before:inset-y-0 before:start-4.5 before:w-px before:bg-primary-700 first:before:top-4 last:before:bottom-[calc(100%-1rem)] only:before:hidden"
+            data-activity-event=""
+            className="relative before:absolute before:inset-y-0 before:start-4.5 before:w-px before:bg-primary-700 first:before:top-4 last:before:bottom-[calc(100%-1rem)] only:before:hidden"
         >
             {actor && (
                 <div className="relative flex items-center gap-2 bg-primary-800 px-2 pt-2.5 pb-1 text-xs font-medium text-primary-200">

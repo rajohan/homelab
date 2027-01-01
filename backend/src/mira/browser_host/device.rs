@@ -169,6 +169,13 @@ async fn poll(State(host): State<Host>, Json(req): Json<DevicePoll>) -> Response
         _ => StatusCode::CONFLICT.into_response(),
     }
 }
+async fn observation(
+    State(host): State<Host>,
+    Json(key): Json<crate::browser::preview::Binding>,
+) -> Response {
+    crate::browser::preview::from_host(&host.db, host.host, key).await
+}
+
 async fn viewer(
     State(host): State<Host>,
     Json(request): Json<super::viewer::Request>,
@@ -209,6 +216,10 @@ pub(super) async fn serve(
             post(download).layer(DefaultBodyLimit::max(8192)),
         )
         .route("/viewer", post(viewer).layer(DefaultBodyLimit::max(65536)))
+        .route(
+            "/observation",
+            post(observation).layer(DefaultBodyLimit::max(2048)),
+        )
         .route("/device", post(poll).layer(DefaultBodyLimit::max(3 << 20)))
         .layer(axum::middleware::from_fn(crate::logging::request))
         .with_state(Host {

@@ -59,6 +59,7 @@ import { readChatDisplay } from "./chatDisplay";
 import { ChatHeader } from "./ChatHeader";
 import { ChatModelControl } from "./ChatModelControl";
 import { ChatModelForm } from "./ChatModelForm";
+import { ChatObservation } from "./ChatObservation";
 import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatSettings } from "./ChatSettings";
 import { ChatSpeakers } from "./ChatSpeakers";
@@ -405,6 +406,39 @@ export function ChatPanel({
         spoken: callCard,
     });
     const sharing = useComputerAccess(run);
+    const previews = visible &&
+        !archived &&
+        !query.isError &&
+        display.showActivity &&
+        run?.state === "running" &&
+        !run.cancelRequested &&
+        !cancel.isPending && (
+            <div className="mb-2 flex flex-wrap gap-2 empty:hidden">
+                {sharing.fresh &&
+                    !sharing.stop.isPending &&
+                    sharing.access?.state === "active" && (
+                        <ChatObservation
+                            key={`computer:${run.id}:${sharing.access.id}`}
+                            conversationId={id}
+                            runId={run.id}
+                            accessId={sharing.access.id}
+                        />
+                    )}
+                {selectedTab !== "browser" &&
+                    browserQuery.isSuccess &&
+                    browser?.state === "active" &&
+                    browser.runId === run.id &&
+                    !browser.verification && (
+                        <ChatObservation
+                            key={`browser:${run.id}:${browser.id}`}
+                            conversationId={id}
+                            runId={run.id}
+                            accessId={browser.id}
+                            onOpen={() => selectTab("browser")}
+                        />
+                    )}
+            </div>
+        );
     const failed = cancel.error ?? reactions.error ?? sharing.stop.error;
     const steerable = run?.manual === true && !run.automationId;
     const step = target && run?.activity?.plan?.[target.step.number - 1];
@@ -831,21 +865,16 @@ export function ChatPanel({
                             },
                         }}
                         activity={
-                            compact ? (
-                                active && (
-                                    <output className="flex items-center gap-2 text-xs text-primary-300">
-                                        <span
-                                            aria-hidden="true"
-                                            className="size-1.5 rounded-full bg-accent-300 motion-safe:animate-pulse"
-                                        />
-                                        {run?.agent ?? agent?.name ?? "Mira"} is working…
-                                    </output>
-                                )
-                            ) : (
+                            <>
+                                {previews}
                                 <ChatWork
                                     id={id}
                                     run={run}
-                                    display={display}
+                                    display={
+                                        compact
+                                            ? { ...display, showFiles: false }
+                                            : display
+                                    }
                                     hasGit={!!conversation.hasGit}
                                     gitOpen={selectedTab === "git"}
                                     onGit={(button) => {
@@ -885,9 +914,10 @@ export function ChatPanel({
                                         discussing: review?.target.id,
                                     }}
                                 />
-                            )
+                            </>
                         }
                     />
+
                     {run?.taskId && !active && !conversation.archivedAt && (
                         <div className="max-h-[32dvh] shrink-0 overflow-y-auto">
                             <SourceTaskRefresh id={run.taskId} />

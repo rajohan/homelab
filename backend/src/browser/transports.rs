@@ -2,6 +2,7 @@ use super::{download::Download, live::QueryParams, *};
 use homelab_browser::wire::viewer::{self, Clipboard, ClipboardReply};
 use serde_json::Value;
 
+pub(crate) const PREVIEW: &str = "/api/mira/observation";
 pub(crate) const DISPLAY: &str = "/api/mira/browser/display";
 pub(crate) const VIEWER: &str = "/api/mira/browser/viewer";
 pub(crate) const DOWNLOAD: &str = "/api/mira/browser/download";
@@ -43,6 +44,7 @@ fn desktop_request() -> Value {
 pub(crate) fn transports() -> Vec<Value> {
     let query = input::<QueryParams>();
     let mut specs = vec![
+        json!({"name":"chatObservation","method":"POST","path":PREVIEW,"transport":"http","inputSchema":input::<preview::Request>(),"responseMediaType":["image/png","image/jpeg"],"responseStatus":[200,202,204],"revisionHeader":preview::REVISION}),
         json!({"name":"browserDisplay","method":"GET","path":DISPLAY,"transport":"websocket","querySchema":query,"subprotocol":"binary","payloadProtocol":"mira-browser-stream"}),
         json!({"name":"browserDownload","method":"POST","path":DOWNLOAD,"transport":"http","querySchema":query,"inputSchema":input::<Download>(),"nameSchema":super::download::name_schema(),"responseMediaType":"application/octet-stream"}),
         json!({"name":"browserClipboard","method":"POST","path":CLIPBOARD,"transport":"http","querySchema":query,"inputSchema":input::<Clipboard>(),"outputSchema":output::<ClipboardReply>()}),
