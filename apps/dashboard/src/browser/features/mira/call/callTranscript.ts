@@ -18,35 +18,56 @@ export interface SpokenLine {
 export type CallerTurn = SpokenLine & { readonly start: number; readonly end: number };
 
 const gap = 2400;
+// Live sends independent streams. While it looks at a frame or waits for a
+// delegation, even a single word of output can span several save intervals.
+const outputGrace = 24_000;
 const maxLength = 32_000;
 
 type Group = {
     first: Caption;
+    parts: Caption[];
     end: number;
     text: string;
     clipped: boolean;
 };
 
+function unfinished(group: Group) {
+    return !/[.!?…。！？]["'»”)]*$/u.test(group.text.trimEnd());
+}
+
 function groups(parts: Caption[]) {
     const result: Group[] = [];
+    const latest: Partial<Record<Speaker, Group>> = {};
+    let previous: Group | undefined;
     for (const item of parts) {
-        const last = result.at(-1);
+        const last = latest[item.speaker];
+        // Each speaker can keep talking during a brief overlap. Keep the
+        // short microphone boundary even when Mira's output is delayed.
         const adjacent =
             last &&
-            last.first.speaker === item.speaker &&
-            item.start_ms - last.end <= gap;
+            ((last === previous && item.start_ms - last.end <= gap) ||
+                (unfinished(last) &&
+                    item.start_ms - last.end <=
+                        (item.speaker === "mira" ? outputGrace : gap) &&
+                    (last === previous ||
+                        (previous && previous.first.start_ms <= last.end))));
         if (adjacent && last.text.length + item.delta.length <= maxLength) {
+            last.parts.push(item);
             last.text += item.delta;
             last.end = Math.max(last.end, item.end_ms);
+            previous = last;
         } else {
             if (adjacent) last.clipped = true;
             const next = {
                 first: item,
+                parts: [item],
                 end: item.end_ms,
                 text: item.delta,
                 clipped: Boolean(adjacent),
             };
+            latest[item.speaker] = next;
             result.push(next);
+            previous = next;
         }
     }
     return result;
@@ -62,6 +83,32 @@ function bubble({ first, text }: Group): MiraMessage {
         role: first.speaker === "caller" ? "user" : "assistant",
         attachmentIds: [],
     };
+}
+
+function settled(turns: Group[], now: number, offset?: number) {
+    if (offset === Infinity) return turns;
+    if (offset !== undefined) {
+        // Save a finished question before the answer, including when the
+        // caller talked over its last words. Leave open output untouched.
+        const caller = turns.findLast((turn) => turn.first.speaker === "caller");
+        if (!caller) return [];
+        return turns.filter(
+            (turn) =>
+                turn.first.speaker === "caller" ||
+                turn.end <= caller.first.start_ms ||
+                (turn.first.start_ms <= caller.first.start_ms && !unfinished(turn))
+        );
+    }
+    // Preserve the order of overlapping speakers during a periodic save.
+    const firstOpen = turns.findIndex((turn, index) => {
+        const next = turns[index + 1];
+        const open =
+            turn.first.speaker === "mira" &&
+            (!next || next.first.start_ms < turn.end) &&
+            unfinished(turn);
+        return turn.end > now - (open ? outputGrace : 5500);
+    });
+    return firstOpen === -1 ? turns : turns.slice(0, firstOpen);
 }
 
 /** Give live speech and its stored chat message one identity, even across retries. */
@@ -115,17 +162,15 @@ export class CallTranscript {
     collect(save?: (line: SpokenLine) => void, offset?: number): CallerTurn | undefined {
         if (offset !== undefined && offset <= this.through) return;
         const now = this.latestEnd + performance.now() - this.latestAt;
-        const cutoff = offset ?? now - 5500;
-        let count = this.parts.findIndex((item) => item.start_ms > cutoff);
-        if (count < 0) count = this.parts.length;
-        if (offset === undefined && count > 0) {
-            // Keep any unfinished sentence on either stream until the next batch.
-            const open = groups(this.parts).find(
-                (group) => group.end > cutoff && !group.clipped
-            );
-            if (open) count = this.parts.indexOf(open.first);
-        }
-        const ready = groups(this.parts.splice(0, count));
+        const available =
+            offset === undefined
+                ? this.parts
+                : this.parts.filter(
+                      (part) => part.speaker === "mira" || part.start_ms <= offset
+                  );
+        const ready = settled(groups(available), now, offset);
+        const sealed = new Set(ready.flatMap((turn) => turn.parts));
+        this.parts = this.parts.filter((part) => !sealed.has(part));
         let request: CallerTurn | undefined;
         for (const group of ready) {
             const { first } = group;
