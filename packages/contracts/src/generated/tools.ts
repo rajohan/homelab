@@ -891,8 +891,136 @@ export type Input4 =
           action: "type";
           observationId: string;
           text: string;
+      }
+    | {
+          action: "move";
+          observationId: string;
+          x: number;
+          y: number;
+      }
+    | {
+          action: "double_click";
+          observationId: string;
+          x: number;
+          y: number;
+      }
+    | {
+          action: "right_click";
+          observationId: string;
+          x: number;
+          y: number;
+      }
+    | {
+          action: "scroll";
+          direction: Direction1;
+          observationId: string;
+          ticks: number;
+          x: number;
+          y: number;
+      }
+    | {
+          action: "drag";
+          observationId: string;
+          toX: number;
+          toY: number;
+          x: number;
+          y: number;
+      }
+    | {
+          action: "press";
+          key: Key1;
+          observationId: string;
+      }
+    /**
+     * Show the operator where to look. Never moves the system pointer.
+     */
+    | {
+          action: "point";
+          observationId: string;
+          x: number;
+          y: number;
+      }
+    /**
+     * Outline a region of the observed frame, without sending input.
+     */
+    | {
+          action: "highlight";
+          height: number;
+          observationId: string;
+          width: number;
+          x: number;
+          y: number;
+      };
+export type Direction1 = "up" | "down" | "left" | "right";
+export type Key1 =
+    | "enter"
+    | "tab"
+    | "shift_tab"
+    | "escape"
+    | "space"
+    | "backspace"
+    | "delete"
+    | "home"
+    | "end"
+    | "page_up"
+    | "page_down"
+    | "left"
+    | "right"
+    | "up"
+    | "down";
+/**
+ * A comparison never returns control handles, coordinates or pixels.
+ */
+export type ReadResult =
+    | {
+          background?: boolean | null;
+          /**
+           * @minItems 1
+           * @maxItems 1
+           */
+          content?:
+              | [
+                    {
+                        data: string;
+                        mediaType: "image/png" | "image/jpeg";
+                        type: "image";
+                    },
+                    ...{
+                        data: string;
+                        mediaType: "image/png" | "image/jpeg";
+                        type: "image";
+                    }[],
+                ]
+              | null;
+          coordinateInput?: boolean | null;
+          /**
+           * @maxItems 200
+           */
+          elements?:
+              | {
+                    label: string;
+                    role: string;
+                    token: string;
+                }[]
+              | null;
+          height?: number | null;
+          observationId: string;
+          width?: number | null;
+      }
+    | {
+          comparison: "changed";
+      }
+    | {
+          comparison: "unchanged";
+      }
+    | {
+          comparison: "expired";
       };
 export type Mode1 = "view" | "control";
+/**
+ * New invitations can target one window or the complete display layout.
+ */
+export type InviteScope = "window" | "displays";
 export type Status1 =
     | {
           mode: "view" | "control";
@@ -1520,7 +1648,7 @@ export type Asked = {
     requestId: string;
     state: "awaiting_answer";
 };
-export type Direction1 = "ascending" | "descending";
+export type Direction2 = "ascending" | "descending";
 export type Period = "7d" | "30d" | "90d";
 /**
  * The model work moves to when its own model cannot run it, as a list of one model or
@@ -1983,7 +2111,7 @@ export type ChangeFilter =
     | "automated"
     | "incidents"
     | "issues";
-export type Direction2 = "ascending" | "descending";
+export type Direction3 = "ascending" | "descending";
 export type ArrayOf_Match = {
     detail: string;
     key: string;
@@ -2390,8 +2518,8 @@ export interface ToolContracts {
         output: Effect;
     };
     mira_computer_observe: {
-        input: Empty;
-        output: Observation;
+        input: Observe;
+        output: ReadResult;
     };
     mira_computer_wait: {
         input: Wait1;
@@ -2515,7 +2643,7 @@ export interface ToolContracts {
     };
     mira_git_result: {
         input: Poll;
-        output: Observation1;
+        output: Observation;
     };
     mira_git_source: {
         input: Source2;
@@ -6037,41 +6165,59 @@ export interface Exchange {
 }
 export interface Effect {
     effect: "confirmed" | "partial" | "unverified" | "refused";
+    observation?: {
+        background?: boolean | null;
+        /**
+         * @minItems 1
+         * @maxItems 1
+         */
+        content?:
+            | [
+                  {
+                      data: string;
+                      mediaType: "image/png" | "image/jpeg";
+                      type: "image";
+                  },
+                  ...{
+                      data: string;
+                      mediaType: "image/png" | "image/jpeg";
+                      type: "image";
+                  }[],
+              ]
+            | null;
+        coordinateInput?: boolean | null;
+        /**
+         * @maxItems 200
+         */
+        elements?:
+            | {
+                  label: string;
+                  role: string;
+                  token: string;
+              }[]
+            | null;
+        height?: number | null;
+        observationId: string;
+        width?: number | null;
+    } | null;
 }
-export interface Observation {
+export interface Observe {
     /**
-     * @minItems 1
-     * @maxItems 1
+     * Compare with the last observation on the PC. Returns only a status and invalidates input.
      */
-    content: [
-        {
-            data: string;
-            mediaType: "image/png" | "image/jpeg";
-            type: "image";
-        },
-        ...{
-            data: string;
-            mediaType: "image/png" | "image/jpeg";
-            type: "image";
-        }[],
-    ];
-    coordinateInput?: boolean | null;
+    changesSince?: string | null;
     /**
-     * @maxItems 200
+     * Prefer labeled controls for a single window. Fall back to a fresh frame when needed.
      */
-    elements?:
-        | {
-              label: string;
-              role: string;
-              token: string;
-          }[]
-        | null;
-    height: number;
-    observationId: string;
-    width: number;
+    elementsOnly?: boolean;
+    /**
+     * For an explicit monitoring request, wake the model on a change or after this many seconds.
+     */
+    watchSeconds?: number | null;
 }
 export interface Wait1 {
     requestMode?: Mode1 | null;
+    requestScope?: InviteScope | null;
     waitSeconds?: number | null;
 }
 export interface Change1 {
@@ -7082,7 +7228,7 @@ export interface Poll {
     id: string;
     target: Target5;
 }
-export interface Observation1 {
+export interface Observation {
     data: {
         additions: number;
         base: string;
@@ -8582,7 +8728,7 @@ export interface Cursor6 {
     value: number | string | boolean | null;
 }
 export interface Sort1 {
-    direction: Direction1;
+    direction: Direction2;
     id: string;
 }
 export interface Page15 {
@@ -12193,7 +12339,7 @@ export interface View2 {
     sort?: Sort2 | null;
 }
 export interface Sort2 {
-    direction: Direction2;
+    direction: Direction3;
     id: string;
 }
 export interface SavedViews {

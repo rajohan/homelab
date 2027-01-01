@@ -28,7 +28,7 @@ pub(super) enum Event {
     Command(u16, HWND),
     Resize,
 }
-thread_local! {static EVENTS:RefCell<VecDeque<Event>>=const{RefCell::new(VecDeque::new())};}
+thread_local! {static COMPACT:Cell<bool>=const{Cell::new(false)};static EVENTS:RefCell<VecDeque<Event>>=const{RefCell::new(VecDeque::new())};}
 pub(super) fn events() -> Vec<Event> {
     EVENTS.with_borrow_mut(|q| q.drain(..).collect())
 }
@@ -74,8 +74,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
         WM_GETMINMAXINFO if l != 0 => unsafe {
             let mm = &mut *(l as *mut MINMAXINFO);
             let native = !GetDlgItem(hwnd, i32::from(BODY)).is_null();
-            mm.ptMinTrackSize =
-                frame::minimum_size(hwnd, 380, if native { 120 } else { 360 });
+            mm.ptMinTrackSize = if COMPACT.get() {
+                frame::minimum_size(hwnd, 340, 118)
+            } else {
+                frame::minimum_size(hwnd, 380, if native { 120 } else { 360 })
+            };
         },
         WM_DPICHANGED if l != 0 => unsafe {
             ui::place(hwnd, *(l as *const RECT));
@@ -211,6 +214,43 @@ impl Window {
             right: r.right,
             bottom: r.bottom,
         })
+    }
+    /// Leave a movable Stop control on screen, but put the keyboard back
+    /// where it was. Never steal focus if the operator has already moved on.
+    pub fn share(&self, state: &State, previous: HWND, compact: bool) -> Result<()> {
+        if compact && let Some(work) = work_area(self.hwnd) {
+            COMPACT.set(true);
+            let size = frame::minimum_size(self.hwnd, 414, 118);
+            let margin = ui::px(self.hwnd, 16);
+            let x = (work.right - margin - size.x).max(work.left);
+            let y = (work.top + margin).min(work.bottom - size.y);
+            if unsafe {
+                SetWindowPos(
+                    self.hwnd,
+                    HWND_TOPMOST,
+                    x,
+                    y,
+                    size.x,
+                    size.y,
+                    SWP_NOACTIVATE,
+                )
+            } == 0
+            {
+                return Err("Cannot place the local sharing controls".into());
+            }
+        }
+        let focus = state
+            .selected
+            .filter(|_| state.control && !state.background)
+            .map_or(previous, |i| state.windows[i].hwnd as HWND);
+        if !focus.is_null()
+            && unsafe { GetForegroundWindow() == self.hwnd && IsWindow(focus) != 0 }
+        {
+            unsafe {
+                SetForegroundWindow(focus);
+            }
+        }
+        Ok(())
     }
     pub fn title(&self, state: &State) {
         unsafe {
@@ -509,7 +549,7 @@ impl Recovery {
                     .index()
                     .and_then(|i| state.windows.get(i))
                     .is_some_and(|w| !state.destroyed.contains(&w.hwnd)))
-            && (!state.control || state.displays || self.checked())
+            && (!state.control || !state.whole || state.displays || self.checked())
     }
     pub fn action(&self, id: u16, from: HWND, state: &State) -> Option<String> {
         if id == STOP && from == self.stop {
@@ -523,7 +563,13 @@ impl Recovery {
                 } else {
                     self.index()?.to_string()
                 },
-                if self.checked() { "yes" } else { "no" }
+                if self.checked() {
+                    "yes"
+                } else if state.control && !state.whole {
+                    "background"
+                } else {
+                    "no"
+                }
             ));
         }
         None

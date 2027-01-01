@@ -5,6 +5,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
+    mem::{size_of, zeroed},
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -13,6 +15,20 @@ use std::{
     time::{Duration, Instant},
 };
 use uuid::Uuid;
+use windows_sys::Win32::{
+    Foundation::{FILETIME, HWND, RECT},
+    System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    },
+    UI::{
+        Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+        WindowsAndMessaging::{
+            GA_ROOTOWNER, GUITHREADINFO, GetAncestor, GetForegroundWindow,
+            GetGUIThreadInfo, GetSystemMetrics, GetWindowRect, GetWindowTextW,
+            GetWindowThreadProcessId, SM_CXSCREEN, SM_CYSCREEN,
+        },
+    },
+};
 mod capture;
 
 #[derive(Deserialize)]
@@ -71,13 +87,54 @@ struct Observation {
     snapshot: String,
     size: (usize, usize),
     elements: Vec<Value>,
-    data: String,
-    mime: &'static str,
+    /// Image type and base64 data; absent for an elements-only observation.
+    image: Option<(&'static str, String)>,
+}
+struct Tree {
+    snapshot: String,
+    elements: Vec<Value>,
+    /// Complete and labeled well enough to be used without an image.
+    trusted: bool,
+}
+/// Native state that must still hold when admitted input is sent.
+#[derive(Default, PartialEq)]
+struct Binding {
+    /// Last activity tick and foreground window. Both are zero for background
+    /// delivery while the user is outside the target and its owned dialogs.
+    input: u32,
+    foreground: usize,
+    pid: u32,
+    thread: u32,
+    focus: usize,
+    rect: [i32; 4],
+    screen: [i32; 2],
+    title: Vec<u16>,
+}
+impl Binding {
+    /// Admits typing only into the unchanged active window. A selected window
+    /// must also be that window and have a focused control.
+    fn allows_typing(&self, now: &Self, target: usize) -> bool {
+        self == now
+            && now.foreground != 0
+            && (target == 0 || now.foreground == target && now.focus != 0)
+    }
+    /// Admits a foreground click, tolerating only that `target` was brought forward.
+    fn allows_click(&self, mut now: Self, target: usize) -> bool {
+        if target != 0 && now.foreground == target && self.foreground != target {
+            now.foreground = self.foreground;
+            // An inactive window has no focus until it is activated.
+            if self.focus == 0 {
+                now.focus = 0;
+            }
+        }
+        *self == now
+    }
 }
 struct Admitted {
     size: (usize, usize),
     at: Instant,
     tokens: HashSet<String>,
+    bound: Option<Binding>,
 }
 pub(super) struct Session {
     driver: BoundedDriver,
@@ -85,6 +142,12 @@ pub(super) struct Session {
     target: Value,
     observed: Option<Admitted>,
     capture: Option<capture::Helper>,
+    /// Held for a controlled window so its process ID cannot be reused.
+    process: Option<OwnedHandle>,
+    /// The last effect was not confirmed; the next observation needs an image.
+    review: bool,
+    /// A background effect is unknown; no more input is sent in this session.
+    halted: bool,
 }
 impl Session {
     pub(super) fn open(params: Value) -> Result<Self> {
@@ -93,7 +156,8 @@ impl Session {
         let (state_tool, resource, target) = match &grant {
             Grant::Window(w)
                 if w.scope.as_deref().unwrap_or("window") == "window"
-                    && w.delivery == "foreground"
+                    && (w.delivery == "foreground"
+                        || w.delivery == "background" && grant.control())
                     && (1..=i32::MAX as u32).contains(&w.pid)
                     && w.executable.is_absolute()
                     && canonical(&w.executable)
@@ -119,9 +183,17 @@ impl Session {
             }
             _ => return Err("Invalid local device target."),
         };
+        let process = match &grant {
+            Grant::Window(w) if grant.control() => Some(open_process(w.pid)?),
+            _ => None,
+        };
         let mut tools = vec![state_tool];
         if grant.control() {
-            tools.extend(["click", "type_text"]);
+            tools.push("click");
+            // The driver has no background delivery option for text.
+            if !grant.background() {
+                tools.push("type_text");
+            }
         }
         let manifest = json!({"version":3,"expires_after":"5m","idle_timeout":"1m","allow":{"tools":tools},"resources":resource});
         Ok(Self {
@@ -130,6 +202,9 @@ impl Session {
             target,
             observed: None,
             capture: None,
+            process,
+            review: false,
+            halted: false,
         })
     }
     pub(super) fn close(&mut self) -> Result<()> {
@@ -143,13 +218,21 @@ impl Session {
         stop: &Arc<AtomicBool>,
     ) -> Result<Value> {
         let observation = self.observed.take();
-        if method == "observe" && params == json!({}) {
+        let elements_only = params == json!({"elementsOnly":true});
+        if method == "observe" && (elements_only || params == json!({})) {
+            // Taken before the read, so changes during it also invalidate input.
+            let bound = if self.grant.control() {
+                self.binding()
+            } else {
+                None
+            };
+            let fast = bound.as_ref().filter(|_| elements_only && !self.review);
             let o = match &self.grant {
                 Grant::Desktop(_) => self.desktop(stop)?,
                 Grant::Window(w) => {
                     // Put back only after success; any failure drops and ends it.
                     let mut helper = self.capture.take();
-                    let o = self.window(w, &mut helper, stop)?;
+                    let o = self.window(w, &mut helper, fast, stop)?;
                     self.capture = helper;
                     o
                 }
@@ -163,16 +246,26 @@ impl Session {
                     .iter()
                     .filter_map(|e| e["token"].as_str().map(str::to_owned))
                     .collect(),
+                bound,
             });
+            let Some((mime, data)) = o.image else {
+                return Ok(
+                    json!({"snapshot":o.snapshot,"elements":o.elements,"coordinateInput":false}),
+                );
+            };
+            self.review = false;
             return Ok(
-                json!({"snapshot":o.snapshot,"width":o.size.0,"height":o.size.1,"elements":o.elements,"coordinateInput":desktop,"content":{"content":[{"type":"image","mediaType":o.mime,"data":o.data}]}}),
+                json!({"snapshot":o.snapshot,"width":o.size.0,"height":o.size.1,"elements":o.elements,"coordinateInput":desktop,"content":{"content":[{"type":"image","mediaType":mime,"data":data}]}}),
             );
         }
         let Some(o) = observation.filter(|o| {
-            self.grant.control() && o.at.elapsed() <= Duration::from_secs(60)
+            self.grant.control()
+                && !self.halted
+                && o.at.elapsed() <= Duration::from_secs(60)
         }) else {
             return Ok(json!({"effect":"refused"}));
         };
+        let background = self.grant.background();
         let fields = params.as_object().ok_or("Invalid device arguments.")?;
         let (name, mut args) = match method {
             "click" if matches!(self.grant, Grant::Desktop(_)) && fields.len() == 2 => {
@@ -194,7 +287,8 @@ impl Session {
                 ("click", json!({"element_token":params["elementToken"]}))
             }
             "type"
-                if fields.len() == 1
+                if !background
+                    && fields.len() == 1
                     && params["text"].as_str().is_some_and(|s| {
                         !s.is_empty() && s.encode_utf16().count() <= 4096
                     }) =>
@@ -204,10 +298,37 @@ impl Session {
             _ => return Ok(json!({"effect":"refused"})),
         };
         args["target"] = self.target.clone();
-        args["delivery_mode"] = json!("foreground");
+        if name == "click" {
+            args["delivery_mode"] = json!(if background {
+                "background"
+            } else {
+                "foreground"
+            });
+        }
+        let target = self.grant.window_id();
+        // Last step before delivery: any drift since the observation refuses it.
+        let Some((bound, now)) = o.bound.zip(self.binding()) else {
+            return Ok(json!({"effect":"refused"}));
+        };
+        let behind = now.foreground != target;
+        let allowed = if name == "type_text" {
+            bound.allows_typing(&now, target)
+        } else if background {
+            bound == now
+        } else {
+            bound.allows_click(now, target)
+        };
+        if !allowed {
+            return Ok(json!({"effect":"refused"}));
+        }
+        // Assume the worst until the driver has answered.
+        self.review = true;
+        self.halted = background;
         let v = self.driver.native.invoke(name, &args, stop)?;
+        // Background input must never bring its window forward.
+        let raised = background && behind && foreground() == target;
         let action = &v["structuredContent"];
-        let effect = if v["isError"] == true {
+        let effect = if v["isError"] == true || raised {
             "unknown"
         } else {
             match action["effect"].as_str() {
@@ -234,7 +355,77 @@ impl Session {
                 _ => "unknown",
             }
         };
+        self.review = !matches!(effect, "confirmed" | "refused");
+        self.halted = background && effect == "unknown";
         Ok(json!({"effect":effect}))
+    }
+    /// Reads the current native state, or nothing if the target is gone.
+    fn binding(&self) -> Option<Binding> {
+        let front = foreground();
+        let (window, owner) = match &self.grant {
+            Grant::Window(w) => (self.grant.window_id(), Some(w.pid)),
+            Grant::Desktop(_) => (front, None),
+        };
+        let mut now = Binding::default();
+        let background = self.grant.background();
+        // Without a foreground window the session may be locked or switching desktops.
+        if background && front == 0 {
+            return None;
+        }
+        // Activity in other windows does not affect background delivery.
+        if !background || front == window || root_owner(front) == window {
+            now.input = last_input()?;
+            now.foreground = if background { window } else { front };
+        }
+        // SAFETY: GetSystemMetrics has no preconditions.
+        now.screen =
+            unsafe { [GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)] };
+        if window == 0 {
+            return owner.is_none().then_some(now);
+        }
+        let hwnd = window as HWND;
+        let mut title = [0u16; 512];
+        // SAFETY: Windows validates the handle, all outputs are live locals of
+        // the declared size, and zero is a valid value for both structures.
+        let length = unsafe {
+            now.thread = GetWindowThreadProcessId(hwnd, &mut now.pid);
+            if now.thread == 0 || owner.is_some_and(|pid| pid != now.pid) {
+                return None;
+            }
+            let mut gui: GUITHREADINFO = zeroed();
+            gui.cbSize = size_of::<GUITHREADINFO>() as u32;
+            let mut rect: RECT = zeroed();
+            if GetGUIThreadInfo(now.thread, &mut gui) == 0
+                || GetWindowRect(hwnd, &mut rect) == 0
+            {
+                return None;
+            }
+            now.focus = gui.hwndFocus as usize;
+            now.rect = [rect.left, rect.top, rect.right, rect.bottom];
+            GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32)
+        };
+        now.title = title[..usize::try_from(length).ok()?].to_vec();
+        Some(now)
+    }
+    /// Whether the held process has the creation time recorded in the grant.
+    fn started(&self, w: &Window) -> bool {
+        let Some(process) = &self.process else {
+            return false;
+        };
+        // SAFETY: The handle is owned and every output is a live local.
+        let created = unsafe {
+            let mut times: [FILETIME; 4] = zeroed();
+            let [created, exited, kernel, user] = &mut times;
+            if GetProcessTimes(process.as_raw_handle(), created, exited, kernel, user)
+                == 0
+            {
+                return false;
+            }
+            times[0]
+        };
+        let created =
+            (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+        decimal(&w.started_at).is_ok_and(|expected| expected == created)
     }
     fn desktop(&self, stop: &Arc<AtomicBool>) -> Result<Observation> {
         let invalid = "Invalid primary desktop frame.";
@@ -281,8 +472,7 @@ impl Session {
                 snapshot: Uuid::new_v4().to_string(),
                 size: (dims.width, dims.height),
                 elements: Vec::new(),
-                data: data.into(),
-                mime,
+                image: Some((mime, data.into())),
             });
         }
         Err(invalid)
@@ -291,13 +481,48 @@ impl Session {
         &self,
         w: &Window,
         helper: &mut Option<capture::Helper>,
+        fast: Option<&Binding>,
         stop: &Arc<AtomicBool>,
     ) -> Result<Observation> {
+        let (tree, (data, size)) = if let Some(bound) = fast {
+            let tree = self.tree(w, stop)?;
+            // A retained helper has already captured this exact held process.
+            if tree.trusted
+                && (helper.is_some() || self.started(w))
+                && self.binding().is_some_and(|now| now == *bound)
+            {
+                return Ok(Observation {
+                    snapshot: tree.snapshot,
+                    size: (0, 0),
+                    elements: tree.elements,
+                    image: None,
+                });
+            }
+            (
+                tree,
+                capture::Helper::ensure(helper, w)?
+                    .begin(stop)?
+                    .finish(stop)?,
+            )
+        } else {
+            // Start this specific frame before reading accessibility, even
+            // when the helper is already warm. Never prefetch the next one.
+            let pending = capture::Helper::ensure(helper, w)?.begin(stop)?;
+            let tree = self.tree(w, stop)?;
+            (tree, pending.finish(stop)?)
+        };
+        Ok(Observation {
+            snapshot: tree.snapshot,
+            size,
+            elements: tree.elements,
+            image: Some(("image/png", data)),
+        })
+    }
+    fn tree(&self, w: &Window, stop: &Arc<AtomicBool>) -> Result<Tree> {
         let invalid = "Invalid selected window frame.";
-        // Starts before the accessibility read so both initialize in parallel.
-        let helper = capture::Helper::ensure(helper, w)?;
         let mut snapshot = Uuid::new_v4().to_string();
         let mut elements = Vec::new();
+        let mut trusted = false;
         if self.grant.control() {
             let id = decimal(&w.window_id)?;
             let frame=self.driver.native.invoke("get_window_state",&json!({"pid":w.pid,"window_id":id,"include_screenshot":false,"include_accessibility_tree":true,"max_image_dimension":0,"max_elements":200,"max_depth":12,"timeout_ms":1000,"tree_format":"elements"}),stop)?;
@@ -320,31 +545,67 @@ impl Session {
                 && let Some(items) = tree["elements"].as_array()
             {
                 let prefix = format!("{snapshot}:");
+                // A list at the requested limit may be truncated.
+                trusted = items.len() < 200;
                 for item in items.iter().take(200) {
+                    let enabled = item["enabled"] == true;
                     let Some(token) = item["element_token"]
                         .as_str()
                         .filter(|s| s.starts_with(&prefix))
                     else {
+                        trusted &= !enabled;
                         continue;
                     };
-                    if item["enabled"] == true {
-                        elements.push(json!({"token":token,"role":short(&item["role"],64),"label":short(&item["label"],128)}));
+                    if enabled {
+                        let label = short(&item["label"], 128);
+                        // Rejects blank labels and icon-font glyphs.
+                        trusted &= label.chars().any(char::is_alphanumeric);
+                        elements.push(
+                            json!({"token":token,"role":short(&item["role"],64),"label":label}),
+                        );
                     }
                 }
+                trusted &= !elements.is_empty();
             }
         }
         if stop.load(Ordering::Acquire) {
             return Err("Window selection ended.");
         }
-        let (data, size) = helper.read(stop)?;
-        Ok(Observation {
+        Ok(Tree {
             snapshot,
-            size,
             elements,
-            data,
-            mime: "image/png",
+            trusted,
         })
     }
+}
+fn open_process(pid: u32) -> Result<OwnedHandle> {
+    // SAFETY: OpenProcess has no preconditions; a non-null result is a new
+    // handle whose sole owner is the returned value.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return Err("Selected window process is unavailable.");
+        }
+        Ok(OwnedHandle::from_raw_handle(process))
+    }
+}
+fn foreground() -> usize {
+    // SAFETY: GetForegroundWindow has no preconditions.
+    unsafe { GetForegroundWindow() as usize }
+}
+/// The top-level window that ultimately owns `window`, such as a dialog's parent.
+fn root_owner(window: usize) -> usize {
+    // SAFETY: Windows validates the handle and returns null if it is invalid.
+    unsafe { GetAncestor(window as HWND, GA_ROOTOWNER) as usize }
+}
+/// Tick of the latest input in this login session; carries no input content.
+fn last_input() -> Option<u32> {
+    let mut info = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: The structure is live and its size is set.
+    (unsafe { GetLastInputInfo(&mut info) } != 0).then_some(info.dwTime)
 }
 fn short(v: &Value, limit: usize) -> String {
     let mut units = 0;
@@ -366,5 +627,15 @@ impl Grant {
             },
             Mode::Control
         )
+    }
+    fn background(&self) -> bool {
+        matches!(self, Self::Window(w) if w.delivery == "background")
+    }
+    /// The selected window handle, or zero for the desktop.
+    fn window_id(&self) -> usize {
+        match self {
+            Self::Window(w) => decimal(&w.window_id).map_or(0, |id| id as usize),
+            Self::Desktop(_) => 0,
+        }
     }
 }

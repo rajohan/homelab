@@ -9,9 +9,10 @@ import { AgentPicture } from "../AgentPicture";
 import { ChatPanel } from "../ChatPanel";
 import { lastChat } from "../lastChat";
 import { MemoryLibrary } from "../MemoryLibrary";
-import type { readChatUpdate } from "../readChatUpdate";
+import { readChatUpdate } from "../readChatUpdate";
 import { useChatgptConnection } from "../useChatgptConnection";
 import { CallButton } from "./CallButton";
+import { CallComputer } from "./CallComputer";
 import { CallContext } from "./callContext";
 import { CallPanel } from "./CallPanel";
 import { CornerHistory } from "./CornerHistory";
@@ -37,10 +38,22 @@ export function CornerChat({ minimize }: { readonly minimize: () => void }) {
         gcTime: 0,
     });
     const id = call?.id ?? chosen ?? resume.data?.id ?? null;
-    // ChatPanel owns this request. Observing its cache avoids polling a second time.
+    // CallPanel replaces ChatPanel during a call. Follow the same run while work
+    // is active. CallWork invalidates this key when it submits a new request.
+    const queryKey = ["operations", "mira", "conversation", id];
     const chat = useQuery<Awaited<ReturnType<typeof readChatUpdate>>>({
-        queryKey: ["operations", "mira", "conversation", id],
-        enabled: false,
+        queryKey,
+        enabled: !!call,
+        ...(call && {
+            queryFn: ({ signal }) =>
+                readChatUpdate(call.id, client.getQueryData(queryKey), signal),
+        }),
+        refetchInterval: (query) => {
+            const run = query.state.data?.run;
+            return call && run && ["queued", "running"].includes(run.state)
+                ? 5000
+                : false;
+        },
     }).data;
     const current = chat?.conversation;
     const title =
@@ -117,7 +130,9 @@ export function CornerChat({ minimize }: { readonly minimize: () => void }) {
                             />
                         ))}
                 </button>
-                {!call && (
+                {call ? (
+                    <CallComputer key={call.id} run={chat?.run ?? null} />
+                ) : (
                     <div className="size-11 shrink-0">
                         {id && available && !choosing && (
                             <CallButton chat={{ id, title }} />

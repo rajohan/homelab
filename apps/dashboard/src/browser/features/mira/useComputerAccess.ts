@@ -6,6 +6,8 @@ import type {
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
+import { useExpired } from "../operations/useExpired";
+import { useOperation } from "../operations/useOperation";
 
 /** Describe the immutable extent of a local computer grant, including older single-display sessions.
  * @param scope - Scope confirmed by the PC, or omitted for window-only clients.
@@ -42,11 +44,21 @@ export function useComputerAccess(run: MiraRun | null) {
         },
         retry: false,
     });
+    const stop = useOperation((id: string, signal) =>
+        api.mira.computers.access.stop.mutate({ id }, { signal })
+    );
+    const access = query.data?.[0];
+    const expired = useExpired(query.dataUpdatedAt + (running ? 5000 : 10_000));
+    const fresh = query.isSuccess && !expired;
     return {
         query,
         queryKey,
-        access: query.data?.[0],
-        fresh: query.isSuccess && !query.isStale,
+        access,
+        fresh,
+        stoppable:
+            access && !["stopped", "expired"].includes(access.state) ? access : null,
+        status: computerAccessLabel(access, run, fresh),
+        stop,
     };
 }
 
@@ -74,3 +86,5 @@ export function computerAccessLabel(
     if (access.state === "pending") return "Awaiting local approval";
     return access.mode === "view" ? "View only" : "Control";
 }
+
+export type ComputerSharing = ReturnType<typeof useComputerAccess>;

@@ -1,10 +1,12 @@
-use super::{consent, device};
+use super::{
+    actions::{Comparison, Operation, element},
+    consent, device,
+};
 use crate::{Error, browser::image::Image};
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row, postgres::PgRow};
-use std::{collections::HashSet, sync::LazyLock};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 #[derive(Deserialize, Serialize)]
@@ -23,81 +25,6 @@ struct Finish {
     command_id: Uuid,
     result: Value,
 }
-#[derive(Deserialize, Serialize)]
-#[serde(
-    tag = "action",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub(super) enum Operation {
-    Observe,
-    #[serde(untagged)]
-    Input(Input),
-}
-#[derive(Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(
-    tag = "action",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub(super) enum Input {
-    Click {
-        observation_id: Uuid,
-        x: u16,
-        y: u16,
-    },
-    ClickElement {
-        observation_id: Uuid,
-        element_token: String,
-    },
-    Type {
-        observation_id: Uuid,
-        text: String,
-    },
-}
-static ELEMENT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^s[0-9a-f]{8}:[0-9]+\z").expect("element syntax"));
-fn element(s: &str) -> bool {
-    s.len() <= 32 && ELEMENT.is_match(s)
-}
-impl Operation {
-    pub(super) fn valid(&self) -> bool {
-        match self {
-            Self::Observe => true,
-            Self::Input(input) => input.valid(),
-        }
-    }
-    pub(super) fn action(&self) -> &'static str {
-        match self {
-            Self::Observe => "observe",
-            Self::Input(Input::Click { .. }) => "click",
-            Self::Input(Input::ClickElement { .. }) => "click_element",
-            Self::Input(Input::Type { .. }) => "type",
-        }
-    }
-}
-impl Input {
-    pub(super) fn observation(&self) -> Uuid {
-        match self {
-            Self::Click { observation_id, .. }
-            | Self::ClickElement { observation_id, .. }
-            | Self::Type { observation_id, .. } => *observation_id,
-        }
-    }
-    fn valid(&self) -> bool {
-        match self {
-            Self::Click { x, y, .. } => *x <= 8191 && *y <= 8191,
-            Self::ClickElement { element_token, .. } => element(element_token),
-            Self::Type { text, .. } => {
-                !text.is_empty()
-                    && !text.contains('\0')
-                    && text.encode_utf16().count() <= 4096
-            }
-        }
-    }
-}
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Element<'a> {
@@ -110,20 +37,27 @@ struct Element<'a> {
 struct Observation<'a> {
     observation_id: Uuid,
     #[schemars(range(min = 1, max = 8192))]
-    width: usize,
+    width: Option<usize>,
     #[schemars(range(min = 1, max = 8192))]
-    height: usize,
+    height: Option<usize>,
     #[serde(borrow)]
-    content: [Image<&'a str>; 1],
+    content: Option<[Image<&'a str>; 1]>,
+    background: Option<bool>,
     #[schemars(length(max = 200))]
     #[serde(borrow)]
     elements: Option<Vec<Element<'a>>>,
     coordinate_input: Option<bool>,
 }
-/// The device result is returned without reserializing it. Optional fields may be
-/// missing or explicitly null, exactly as accepted by the command validator.
+/// A comparison never returns control handles, coordinates or pixels.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+enum ReadResult<'a> {
+    Frame(#[serde(borrow)] Observation<'a>),
+    Comparison(Comparison),
+}
+
 pub(super) fn observation_schema() -> Value {
-    crate::mcp::input_schema::<Observation>()
+    crate::mcp::input_schema::<ReadResult>()
 }
 
 #[derive(Deserialize, Serialize, schemars::JsonSchema)]
@@ -135,24 +69,44 @@ pub(super) enum Delivered {
     Refused,
 }
 
-#[derive(Deserialize, Serialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Effect<T> {
+pub(super) struct Effect<'a, T> {
     effect: T,
+    #[serde(borrow)]
+    observation: Option<Observation<'a>>,
 }
 
-pub(super) type CompletedEffect = Effect<Delivered>;
+pub(super) type CompletedEffect<'a> = Effect<'a, Delivered>;
 
 fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
     let invalid = || Error::bad("Invalid companion command result.");
-    if action != "observe" {
-        let effect = Effect::<&str>::deserialize(data)?.effect;
-        if effect != "unknown" {
+    let o = if action == "observe" {
+        match ReadResult::deserialize(data)? {
+            ReadResult::Frame(frame) => frame,
+            ReadResult::Comparison(value) => {
+                if data != &json!(value) {
+                    return Err(invalid());
+                }
+                return Ok(None);
+            }
+        }
+    } else {
+        let outcome = Effect::<&str>::deserialize(data)?;
+        if outcome.effect != "unknown" {
             Delivered::deserialize(&data["effect"]).map_err(|_| invalid())?;
         }
-        return Ok(None);
-    }
-    let o = Observation::deserialize(data)?;
+        let Some(observation) = outcome.observation else {
+            return Ok(None);
+        };
+        if !matches!(outcome.effect, "confirmed" | "unverified")
+            || matches!(action, "point" | "highlight")
+        {
+            return Err(invalid());
+        }
+        observation
+    };
+    let has_controls = o.elements.as_ref().is_some_and(|e| !e.is_empty());
     if let Some(elements) = o.elements {
         let mut seen = HashSet::new();
         if elements.len() > 200
@@ -166,8 +120,14 @@ fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
             return Err(invalid());
         }
     }
-    let _ = o.coordinate_input;
-    o.content[0].check(o.width, o.height)?;
+    if o.background == Some(true) && o.coordinate_input != Some(false) {
+        return Err(invalid());
+    }
+    match (o.content, o.width, o.height) {
+        (Some([image]), Some(width), Some(height)) => image.check(width, height)?,
+        (None, None, None) if has_controls && o.coordinate_input == Some(false) => (),
+        _ => return Err(invalid()),
+    }
     Ok(Some(o.observation_id))
 }
 
@@ -176,7 +136,7 @@ pub(super) async fn withdraw(
     owner: &str,
     id: Uuid,
 ) -> Result<bool, Error> {
-    let retired=sqlx::query("UPDATE mira_computer_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
+    let retired=sqlx::query("UPDATE mira_computer_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,observation_id=NULL,finished_at=clock_timestamp()
            WHERE owner=$1 AND access_id=$2 AND state IN ('queued','claimed','completed')").bind(owner).bind(id).execute(&mut *db).await?.rows_affected();
     Ok(retired > 0)
 }
@@ -237,11 +197,16 @@ pub(super) async fn claim(
     if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some(row)=sqlx::query("SELECT id,payload FROM mira_computer_commands WHERE owner=$1 AND access_id=$2 AND connection_id=$3 AND target_id=$4 AND state='queued' AND expires_at>clock_timestamp() FOR UPDATE")
         .bind(&owner).bind(b.access_id).bind(b.connection_id).bind(b.target_id).fetch_optional(&mut *tx).await?{
         let op:Operation=serde_json::from_value(row.try_get("payload")?)?;
-        if !op.valid(){return Err(Error::bad("Invalid computer command."));}
-        if matches!(op,Operation::Observe)||grant.try_get::<String,_>("mode")?=="control"{
+        if op.permitted(grant.try_get("mode")?,grant.try_get("scope")?){
             let id:Uuid=row.try_get("id")?;
-            let ttl:Option<i32>=sqlx::query_scalar("UPDATE mira_computer_commands SET state='claimed',payload=NULL,claimed_at=clock_timestamp(),expires_at=least(expires_at,clock_timestamp()+interval '10 seconds') WHERE id=$1 AND state='queued' AND expires_at>clock_timestamp()
-                RETURNING greatest(0,floor(extract(epoch FROM (expires_at-clock_timestamp()))*1000))::int").bind(id).fetch_optional(&mut *tx).await?;
+            // Until completion, this distinguishes a comparison from an ordinary read
+            // after the queued payload is wiped. Only a consumed row can authorize input.
+            let compare = match op {
+                Operation::Observe(ref options) => options.changes_since,
+                Operation::Input(_) => None,
+            };
+            let ttl:Option<i32>=sqlx::query_scalar("UPDATE mira_computer_commands SET state='claimed',payload=NULL,observation_id=$2,claimed_at=clock_timestamp(),expires_at=least(expires_at,clock_timestamp()+interval '10 seconds') WHERE id=$1 AND state='queued' AND expires_at>clock_timestamp()
+                RETURNING greatest(0,floor(extract(epoch FROM (expires_at-clock_timestamp()))*1000))::int").bind(id).bind(compare).fetch_optional(&mut *tx).await?;
             if let Some(ms)=ttl.filter(|ms|*ms>0){command=json!({"commandId":id,"accessId":b.access_id,"connectionId":b.connection_id,"targetId":b.target_id,"validForMs":ms.min(10_000),"operation":op});}
             else{retire(&mut tx,&owner,b.access_id).await?;}
         }
@@ -263,8 +228,11 @@ pub(super) async fn finish(
     let mut tx = pool.begin().await?;
     let (dev, owner) = device::require(&mut tx, token, Some(b.connection_id)).await?;
     let mut accepted = false;
-    if bound(&mut tx,&owner,dev,&b).await?.is_some() && let Some(action)=sqlx::query_scalar::<_,String>("SELECT action FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
+    if bound(&mut tx,&owner,dev,&b).await?.is_some() && let Some((action,comparison))=sqlx::query_as::<_,(String,bool)>("SELECT action, observation_id IS NOT NULL FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
        .bind(f.command_id).bind(&owner).bind(b.access_id).bind(b.connection_id).bind(b.target_id).fetch_optional(&mut *tx).await?{
+        if comparison != f.result.get("comparison").is_some() {
+            return Err(Error::bad("The result does not match the computer request."));
+        }
         let observed=result(&action,&f.result)?;
         if f.result["effect"]!="unknown"{accepted=sqlx::query("UPDATE mira_computer_commands SET state='completed',result=$1,observation_id=$2,finished_at=clock_timestamp() WHERE id=$3 AND state='claimed' AND expires_at>clock_timestamp()")
             .bind(f.result).bind(observed).bind(f.command_id).execute(&mut *tx).await?.rows_affected()==1;}

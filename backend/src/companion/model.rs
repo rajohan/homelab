@@ -1,9 +1,9 @@
 //! Manual chat may invite local consent. Only the paired Windows app supplies the target and grants access.
 use super::{
     Empty,
-    commands::{self, Operation},
-    consent, device,
-    operator::{self, Mode, Request},
+    actions::Operation,
+    commands, consent, device,
+    operator::{self, InviteScope, Mode, Request},
 };
 use crate::{Error, mira::authority::RunPrincipal};
 use schemars::JsonSchema;
@@ -17,6 +17,7 @@ use uuid::Uuid;
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Wait {
     request_mode: Option<Mode>,
+    request_scope: Option<InviteScope>,
     #[schemars(range(max = 60))]
     wait_seconds: Option<u8>,
 }
@@ -104,7 +105,7 @@ async fn access(db: &mut PgConnection, who: &RunPrincipal) -> Result<Access, Err
 async fn status(
     pool: &PgPool,
     who: &RunPrincipal,
-    invite: Option<Mode>,
+    invite: Option<(Mode, InviteScope)>,
 ) -> Result<Access, Error> {
     let mut tx = pool.begin().await?;
     if invite.is_some() {
@@ -112,7 +113,7 @@ async fn status(
     }
     let origin = current_run(&mut tx, who).await?;
     let mut state = access(&mut tx, who).await?;
-    if let Some(mode) = invite
+    if let Some((mode, scope)) = invite
         && matches!(state, Access::Waiting)
     {
         let routing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=$1 AND owner=$2 AND state='sending'
@@ -123,13 +124,13 @@ async fn status(
             ));
         }
         let choices=sqlx::query("SELECT id,version,platform,companion_version FROM mira_computers
-            WHERE owner=$1 AND state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp() AND ($2::text IS NULL OR id::text=$2)
+            WHERE owner=$1 AND platform='win32' AND state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp() AND ($2::text IS NULL OR id::text=$2)
             ORDER BY id LIMIT 2 FOR UPDATE").bind(who.owner()).bind(origin).fetch_all(&mut *tx).await?;
         if let [pc] = choices.as_slice()
             && super::sharing_compatible(pc)?
         {
             let request =
-                Request::displays(pc.get("id"), pc.get("version"), who.id(), mode);
+                Request::invite(pc.get("id"), pc.get("version"), who.id(), mode, scope);
             let request = operator::reserve(
                 &mut tx,
                 who.owner(),
@@ -152,7 +153,13 @@ async fn wait(pool: &PgPool, who: &RunPrincipal, options: Wait) -> Result<Value,
         return Err(Error::bad("Wait time exceeds one minute."));
     }
     let until = Instant::now() + Duration::from_secs(seconds.into());
-    let mut invite = options.request_mode;
+    let mut invite = match (options.request_mode, options.request_scope) {
+        (Some(mode), scope) => Some((mode, scope.unwrap_or(InviteScope::Displays))),
+        (None, None) => None,
+        (None, Some(_)) => {
+            return Err(Error::bad("A sharing scope needs a request mode."));
+        }
+    };
     let mut wake = if seconds > 0 {
         Some(super::wake::Wake::listen(pool).await)
     } else {
@@ -182,14 +189,11 @@ async fn enqueue(
     rid: Uuid,
     op: &Operation,
 ) -> Result<Uuid, Error> {
-    if !op.valid() {
-        return Err(Error::bad("Invalid computer input."));
-    }
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:computer-command-capacity',0))").execute(&mut *tx).await?;
     device::lock_owner(&mut tx, who.owner()).await?;
     current_run(&mut tx, who).await?;
-    let tool = if matches!(op, Operation::Observe) {
+    let tool = if matches!(op, Operation::Observe(_)) {
         "mira_computer_observe"
     } else {
         "mira_computer_input"
@@ -209,12 +213,23 @@ async fn enqueue(
     let target = grant
         .try_get::<Option<Uuid>, _>("targetId")?
         .ok_or_else(inactive)?;
+    if !op.permitted(grant.try_get("mode")?, grant.try_get("scope")?) {
+        return Err(Error::forbidden(
+            "This action is not available for the shared surface.",
+        ));
+    }
+    if let Operation::Observe(options) = op
+        && options.changes_since.is_some()
+        && sqlx::query_scalar::<_,bool>(
+            "SELECT run_id=$2 AND run_lease=$3 FROM mira_computer_commands
+             WHERE access_id=$1 AND state='consumed' ORDER BY created_at DESC,id DESC LIMIT 1"
+        ).bind(id).bind(who.id()).bind(who.lease()).fetch_optional(&mut *tx).await? != Some(true)
+    {
+        return Err(Error::precondition("Start with a fresh observation in this run."));
+    }
     if let Operation::Input(input) = op {
-        if grant.try_get::<&str, _>("mode")? != "control" {
-            return Err(Error::forbidden("This computer is shared for viewing."));
-        }
         let used=sqlx::query("UPDATE mira_computer_commands SET observation_id=NULL WHERE owner=$1 AND run_id=$2 AND run_lease=$3 AND access_id=$4
-             AND connection_id=$5 AND target_id=$6 AND action='observe' AND state='consumed' AND observation_id=$7 AND created_at>clock_timestamp()-interval '1 minute'")
+             AND connection_id=$5 AND target_id=$6 AND state='consumed' AND observation_id=$7 AND created_at>clock_timestamp()-interval '1 minute'")
             .bind(who.owner()).bind(who.id()).bind(who.lease()).bind(id).bind(connection).bind(target).bind(input.observation()).execute(&mut *tx).await?;
         if used.rows_affected() != 1 {
             return Err(Error::precondition(
@@ -262,17 +277,37 @@ async fn take(
         "queued" | "claimed" => None,
         "completed" => {
             let data: Value = row.try_get("result")?;
-            let summary = if row.try_get::<&str, _>("action")? == "observe" {
-                format!(
+            let summary = match row.try_get::<&str, _>("action")? {
+                "observe" if data.get("comparison").is_some() => {
+                    format!(
+                        "Shared screen comparison: {}.",
+                        data["comparison"].as_str().ok_or_else(inactive)?
+                    )
+                }
+                "observe" if data["content"].is_null() => {
+                    "Read the shared window's controls.".to_owned()
+                }
+                "observe" => format!(
                     "Observed the shared screen ({} × {} pixels).",
                     data["width"], data["height"]
-                )
-            } else {
-                format!(
+                ),
+                "point" | "highlight" => format!(
+                    "Visual guide: {}.",
+                    data["effect"].as_str().ok_or_else(inactive)?
+                ),
+                _ => format!(
                     "Computer input: {}.",
                     data["effect"].as_str().ok_or_else(inactive)?
-                )
+                ),
             };
+            // A new observation supersedes every earlier one on the device, even
+            // when it came back with a previous action or a different run.
+            if row.get::<&str, _>("action") == "observe"
+                || !data["observation"]["observationId"].is_null()
+            {
+                sqlx::query("UPDATE mira_computer_commands SET observation_id=NULL WHERE access_id=$1 AND owner=$2 AND observation_id IS NOT NULL AND state='consumed'")
+                    .bind(grant).bind(who.owner()).execute(&mut *tx).await?;
+            }
             sqlx::query("UPDATE mira_computer_commands SET state='consumed',result=NULL WHERE id=$1").bind(rid).execute(&mut *tx).await?;
             sqlx::query("UPDATE mira_tool_receipts SET state='succeeded',command_record=$2,finished_at=clock_timestamp() WHERE id=$1").bind(rid)
                 .bind(crate::mira::tool_evidence("tool","Computer access","",&summary,false)).execute(&mut *tx).await?;
@@ -313,31 +348,27 @@ async fn command(
             .await;
     }
 }
-/// Recheck consent during the idle period. An earlier grant alone never starts a continuation.
-pub(crate) async fn continue_assistance(
+/// None ends a watch. A typed follow-up wakes the model without waiting for a
+/// visual change. Attachments still require their own turn.
+pub(crate) async fn watching(
     pool: &PgPool,
     who: &RunPrincipal,
-) -> Result<bool, Error> {
-    let next = Instant::now() + Duration::from_secs(15);
-    let deadline = Instant::now() + Duration::from_secs(120);
-    loop {
-        let eligible:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_runs r WHERE r.id=$1 AND r.owner=$2 AND r.lease_token=$3
+) -> Result<Option<bool>, Error> {
+    let eligible: Option<bool> = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM mira_chat_inputs i WHERE i.run_id=r.id AND i.owner=r.owner
+                AND i.state IN ('pending','sending')) FROM mira_runs r
+            WHERE r.id=$1 AND r.owner=$2 AND r.lease_token=$3
             AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
             AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp()+interval '1 second')
             AND NOT EXISTS(SELECT FROM mira_tool_receipts WHERE run_id=r.id AND state IN ('running','unknown'))
             AND NOT EXISTS(SELECT FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id WHERE i.owner=r.owner AND i.conversation_id=r.conversation_id
-                AND i.state IN ('pending','sending') AND jsonb_array_length(m.attachment_ids)>0))")
-            .bind(who.id()).bind(who.owner()).bind(who.lease()).fetch_one(pool).await?;
-        if !eligible || Instant::now() >= deadline {
-            return Ok(false);
-        }
-        match status(pool, who, None).await? {
-            Access::Active(_) if Instant::now() >= next => return Ok(true),
-            Access::Active(_) | Access::Waiting | Access::Pending(_) => (),
-            _ => return Ok(false),
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+                AND i.state IN ('pending','sending') AND jsonb_array_length(m.attachment_ids)>0)")
+        .bind(who.id()).bind(who.owner()).bind(who.lease()).fetch_optional(pool).await?;
+    if eligible.is_none() || !matches!(status(pool, who, None).await?, Access::Active(_))
+    {
+        return Ok(None);
     }
+    Ok(eligible)
 }
 
 pub(crate) async fn call(
@@ -350,8 +381,13 @@ pub(crate) async fn call(
     match op {
         "mira_computer_wait" => wait(pool, who, serde_json::from_value(input)?).await,
         "mira_computer_observe" => {
-            let _: Empty = serde_json::from_value(input)?;
-            command(pool, who, rid, Operation::Observe).await
+            command(
+                pool,
+                who,
+                rid,
+                Operation::Observe(serde_json::from_value(input)?),
+            )
+            .await
         }
         "mira_computer_input" => {
             command(
