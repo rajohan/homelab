@@ -99,7 +99,7 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
         while let Ok(Some(message)) = protocol::read(&mut reader, &mut sequence, 8192) {
             if !matches!(
                 message.method.as_str(),
-                "check" | "point" | "highlight" | "feedback"
+                "check" | "target" | "point" | "highlight" | "feedback"
             ) || message.method == "check"
                 && protocol::keys(&message.params, &[]).is_err()
                 || checks.try_send(message).is_err()
@@ -229,6 +229,9 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
             life.touch()?;
             let result = if request.method == "check" {
                 json!({"ready":true})
+            } else if request.method == "target" {
+                drop(mark.take());
+                state.chat_target(&request.params)?
             } else {
                 drop(mark.take());
                 mark = guide::Guide::show(&state, &request.method, request.params);

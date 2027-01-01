@@ -198,6 +198,20 @@ impl Window {
             if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) == 0 {
                 return Err("Session monitoring unavailable".into());
             }
+            if !state.whole || state.chat_computer.is_some() {
+                window.hook = SetWinEventHook(
+                    EVENT_OBJECT_DESTROY,
+                    EVENT_OBJECT_DESTROY,
+                    null_mut(),
+                    Some(destroyed),
+                    0,
+                    0,
+                    WINEVENT_SKIPOWNPROCESS,
+                );
+                if window.hook.is_null() {
+                    return Err("Window lifetime monitoring unavailable".into());
+                }
+            }
             if state.chat_computer.is_some() {
                 // Keep the session and desktop notifications without placing a
                 // dialog over the application Mira needs to interact with.
@@ -236,20 +250,6 @@ impl Window {
                 return Ok(window);
             }
             window.frame = Some(Frame::attach(hwnd, true, false)?);
-            if !state.whole {
-                window.hook = SetWinEventHook(
-                    EVENT_OBJECT_DESTROY,
-                    EVENT_OBJECT_DESTROY,
-                    null_mut(),
-                    Some(destroyed),
-                    0,
-                    0,
-                    WINEVENT_SKIPOWNPROCESS,
-                );
-                if window.hook.is_null() {
-                    return Err("Window lifetime monitoring unavailable".into());
-                }
-            }
             ShowWindow(hwnd, SW_SHOW);
             UpdateWindow(hwnd);
             Ok(window)

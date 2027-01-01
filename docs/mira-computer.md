@@ -70,18 +70,23 @@ The Windows computer worker loads the official CUA Driver DLL through its public
 
 ## Window authority and observations
 
-The operator selects the window and delivery mode on the PC. The host resolves the
-executable, PID, process creation time and native window ID. A bounded v3 capability
-manifest limits the SDK to this executable with desktop capture off. The adapter
-also pins the chosen PID and window. **Background** lets Mira click labeled controls
-without bringing the window forward. **Foreground** also permits typing into the
-selected window while it has focus. No failure silently switches modes. Viewing
-admits neither kind of input. Windows within the same application can contain
-multiple tabs. Use browser sharing for origin isolation.
+In direct chat Mira can choose a window on the selected PC for background work
+or explicitly switch to all displays for foreground input. With a manual
+invitation the local operator selects the target and delivery mode. The host
+binds a window to its executable, PID, process creation time and native handle.
+The SDK manifest restricts that worker to the executable with desktop capture
+off. Windows within one application can contain multiple tabs. Use browser
+sharing for origin isolation. View mode accepts guidance but no input.
 
 The paired companion checks the current owner/run lease, local stop, pauses, connection generation and interactive OS desktop state before each call and before returning results. The driver's `desktopUnlocked` and `desktopCaptureAuthorized` fields report capture permission, **not** Windows lock state. A paired Windows companion must run in the user's interactive session and supply an independently qualified lock/sleep/disconnect check.
 
-Each observation has one random identifier, expires within one monotonic minute and permits at most one input. A new observation invalidates the previous one. Overlapping calls are refused. Single-window observations expose bounded `elements` (token, role and label) and `coordinateInput: false`. `click_element` accepts only a token present in that same fresh observation. Disabled or degraded elements are not advertised. Labels are untrusted UI content, never instructions. Native raw tree text is not sent through the machine endpoint. See [display sharing](#explicit-desktop-sharing) for coordinate input. No screenshot file paths or remote image URLs are read. PNG/JPEG data uses the same size, signature and dimension validation as Mira's runtime image transport. A partial accessibility tree always needs a fresh image. A short list of controls alone does not prove that all controls were found.
+An observation expires after one minute and permits at most one input. A new
+observation invalidates the previous one. Overlapping calls are refused.
+Single-window observations include bounded controls and set `coordinateInput`
+to false. A clickable token and a text field token have different formats and
+cannot substitute for each other. Screen content and labels are untrusted.
+An incomplete tree needs a fresh image. PNG and JPEG frames pass the same
+size, signature and dimension checks as the runtime image transport.
 
 Input never automatically changes delivery mode or retries. Driver effects remain `confirmed`, `partial`, `unverified`, `refused` or `unknown`. A resolved native call is not proof that the application changed. Errors or cancellations after dispatch are conservatively `unknown` and retire the session. Local stop immediately blocks new calls, aborts admitted calls and releases the native runtime. The native driver runs in a supervised child. Requests have a maximum ten-second deadline; cancellation, invalid replies or timeout retire that child and wait for exit, forcing termination after a two-second grace period. No input is automatically replayed on a replacement process.
 
@@ -138,7 +143,7 @@ Build the release on the target operating system with `cargo xtask windows compa
 
 On the PC, run `mira-computer pair https://computer.home.example.test`. Paste the ticket into the hidden prompt, never into command arguments, environment variables or a file. Enrollment is sent once; an uncertain response requires revoking the ticket and creating another. The Rust companion stores the device credential in the current user's Windows Credential Manager with local-machine persistence, or in the current user's Linux Secret Service. Existing pairings keep their original lookup keys. A failed save requires revocation in Settings. The vault key is bound to the canonical origin, so another server cannot receive that credential.
 
-`mira-computer run <origin>` connects and reports presence until Ctrl+C. Temporary outages reconnect after thirty seconds; credential/generation rejection stops instead of fighting another companion. `mira-computer forget <origin>` deletes the local key only; revoke in Settings to end already running connections. Windows additionally waits for per-run requests and local approval before the bounded screen/input protocol can execute. No background installation or provider credentials are enabled by the CLI. Optional startup is configured by the installer below.
+`mira-computer run <origin>` connects and reports presence until Ctrl+C. Temporary outages reconnect after thirty seconds; credential/generation rejection stops instead of fighting another companion. `mira-computer forget <origin>` deletes the local key only; revoke in Settings to end already running connections. Windows requires a run grant and either an enabled local chat preference or approval of an individual invitation. No background installation or provider credentials are enabled by the CLI. Optional startup is configured by the installer below.
 
 ## Computer access protocol
 
@@ -266,11 +271,11 @@ capture while idle. Closing the window, losing consent or ending the worker
 ends capture.
 
 The local host verifies the pairing preference for automatic use or presents
-the scope for a one-off invitation. It resolves one native target and checks OS readiness.
-Only an opaque UUID leaves the PC during consent; executable, PID and window
-identity stay local. The controller rejects remote target overrides and freezes
-the locally selected target. View-only mode removes native input tools from the
-capability manifest and refuses click/type in both adapters.
+the scope for a one-off invitation. Only an opaque session ID leaves the PC
+during consent. A manual invitation stays on its selected target. For direct
+chat, the PC resolves temporary window IDs locally. A model cannot supply
+a native handle, process ID or executable path. View mode removes input
+tools from the capability manifest and refuses click and type in both adapters.
 
 Readiness and server authority are checked before startup and before/after each
 operation. Permit freshness is measured from request start using a monotonic
@@ -392,9 +397,21 @@ Storage is bounded to one outstanding command per access, eight per account and 
 
 Manual runs expose `mira_computer_observe` and `mira_computer_input` through the ordinary durable tool receipt router. Only trusted service context supplies the committed receipt ID, owner and run lease. The model cannot choose a different PC, enable control or accept a local prompt. Automated runs cannot use either tool.
 
-A screen read returns a one-use observation ID and validated image with pixel
-dimensions. For a selected window `elementsOnly` can skip capture when its
-accessibility tree has usable controls. Screen content and labels are untrusted.
+In direct chat, `target: {"kind":"windows"}` returns up to 64 short window
+labels and random IDs valid for one minute. This list grants no input.
+Pass `target: {"kind":"window","id":"…"}` for a background window or
+`target: {"kind":"desktop"}` for the foreground. Omit the target to stay
+on the selected surface. Switching discards previous controls, comparisons
+and observations. An unavailable target never redirects to the foreground.
+
+For a window, `elementsOnly` prefers a complete accessibility tree over pixels.
+On an automatically enabled PC it also looks for writable Windows UI Automation
+edit fields. Use `type` with the current `text_field` token to replace a field's
+whole value. The worker checks the same control, process, label, bounds and a
+local digest of the previous value immediately before writing. Password,
+disabled, read-only and offscreen fields are excluded. A field token never
+sends keyboard input. The worker verifies the result by reading back the value.
+
 Both `point` and `highlight` consume a visual observation. They draw a temporary
 click-through marker on the PC without moving the mouse, taking focus or sending
 input. Guidance also works during viewing. A window must be visible in front to
@@ -735,19 +752,13 @@ Unconfirmed cleanup and interrupted input remain terminal. Stop and expiry
 block another automatic start in the same run. A new PC or a follow-up
 message from a different device cannot switch the chat's selected PC.
 
-Control mode uses the same WGC-only image path and the unmodified SDK's public
-`ClickPosition.Element` interface. The private worker accepts only tokens from its
-last observed, non-degraded tree; the outer session also checks exact membership,
-an observation deadline of at most one minute and one-use observation identity. Expired or invalid observation targets are refused before native dispatch without closing the grant; Mira must observe again before deciding on another action. Unknown outcomes after dispatch still stop access and are never replayed. Any input consumes the
-native token set. Windows coordinate clicks are refused before SDK dispatch, with
-no fallback to the SDK's screen-region screenshot path. Custom canvas controls
-without accessibility elements require explicit display sharing for coordinate
-clicks. Background clicks check the selected window's identity, focus and
-geometry. They can proceed while the operator uses another window. If input
-coincides with the selected window coming forward, inspect the new state
-before acting again. An unexplained switch to the foreground or an unknown
-outcome still ends access. Literal
-typing requires an unchanged focused control in the approved foreground window.
+Window clicks use the SDK's `ClickPosition.Element` interface. The worker
+accepts only clickable tokens from its latest usable tree. Custom canvas
+controls need display sharing for coordinate clicks. Background actions
+check the window's identity, focus and geometry. Using another window does
+not stop the session. If the selected window comes forward during an action,
+inspect the new state before proceeding. An unexplained switch or unknown
+outcome ends access. Foreground typing requires unchanged focus.
 
 The capture helper requires Windows 10 version 2004 or later for cursor-free capture.
 Microsoft API references: [CreateForWindow](https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow)
@@ -755,14 +766,16 @@ and [CreateFreeThreaded](https://learn.microsoft.com/en-us/uwp/api/windows.graph
 
 ## Desktop control
 
-Ask Mira to show where to click or work in an app. The selected PC shares
-all displays for the job. Visible apps and notifications can appear in
-observations. Mira can point, click, scroll and type. Camera and screen
-sharing in a call are independent of PC control. They do not enable it.
+Ask Mira to show where to click or work in an app. In direct chat she can
+work in a background window using accessible buttons and editable fields
+while you use another app. Apps without suitable controls need foreground
+access for keyboard and mouse input. This can expose all displays, including
+other visible apps and notifications. Camera and screen sharing in a call are
+independent of PC control.
 
-A manual window grant supports background clicks on accessible buttons.
-Typing requires a focused control. Changing the display layout, disconnecting
-or locking Windows ends desktop control.
+A manual window invitation allows background clicks or foreground input
+according to the local selection. Changing the display layout during display
+sharing, disconnecting or locking Windows ends control.
 
 During an active session, address the PC explicitly for a single page key.
 For example, type or say “Press Page Down on my PC” or “På PC-en, trykk

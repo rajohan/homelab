@@ -32,6 +32,7 @@ use windows_sys::Win32::{
     },
 };
 mod capture;
+mod fields;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -43,6 +44,8 @@ enum Mode {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Window {
     scope: Option<String>,
+    #[serde(default)]
+    edit_fields: bool,
     executable: PathBuf,
     pid: u32,
     window_id: String,
@@ -160,6 +163,7 @@ struct Admitted {
     at: Instant,
     tokens: HashSet<String>,
     bound: Option<Binding>,
+    fields: Option<fields::Fields>,
 }
 pub(super) struct Session {
     driver: BoundedDriver,
@@ -241,6 +245,7 @@ impl Session {
         Ok(session)
     }
     pub(super) fn close(&mut self) -> Result<()> {
+        self.observed = None;
         self.capture = None;
         self.driver.native.shutdown()
     }
@@ -260,7 +265,7 @@ impl Session {
                 None
             };
             let fast = bound.as_ref().filter(|_| elements_only && !self.review);
-            let o = match &self.grant {
+            let mut o = match &self.grant {
                 Grant::Desktop(_) => self.desktop(stop)?,
                 Grant::Window(w) => {
                     let mut helper = self.capture.take();
@@ -287,15 +292,34 @@ impl Session {
                 }
             };
             let desktop = matches!(self.grant, Grant::Desktop(_));
+            let fields = if elements_only
+                && self.grant.background()
+                && let Grant::Window(w) = &self.grant
+                && w.edit_fields
+                && bound.is_some()
+                && !self.halted
+            {
+                fields::Fields::observe(
+                    self.grant.window_id(),
+                    w.pid,
+                    &mut o.elements,
+                    stop,
+                )
+            } else {
+                None
+            };
             self.observed = Some(Admitted {
                 at: Instant::now(),
                 size: o.size,
                 tokens: o
                     .elements
                     .iter()
-                    .filter_map(|e| e["token"].as_str().map(str::to_owned))
+                    .filter_map(|e| e["token"].as_str())
+                    .filter(|t| t.starts_with('s'))
+                    .map(str::to_owned)
                     .collect(),
                 bound,
+                fields,
             });
             let Some((mime, data)) = o.image else {
                 return Ok(
@@ -316,6 +340,35 @@ impl Session {
         };
         let background = self.grant.background();
         let fields = params.as_object().ok_or("Invalid device arguments.")?;
+        if method == "type" && background {
+            let (Some(edits), Some(bound), Some(token), Some(text), Grant::Window(w)) = (
+                o.fields,
+                o.bound,
+                params["elementToken"].as_str(),
+                params["text"].as_str(),
+                &self.grant,
+            ) else {
+                return Ok(json!({"effect":"refused"}));
+            };
+            if fields.len() != 2
+                || text.is_empty()
+                || text.contains('\0')
+                || text.encode_utf16().count() > 4096
+            {
+                return Ok(json!({"effect":"refused"}));
+            }
+            let target = self.grant.window_id();
+            let behind = bound.foreground != target;
+            let activity = behind.then(last_input).flatten();
+            let effect = edits.replace(token, text, || {
+                self.shape(w).is_ok()
+                    && self.binding().as_ref() == Some(&bound)
+                    && input_desktop()
+                    && o.at.elapsed() <= Duration::from_secs(60)
+                    && !stop.load(Ordering::Acquire)
+            });
+            return Ok(self.record(effect, behind && foreground() == target, activity));
+        }
         let (name, mut args) = match method {
             "click" if matches!(self.grant, Grant::Desktop(_)) && fields.len() == 2 => {
                 let Some((x, y)) = params["x"]
@@ -404,14 +457,22 @@ impl Session {
                 _ => "unknown",
             }
         };
+        Ok(self.record(effect, raised, activity))
+    }
+    fn record(
+        &mut self,
+        effect: &'static str,
+        raised: bool,
+        activity: Option<u32>,
+    ) -> Value {
         let effect = if raised {
             after_raise(effect, activity, last_input())
         } else {
             effect
         };
         self.review = raised || !matches!(effect, "confirmed" | "refused");
-        self.halted = background && effect == "unknown";
-        Ok(json!({"effect":effect}))
+        self.halted = self.grant.background() && effect == "unknown";
+        json!({"effect":effect})
     }
     /// Reads the current native state, or nothing if the target is gone.
     fn binding(&self) -> Option<Binding> {

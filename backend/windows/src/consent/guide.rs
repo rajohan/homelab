@@ -80,7 +80,7 @@ impl Mark {
             None
         };
         let project = |x, y| {
-            if state.displays {
+            if state.displays && selected.is_none() {
                 return state.layout.map((x, y), frame);
             }
             let bounds = selected.map(|(_, r)| r).unwrap_or(state.layout.primary);

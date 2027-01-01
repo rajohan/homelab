@@ -1,6 +1,6 @@
 use super::{
     Device, Failure, Result,
-    actions::{self, Input, Operation},
+    actions::{self, ComputerTarget, Input, Operation},
     rpc::{Event, Rpc},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -15,7 +15,7 @@ use uuid::Uuid;
 pub(super) fn visible(device: &Device) -> Result<Rpc> {
     Rpc::start(
         device.child("mira-computer-consent.exe", true)?,
-        8192,
+        64 * 1024,
         Duration::from_secs(2),
         false,
     )
@@ -57,13 +57,19 @@ pub(super) async fn select(
     {
         return Err(Failure::Rejected);
     }
-    let mut t = event.params["target"].clone();
+    let selected = target(
+        event.params["target"].clone(),
+        scope,
+        request["mode"].as_str().ok_or(Failure::InvalidReceipt)?,
+    )?;
+    ready(surface).await?;
+    Ok(Some(selected))
+}
+fn target(mut t: Value, scope: &str, mode: &str) -> Result<Value> {
     let target = t.as_object().ok_or(Failure::InvalidReceipt)?;
     if target.contains_key("mode")
         || !(t["delivery"] == "foreground"
-            || scope == "window"
-                && request["mode"] == "control"
-                && t["delivery"] == "background")
+            || scope == "window" && mode == "control" && t["delivery"] == "background")
         || t["scope"].as_str().unwrap_or("window") != scope
     {
         return Err(Failure::Rejected);
@@ -117,9 +123,8 @@ pub(super) async fn select(
     if target.keys().any(|k| !allowed.contains(&k.as_str())) {
         return Err(Failure::Rejected);
     }
-    t["mode"] = request["mode"].clone();
-    ready(surface).await?;
-    Ok(Some(t))
+    t["mode"] = json!(mode);
+    Ok(t)
 }
 
 #[derive(Deserialize, Serialize)]
@@ -207,7 +212,8 @@ impl Driver {
     pub fn rotate_due(&self) -> bool {
         // Leave room for the observation, its input and a final check
         // before the worker's five minute lifetime runs out.
-        self.opened.elapsed() >= Duration::from_secs(225)
+        self.worker.is_none()
+            || self.opened.elapsed() >= Duration::from_secs(225)
             || self.last_use.elapsed() >= Duration::from_secs(45)
     }
     pub async fn open(&mut self, device: &Device, target: &Value) -> Result<()> {
@@ -239,6 +245,47 @@ impl Driver {
     pub async fn close(&mut self) -> Result<()> {
         self.baseline = None;
         self.close_worker().await
+    }
+    /// Resolve only locally issued choices. A failed selection must never
+    /// silently direct a later observation or input back to the desktop.
+    pub async fn select_target(
+        &mut self,
+        surface: &Rpc,
+        selection: &mut Value,
+        choice: Option<ComputerTarget>,
+    ) -> Result<Option<Value>> {
+        if let Some(choice) = choice {
+            self.observation = None;
+            self.baseline = None;
+            let resolved = surface.request("target", &json!(choice)).await?;
+            let next = match choice {
+                ComputerTarget::Windows
+                    if resolved["windows"].is_array()
+                        && resolved.as_object().is_some_and(|v| v.len() == 1) =>
+                {
+                    return Ok(Some(resolved));
+                }
+                ComputerTarget::Desktop => target(resolved, "displays", "control")?,
+                ComputerTarget::Window { .. }
+                    if resolved == json!(actions::Unavailable::Window) =>
+                {
+                    Value::Null
+                }
+                ComputerTarget::Window { .. } if resolved["delivery"] == "background" => {
+                    let mut window = target(resolved, "window", "control")?;
+                    window["editFields"] = json!(true);
+                    window
+                }
+                _ => return Err(Failure::InvalidReceipt),
+            };
+            if *selection != next {
+                self.close().await?;
+                *selection = next;
+            }
+        }
+        Ok(selection
+            .is_null()
+            .then(|| json!(actions::Unavailable::Window)))
     }
     /// Rotation keeps only the digest for this same grant. Native observation
     /// handles must never cross the worker boundary.
@@ -294,8 +341,9 @@ impl Driver {
         let frame: Frame =
             serde_json::from_value(result).map_err(|_| Failure::InvalidReceipt)?;
         self.last_use = started;
-        let (mut public, observation) = observed(frame, elements_only)?;
-        if selection["delivery"] == "background" {
+        let background = selection["delivery"] == "background";
+        let (mut public, observation) = observed(frame, elements_only, background)?;
+        if background {
             if observation.coordinates {
                 return Err(Failure::InvalidReceipt);
             }
@@ -376,6 +424,14 @@ impl Driver {
             Input::ClickElement { element_token, .. } => {
                 o.elements.contains(element_token)
             }
+            Input::Type {
+                element_token: Some(token),
+                ..
+            } => {
+                background
+                    && selection["editFields"] == true
+                    && o.elements.contains(token)
+            }
             Input::Type { .. } | Input::Press { .. } => !background,
             _ if input.guide() => !o.from_tree,
             _ => o.coordinates && !background,
@@ -432,7 +488,11 @@ impl Driver {
         }
     }
 }
-fn observed(frame: Frame, allow_tree: bool) -> Result<(Value, Observation)> {
+fn observed(
+    frame: Frame,
+    allow_tree: bool,
+    background: bool,
+) -> Result<(Value, Observation)> {
     let invalid = Failure::InvalidReceipt;
     if frame.snapshot.is_empty() || frame.snapshot.len() > 4096 {
         return Err(invalid);
@@ -500,7 +560,7 @@ fn observed(frame: Frame, allow_tree: bool) -> Result<(Value, Observation)> {
             || e.token.len() > 32
             || e.role.encode_utf16().count() > 64
             || e.label.encode_utf16().count() > 128
-            || !actions::element(&e.token)
+            || !actions::control(&e.token, &e.role, background)
         {
             return Err(invalid);
         }

@@ -269,7 +269,11 @@ async fn enqueue(
     let target = grant
         .try_get::<Option<Uuid>, _>("targetId")?
         .ok_or_else(inactive)?;
-    if !op.permitted(grant.try_get("mode")?, grant.try_get("scope")?) {
+    if !op.permitted(
+        grant.try_get("mode")?,
+        grant.try_get("scope")?,
+        grant.try_get("automatic")?,
+    ) {
         return Err(Error::forbidden(
             "This action is not available for the shared surface.",
         ));
@@ -334,6 +338,9 @@ async fn take(
         "completed" => {
             let data: Value = row.try_get("result")?;
             let summary = match row.try_get::<&str, _>("action")? {
+                "observe" if data.get("windows").is_some() => {
+                    "Listed available windows.".to_owned()
+                }
                 "observe" if data.get("unavailable").is_some() => {
                     "Waiting for the shared window to be visible and steady.".to_owned()
                 }
