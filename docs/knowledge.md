@@ -282,7 +282,8 @@ Europe/Oslo). It checks newer evidence, merges duplicate notes and removes
 demonstrably obsolete records; old but valid preferences are retained. Its model
 and context choices use the same automation controls. The preset starts paused for review. Check the actual schedule and switch in
 Automations. The memory automation can update its
-owner's records and save a report about its own changes. Disabling memory skips
+owner's records. Memory upkeep and Memory review save change reports under
+**Other** without a linked task. Disabling memory skips
 the scheduled run before it uses model quota.
 
 When sharing is enabled the daily job checks the catalogue for changes.
