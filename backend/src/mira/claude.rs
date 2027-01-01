@@ -788,7 +788,11 @@ impl Runtime {
             let (written, parts) = reply.snapshot();
             claim.checkpoint(pool, &written, &parts).await?;
             reply.dirty = false;
-            continuation::dropped();
+            let Some(next) =
+                continuation::after_visual(pool, claim, principal, &turn).await?
+            else {
+                break Outcome::Completed;
+            };
             let mut items = prepared.items.clone();
             if !updates.is_empty() {
                 items.push(Item::Text(format!(
@@ -804,7 +808,7 @@ impl Runtime {
             {
                 items.push(Item::Text(work));
             }
-            items.push(Item::Text(continuation::Next::Visual.text().to_owned()));
+            items.push(Item::Text(next.text().to_owned()));
             prompt = message(&items, &mut reply.unavailable).await?;
             progress.stage("working", None);
         };

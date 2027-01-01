@@ -207,7 +207,7 @@ impl Runtime {
             }
             .drive(rpc, pool, claim, principal, reply)
             .await?;
-            let Some(next) =
+            let Some(mut next) =
                 continuation::next(pool, claim, principal, turn, &outcome).await?
             else {
                 return Ok(outcome);
@@ -231,6 +231,12 @@ impl Runtime {
                     // Ephemeral turns can be compacted in place without writing a provider history.
                     super::maintenance::compact(rpc, &thread).await?;
                 }
+                let Some(resume) =
+                    continuation::after_visual(pool, claim, principal, turn).await?
+                else {
+                    return Ok(outcome);
+                };
+                next = resume;
             }
             input = json!([{"type":"text","text":next.text(),"text_elements":[]}]);
         }

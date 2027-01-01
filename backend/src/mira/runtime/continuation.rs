@@ -148,16 +148,22 @@ impl Next {
     }
 }
 
-/// The same authorized tool and durable read receipt as an ordinary observation.
-/// During the quiet period the worker receives a comparison, never a screenshot.
+/// Use the same authorized tool and durable read receipt as an ordinary observation.
+/// Only consume the watch once comparisons can run. A stopped watch must not
+/// fall back to an automatic turn, even after the provider drops its images.
 async fn monitor(
     pool: &PgPool,
     claim: &Claim,
     principal: &RunPrincipal,
     turn: &str,
-    reference: Uuid,
-    seconds: u64,
+    without_watch: Option<Next>,
 ) -> Result<Option<Next>, Error> {
+    let Some((false, watch)) = with(|state| (state.finished, state.watch.take())) else {
+        return Ok(None);
+    };
+    let Some((reference, seconds)) = watch else {
+        return Ok(without_watch);
+    };
     let end = Instant::now() + Duration::from_secs(seconds);
     let mut interval = Duration::from_millis(750);
     let mut check = Instant::now() + interval;
@@ -217,21 +223,22 @@ pub(in crate::mira) async fn next(
     if !matches!(outcome, Outcome::Completed) {
         return Ok(None);
     }
-    let Some((due, watch, finished)) =
-        with(|state| (state.due(), state.watch.take(), state.finished))
-    else {
-        return Ok(None);
-    };
-    if finished {
-        return Ok(None);
-    }
-    if due {
+    if with(|state| state.due() && !state.finished) == Some(true) {
         return Ok(Some(Next::Visual));
     }
-    if let Some((reference, seconds)) = watch {
-        return monitor(pool, claim, principal, turn, reference, seconds).await;
-    }
-    Ok(None)
+    monitor(pool, claim, principal, turn, None).await
+}
+
+/// After visual maintenance, honor a pending watch before the next model
+/// turn can replace its reference with a fresh observation.
+pub(in crate::mira) async fn after_visual(
+    pool: &PgPool,
+    claim: &Claim,
+    principal: &RunPrincipal,
+    turn: &str,
+) -> Result<Option<Next>, Error> {
+    dropped();
+    monitor(pool, claim, principal, turn, Some(Next::Visual)).await
 }
 
 /// The run's work so far, for a provider session that continues it without having seen
