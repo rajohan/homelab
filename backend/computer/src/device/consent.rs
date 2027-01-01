@@ -156,8 +156,8 @@ impl Grant<'_> {
                 {
                     return Err(Failure::Rejected);
                 }
-                if observe && self.request.keep_open && driver.rotate_due() {
-                    driver.close().await?;
+                if observe && driver.rotate_due() {
+                    driver.close_worker().await?;
                     self.check(surface).await?;
                     driver.open(self.device, &selection).await?;
                     self.check(surface).await?;

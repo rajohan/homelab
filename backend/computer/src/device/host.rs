@@ -228,8 +228,13 @@ impl Driver {
         Ok(())
     }
     pub async fn close(&mut self) -> Result<()> {
-        self.observation = None;
         self.baseline = None;
+        self.close_worker().await
+    }
+    /// Rotation keeps only the digest for this same grant. Native observation
+    /// handles must never cross the worker boundary.
+    pub(super) async fn close_worker(&mut self) -> Result<()> {
+        self.observation = None;
         if let Some((mut worker, temp)) = self.worker.take() {
             if let Err(error) = worker.close().await {
                 // A process with unconfirmed exit might still own files under this directory.
