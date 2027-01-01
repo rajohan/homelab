@@ -2,6 +2,8 @@
 
 In manual Chat, Mira opens a dedicated browser for the requested work. The web dashboard and the Windows app show the same session, tabs, address bar and control state.
 
+Mira can offer a link such as `[View example](https://example.org/preview "Open in chat browser")`. Click to open a new tab in this chat's browser, starting the session if needed. The same site and verification rules apply as when using the address bar. Ctrl-click or Cmd-click keeps the ordinary link behavior.
+
 ## Where a session runs
 
 For an account with connected browsing enabled, Homelab checks for one ready, paired Windows app when starting a session. The app must be connected, its interactive desktop unlocked and its packaged WebView2 browser compatible with tab restoration (desktop browser protocol 7). If the app is unavailable or needs an update, the session starts on the server. Pairing remains separate from browser readiness. Browser polling requires protocol 7 and an `Idempotency-Key` UUID. Retries for the same dispatch use the same key. Public-only browser grants continue to use the server's network isolation. The label beside the address bar shows **Windows PC** or **Server** throughout the session. Each session keeps its original host until it ends. A dropped device connection closes the Windows browser and fences its pending commands. Starting a fresh session never replays work or moves cookies between hosts.

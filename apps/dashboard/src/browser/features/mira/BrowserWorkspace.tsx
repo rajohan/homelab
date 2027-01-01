@@ -8,7 +8,14 @@ import { Button, ErrorNotice, IconButton, LoadingState } from "@homelab/ui";
 import { IdentityError } from "@homelab/ui/identity/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Globe, MousePointer2, PanelRightClose } from "lucide-react";
-import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import {
+    type KeyboardEvent,
+    type RefObject,
+    useEffect,
+    useEffectEvent,
+    useRef,
+    useState,
+} from "react";
 
 import { api, dashboardErrorStatus } from "../../api/client";
 import { BrowserNavigation } from "../../browserControls/BrowserNavigation";
@@ -43,8 +50,10 @@ export function BrowserWorkspace({
     onClose,
     fitOnResize,
     focusOnOpen = true,
+    takeBrowserLink,
     addToChat,
 }: {
+    readonly takeBrowserLink?: (() => string | null) | undefined;
     readonly access: MiraBrowserAccessSummary;
     readonly switchToPc: (
         offer: NonNullable<MiraBrowserConsole["switchToPc"]>
@@ -258,6 +267,19 @@ export function BrowserWorkspace({
         return accepted ? commandId : undefined;
     };
     const tabs = state?.tabs;
+    // Use the same verified tab command as the address bar, once the browser is ready.
+    const followLink = useEffectEvent(() => {
+        const url = takeBrowserLink?.();
+        if (url) send({ method: "tabs", input: { action: "open", url } });
+    });
+    const canOpen = Boolean(tabs && interactive && !blocked && !access.verification);
+    useEffect(() => {
+        if (!canOpen || !takeBrowserLink) return;
+        // Let the tab strip mount first. Switching away cancels the pending click.
+        const frame = requestAnimationFrame(followLink);
+        return () => cancelAnimationFrame(frame);
+    }, [canOpen, takeBrowserLink]);
+
     const currentAddress = tabs?.items.find((tab) => tab.id === tabs.selectedId)?.url;
     const currentSite =
         currentAddress &&

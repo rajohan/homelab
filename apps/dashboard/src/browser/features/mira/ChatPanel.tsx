@@ -220,6 +220,10 @@ export function ChatPanel({
     const gitTrigger = useRef<HTMLButtonElement>(null);
     useLinkedDialogFocus(settingsOpen ? id : undefined, workspaceButton);
     const [viewingBrowser, setViewingBrowser] = useState(initialBrowser);
+    const [browserLink, setBrowserLink] = useState<{
+        href: string;
+        until: number;
+    } | null>(null);
     const launch = useOpenChatBrowser(id, (grant) =>
         setViewingBrowser(
             grant.state === "closed" || grant.state === "unavailable"
@@ -239,6 +243,7 @@ export function ChatPanel({
             launch.isPending
         )
             return;
+        setBrowserLink(null);
         setSelectedTab(undefined);
         setViewingBrowser(undefined);
         setPresented(false);
@@ -260,7 +265,8 @@ export function ChatPanel({
                 onBrowserList(client.getQueryData<typeof browserQuery.data>(key)?.[0]);
         });
     }, [client, id]);
-    function selectTab(tab: MiraWorkspaceTab) {
+    function selectTab(tab: MiraWorkspaceTab, href?: string) {
+        setBrowserLink(href ? { href, until: Date.now() + 30_000 } : null);
         setPresented(false);
         setSelectedTab(tab);
         if (tab !== "browser") return;
@@ -270,6 +276,7 @@ export function ChatPanel({
     }
     const lastPresentation = useRef<string | null | undefined>(undefined);
     const present = useEffectEvent((request: MiraWorkspaceRequest) => {
+        setBrowserLink(null);
         setPresented(true);
         if (request.tab === "browser") {
             setViewingBrowser(request.accessId);
@@ -311,6 +318,7 @@ export function ChatPanel({
         return () => observer.disconnect();
     }, [loaded, workspaceRequest, canPresent]);
     function hideTabs() {
+        setBrowserLink(null);
         setPresented(false);
         setSelectedTab(undefined);
         requestAnimationFrame(() => {
@@ -600,10 +608,23 @@ export function ChatPanel({
         browserPane = (
             <BrowserWorkspace
                 key={openBrowser.id}
+                takeBrowserLink={
+                    browserLink
+                        ? () => {
+                              setBrowserLink(null);
+                              return Date.now() < browserLink.until
+                                  ? browserLink.href
+                                  : null;
+                          }
+                        : undefined
+                }
                 fitOnResize={fitBrowser}
                 focusOnOpen={!presented}
                 access={openBrowser}
-                switchToPc={launch.mutateAsync}
+                switchToPc={(offer) => {
+                    setBrowserLink(null);
+                    return launch.mutateAsync(offer);
+                }}
                 onClose={hideTabs}
                 addToChat={
                     conversation.archivedAt || asker
@@ -798,6 +819,9 @@ export function ChatPanel({
                 )}
                 <div className="flex min-h-0 flex-1 flex-col overflow-clip">
                     <ChatTranscript
+                        onBrowserLink={
+                            archived ? undefined : (href) => selectTab("browser", href)
+                        }
                         agents={agents.data}
                         key={`transcript:${id}`}
                         to={agent?.name ?? MIRA.name}
