@@ -278,6 +278,9 @@ async fn take(
         "completed" => {
             let data: Value = row.try_get("result")?;
             let summary = match row.try_get::<&str, _>("action")? {
+                "observe" if data.get("unavailable").is_some() => {
+                    "Waiting for the shared window to be visible and steady.".to_owned()
+                }
                 "observe" if data.get("comparison").is_some() => {
                     format!(
                         "Shared screen comparison: {}.",

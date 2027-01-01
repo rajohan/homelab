@@ -319,6 +319,8 @@ impl Aim {
 struct Plan {
     events: Vec<Event>,
     aim: Aim,
+    /// Original frame positions where a mouse button goes down or up.
+    targets: Vec<(i32, i32)>,
 }
 fn tap(key: Key) -> [Event; 2] {
     [Event::Down(key), Event::Up(key)]
@@ -370,13 +372,14 @@ fn plan(
 ) -> Result<Option<Plan>> {
     let point = |x: &str, y: &str| {
         let axis = |k: &str| args[k].as_i64().and_then(|v| i32::try_from(v).ok());
-        layout.map((axis(x)?, axis(y)?), frame)
+        let pixel = (axis(x)?, axis(y)?);
+        Some((pixel, layout.map(pixel, frame)?))
     };
     let foreground = stamp.window.as_ref().map(|w| w.hwnd);
     let plan = match method {
         "move" | "click" | "right_click" | "double_click" => {
             protocol::keys(args, &["x", "y"])?;
-            let Some(p) = point("x", "y") else {
+            let Some((pixel, p)) = point("x", "y") else {
                 return Ok(None);
             };
             let Target::App(window) = classify(unsafe { WindowFromPoint(p) }) else {
@@ -394,6 +397,7 @@ fn plan(
             }
             Plan {
                 events,
+                targets: if presses > 0 { vec![pixel] } else { vec![] },
                 aim: Aim::Window {
                     hwnd: window.hwnd,
                     points: vec![p],
@@ -402,7 +406,7 @@ fn plan(
         }
         "drag" => {
             protocol::keys(args, &["x", "y", "toX", "toY"])?;
-            let (Some(from), Some(to), Some(hwnd)) =
+            let (Some((start, from)), Some((end, to)), Some(hwnd)) =
                 (point("x", "y"), point("toX", "toY"), foreground)
             else {
                 return Ok(None);
@@ -416,6 +420,7 @@ fn plan(
             events.push(Event::Up(key));
             Plan {
                 events,
+                targets: vec![start, end],
                 aim: Aim::Window { hwnd, points },
             }
         }
@@ -431,7 +436,8 @@ fn plan(
             let ticks = args["ticks"].as_u64().filter(|n| (1..=8).contains(n));
             // Windows routes the wheel to the hovered or the focused window depending on a
             // user setting, so both must be the same one. `Aim` checks the hovered window.
-            let (Some(p), Some(ticks), Some(hwnd)) = (point("x", "y"), ticks, foreground)
+            let (Some((_, p)), Some(ticks), Some(hwnd)) =
+                (point("x", "y"), ticks, foreground)
             else {
                 return Ok(None);
             };
@@ -439,6 +445,7 @@ fn plan(
             events.extend((0..ticks).map(|_| Event::Wheel { delta, horizontal }));
             Plan {
                 events,
+                targets: vec![],
                 aim: Aim::Window {
                     hwnd,
                     points: vec![p],
@@ -476,6 +483,7 @@ fn plan(
             }
             Plan {
                 events,
+                targets: vec![],
                 aim: Aim::Focus,
             }
         }
@@ -492,6 +500,7 @@ fn plan(
                     .encode_utf16()
                     .flat_map(|unit| tap(Key::Unicode(unit)))
                     .collect(),
+                targets: vec![],
                 aim: Aim::Focus,
             }
         }
@@ -557,16 +566,23 @@ pub(super) fn perform(
     stamp: &Stamp,
     layout: &Layout,
     frame: (i32, i32),
-    authorize: impl FnOnce() -> Result<()>,
+    authorize: impl FnOnce(&[(i32, i32)]) -> Result<bool>,
 ) -> Result<Effect> {
     if !stamp.current() {
         return Ok(Effect::Refused);
     }
-    let Some(Plan { events, aim }) = plan(method, args, stamp, layout, frame)? else {
+    let Some(Plan {
+        events,
+        aim,
+        targets,
+    }) = plan(method, args, stamp, layout, frame)?
+    else {
         return Ok(Effect::Refused);
     };
     let batch: Vec<_> = events.iter().map(|e| e.native()).collect();
-    authorize()?;
+    if !authorize(&targets)? {
+        return Ok(Effect::Refused);
+    }
     // Slowest check first, so operator activity is read last before injection.
     if !(stamp.current() && aim.holds(stamp) && stamp.quiet()) {
         return Ok(Effect::Refused);

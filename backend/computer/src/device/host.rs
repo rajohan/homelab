@@ -152,6 +152,8 @@ struct Observation {
 #[derive(Clone, Copy)]
 pub(super) enum Read {
     Requested { elements_only: bool },
+    WindowWatch,
+    Compact,
     AfterInput { confirmed: bool },
 }
 
@@ -198,7 +200,9 @@ impl Driver {
         }
     }
     pub fn rotate_due(&self) -> bool {
-        self.opened.elapsed() >= Duration::from_secs(240)
+        // Leave room for the observation, its input and a final check
+        // before the worker's five minute lifetime runs out.
+        self.opened.elapsed() >= Duration::from_secs(225)
             || self.last_use.elapsed() >= Duration::from_secs(45)
     }
     pub async fn open(&mut self, device: &Device, target: &Value) -> Result<()> {
@@ -246,27 +250,45 @@ impl Driver {
         Ok(())
     }
     pub async fn observe(&mut self, selection: &Value, read: Read) -> Result<Value> {
+        // A confirmed click normally needs only a control tree. Keep the
+        // pixels in a requested visual watch when rebasing on that click.
+        let read = if matches!(read, Read::AfterInput { .. })
+            && matches!(
+                self.baseline.as_ref().map(|b| b.read),
+                Some(Read::WindowWatch)
+            ) {
+            Read::WindowWatch
+        } else {
+            read
+        };
         let elements_only = selection["windowId"].is_string()
             && match read {
                 Read::Requested { elements_only } => elements_only,
+                Read::Compact | Read::WindowWatch => false,
                 Read::AfterInput { confirmed } => confirmed,
             };
         let (worker, _) = self.worker.as_ref().ok_or(Failure::InvalidReceipt)?;
-        self.last_use = Instant::now();
+        let started = Instant::now();
         self.observation = None;
         self.baseline = None;
         let args = if elements_only {
             json!({"elementsOnly":true})
-        } else if matches!(read, Read::AfterInput { .. })
+        } else if matches!(read, Read::Compact | Read::AfterInput { .. })
             && selection["scope"] == "displays"
         {
             json!({"compact":true})
         } else {
             json!({})
         };
+        let result = worker.request("observe", &args).await?;
+        if selection["windowId"].is_string()
+            && result == json!(actions::Unavailable::Window)
+        {
+            return Ok(result);
+        }
         let frame: Frame =
-            serde_json::from_value(worker.request("observe", &args).await?)
-                .map_err(|_| Failure::InvalidReceipt)?;
+            serde_json::from_value(result).map_err(|_| Failure::InvalidReceipt)?;
+        self.last_use = started;
         let (mut public, observation) = observed(frame, elements_only)?;
         if selection["delivery"] == "background" {
             if observation.coordinates {
@@ -291,8 +313,11 @@ impl Driver {
         };
         // Use the same resolution and read mode. Neither these pixels nor
         // the fresh control handles are disclosed or available for input.
-        self.observe(selection, previous.read).await?;
+        let read = self.observe(selection, previous.read).await?;
         self.observation = None;
+        if read.get("unavailable").is_some() {
+            return Ok(json!(Comparison::Expired));
+        }
         let current = self.baseline.take().ok_or(Failure::InvalidReceipt)?;
         Ok(if current.digest == previous.digest {
             self.baseline = Some(previous);
@@ -314,6 +339,15 @@ impl Driver {
                 if let Some(id) = options.changes_since {
                     return self.compare(selection, id).await;
                 }
+                if options.watch_seconds.is_some()
+                    && !options.elements_only
+                    && selection["windowId"].is_string()
+                {
+                    return self.observe(selection, Read::WindowWatch).await;
+                }
+                if options.compact {
+                    return self.observe(selection, Read::Compact).await;
+                }
                 return self
                     .observe(
                         selection,
@@ -325,9 +359,9 @@ impl Driver {
             }
             Operation::Input(input) => input,
         };
-        self.last_use = Instant::now();
         let Some(o) = self.observation.take().filter(|v| {
-            v.time.elapsed() <= Duration::from_secs(60)
+            self.last_use.elapsed() < Duration::from_secs(55)
+                && v.time.elapsed() <= Duration::from_secs(60)
                 && v.id == input.observation()
                 && input.fits(v.width, v.height)
         }) else {
@@ -354,6 +388,7 @@ impl Driver {
             fields.insert("frameHeight".into(), json!(o.height));
             surface.request(method, &params).await
         } else {
+            self.last_use = Instant::now();
             self.worker
                 .as_ref()
                 .ok_or(Failure::InvalidReceipt)?

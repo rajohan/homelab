@@ -81,7 +81,7 @@ multiple tabs. Use browser sharing for origin isolation.
 
 The paired companion checks the current owner/run lease, local stop, pauses, connection generation and interactive OS desktop state before each call and before returning results. The driver's `desktopUnlocked` and `desktopCaptureAuthorized` fields report capture permission, **not** Windows lock state. A paired Windows companion must run in the user's interactive session and supply an independently qualified lock/sleep/disconnect check.
 
-Each observation has one random identifier, expires after one monotonic minute and permits at most one input. A new observation invalidates the previous one. Overlapping calls are refused. Single-window observations expose bounded `elements` (token, role and label) and `coordinateInput: false`. `click_element` accepts only a token present in that same fresh observation. Disabled or degraded elements are not advertised. Labels are untrusted UI content, never instructions. Native raw tree text is not sent through the machine endpoint. See [display sharing](#explicit-desktop-sharing) for coordinate input. No screenshot file paths or remote image URLs are read. PNG/JPEG data uses the same size, signature and dimension validation as Mira's runtime image transport. Partial accessibility trees are labelled incomplete, while a valid pixel frame remains usable.
+Each observation has one random identifier, expires within one monotonic minute and permits at most one input. A new observation invalidates the previous one. Overlapping calls are refused. Single-window observations expose bounded `elements` (token, role and label) and `coordinateInput: false`. `click_element` accepts only a token present in that same fresh observation. Disabled or degraded elements are not advertised. Labels are untrusted UI content, never instructions. Native raw tree text is not sent through the machine endpoint. See [display sharing](#explicit-desktop-sharing) for coordinate input. No screenshot file paths or remote image URLs are read. PNG/JPEG data uses the same size, signature and dimension validation as Mira's runtime image transport. Partial accessibility trees are labelled incomplete, while a valid pixel frame remains usable.
 
 Input never automatically changes delivery mode or retries. Driver effects remain `confirmed`, `partial`, `unverified`, `refused` or `unknown`. A resolved native call is not proof that the application changed. Errors or cancellations after dispatch are conservatively `unknown` and retire the session. Local stop immediately blocks new calls, aborts admitted calls and releases the native runtime. The native driver runs in a supervised child. Requests have a maximum ten-second deadline; cancellation, invalid replies or timeout retire that child and wait for exit, forcing termination after a two-second grace period. No input is automatically replayed on a replacement process.
 
@@ -144,14 +144,22 @@ On the PC, run `mira-computer pair https://computer.home.example.test`. Paste th
 
 A local approval applies to the selected PC in this conversation. Access can
 continue between replies and after the task finishes. Stop sharing in Chat or
-on the PC. A disconnected companion, locked PC or unavailable shared window
-ends access. Reconnecting requires new consent.
+on the PC. Disconnecting the companion, locking the PC or closing the shared
+window ends access. Reconnecting requires new consent.
+
+A minimized window or a window moving during capture can return
+`{"unavailable":"window"}`. This releases the previous controls without
+ending the share. Restore the same window and let it settle before the next
+observation. A confirmed click stays recorded even when a stable follow-up
+image is unavailable. Do not repeat the click.
 
 A single observation does not start a monitoring loop. When the operator
 asks Mira to watch for a change, Mira sets `watchSeconds` (1–120) on the
 observation. After that reply, the authorized run checks for a change on the
 same PC. Each check uses a fresh read in the same mode. Windows compares the
 image and ordered control labels and roles locally, ignoring refreshed tokens.
+For a visual change, omit `elementsOnly`. A controls-only check can miss
+changes to the picture. A confirmed click keeps a visual watch in image mode.
 The comparison sends only `changed`, `unchanged` or `expired`. It invalidates
 input based on the previous observation. No screenshot stream is maintained.
 
@@ -242,11 +250,11 @@ reveal worker credentials. Responses are bounded and identity-checked; acceptanc
 and input are never retried after uncertain delivery.
 
 The [device worker](../backend/computer/src/device/consent.rs) owns each local grant.
-Retained consent can replace its short-lived native driver before the next
-observation, after confirmed cleanup, using the same immutable target and fresh
-server/readiness checks. The five-minute worker and one-minute idle limits remain;
-old observation tokens cannot cross driver replacement. No new local prompt is
-needed while that explicit retained consent remains valid.
+Before an observation, the companion can replace a short-lived native driver
+for either consent duration. It confirms cleanup and checks authorization,
+readiness and the same fixed target again. The worker runs for at most five
+minutes and idles for at most one minute. Rotation keeps the comparison digest
+inside the grant and discards the old input tokens. It never extends consent.
 
 For a selected window, the worker can reuse its private capture helper and
 graphics device for 45 seconds between reads. The helper checks the same
@@ -715,12 +723,15 @@ explicitly share all displays. Continued assistance requires a successful observ
 Control mode uses the same WGC-only image path and the unmodified SDK's public
 `ClickPosition.Element` interface. The private worker accepts only tokens from its
 last observed, non-degraded tree; the outer session also checks exact membership,
-a one-minute observation deadline and one-use observation identity. Expired or invalid observation targets are refused before native dispatch without closing the grant; Mira must observe again before deciding on another action. Unknown outcomes after dispatch still stop access and are never replayed. Any input consumes the
+an observation deadline of at most one minute and one-use observation identity. Expired or invalid observation targets are refused before native dispatch without closing the grant; Mira must observe again before deciding on another action. Unknown outcomes after dispatch still stop access and are never replayed. Any input consumes the
 native token set. Windows coordinate clicks are refused before SDK dispatch, with
 no fallback to the SDK's screen-region screenshot path. Custom canvas controls
 without accessibility elements require explicit display sharing for coordinate
 clicks. Background clicks check the selected window's identity, focus and
-geometry. They can proceed while the operator uses another window. Literal
+geometry. They can proceed while the operator uses another window. If input
+coincides with the selected window coming forward, inspect the new state
+before acting again. An unexplained switch to the foreground or an unknown
+outcome still ends access. Literal
 typing requires an unchanged focused control in the approved foreground window.
 
 The capture helper requires Windows 10 version 2004 or later for cursor-free capture.
@@ -754,6 +765,22 @@ another automatic invitation during that run. A later manual request can
 start a new invitation with fresh local consent. Locking the PC, disconnecting, or changing
 the monitor layout ends access.
 
+During an active session, address the PC explicitly for a single page key.
+For example, type or say “Press Page Down on my PC” or “På PC-en, trykk
+Page Up”. Windows sends the key to the focused control. The app decides
+what the key does. Mira reports whether the key was sent.
+
+The shortcut needs retained control of all displays, a successful PC
+exchange in the last minute and a new direct message in the same chat.
+It checks the complete operator message, including the original speech ID
+for a call. A warm executor can pick it up immediately. It uses a fresh
+compact observation and normal input receipts without a second model call.
+Windows refuses stale focus or intervening input. No automatic replay.
+The next model turn reloads chat history, including the key request
+and Mira's reply, before interpreting a follow-up.
+Other instructions, shared browsers, specialists and collaboration stay
+on the normal model path.
+
 The display worker builds one image using physical monitor rectangles under
 Per-Monitor V2 DPI awareness. This preserves relative positions, including
 screens above or left of the primary monitor. Clicks use the image's pixels and
@@ -761,10 +788,15 @@ map into the same physical monitor. Empty areas between displays reject input.
 Full display control supports pointing, moving, single, right and double clicks,
 scrolling by one to eight ticks, dragging within one window, literal text and
 individual navigation or editing keys. A drag checks the path and each target
-checks the windows above it. The worker rechecks foreground, input activity and
-held modifiers before dispatch. Keystrokes also require the same focused control.
-Post-action display images use up to 1600 pixels on the longest side. Ask for a
-fresh observation for finer detail, up to 3200 pixels. Use the dimensions of the
+checks the windows above it. Before a click or drag, Windows compares the
+area around the target with the original observation. Drags check both
+ends. The extra pixels stay on the PC. If a menu or list changes at the
+target, Mira must observe again. A moving image can also prevent a click.
+The worker rechecks foreground, input activity and held modifiers before
+dispatch. Keystrokes also require the same focused control.
+Post-action display images and observations with `compact: true` use up to
+1600 pixels on the longest side. The default observation supports finer
+detail up to 3200 pixels. Use the dimensions of the
 returned frame for the next action. View-only mode cannot send input. Existing
 primary-display-only grants retain their original scope.
 

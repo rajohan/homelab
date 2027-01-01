@@ -1,5 +1,5 @@
 use super::{
-    actions::{Comparison, Operation, element},
+    actions::{Comparison, Operation, Unavailable, element},
     consent, device,
 };
 use crate::{Error, browser::image::Image};
@@ -54,6 +54,7 @@ struct Observation<'a> {
 enum ReadResult<'a> {
     Frame(#[serde(borrow)] Observation<'a>),
     Comparison(Comparison),
+    Unavailable(Unavailable),
 }
 
 pub(super) fn observation_schema() -> Value {
@@ -84,6 +85,12 @@ fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
     let o = if action == "observe" {
         match ReadResult::deserialize(data)? {
             ReadResult::Frame(frame) => frame,
+            ReadResult::Unavailable(value) => {
+                if data != &json!(value) {
+                    return Err(invalid());
+                }
+                return Ok(None);
+            }
             ReadResult::Comparison(value) => {
                 if data != &json!(value) {
                     return Err(invalid());
@@ -194,11 +201,27 @@ pub(super) async fn claim(
     let (dev, owner) = device::require(&mut tx, token, Some(b.connection_id)).await?;
     reconcile(&mut tx, &owner).await?;
     let mut command = Value::Null;
-    if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some(row)=sqlx::query("SELECT id,payload FROM mira_computer_commands WHERE owner=$1 AND access_id=$2 AND connection_id=$3 AND target_id=$4 AND state='queued' AND expires_at>clock_timestamp() FOR UPDATE")
+    if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some(row)=sqlx::query(
+        "SELECT c.id,c.payload,(c.action='press' AND r.provider_turn='computer:'||r.id::text
+            AND (r.created_at<=clock_timestamp()-interval '3 seconds'
+                OR EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=r.id))) IS TRUE AS stale
+         FROM mira_computer_commands c JOIN mira_runs r ON r.id=c.run_id
+         WHERE c.owner=$1 AND c.access_id=$2 AND c.connection_id=$3 AND c.target_id=$4
+            AND c.state='queued' AND c.expires_at>clock_timestamp() FOR UPDATE OF c")
         .bind(&owner).bind(b.access_id).bind(b.connection_id).bind(b.target_id).fetch_optional(&mut *tx).await?{
         let op:Operation=serde_json::from_value(row.try_get("payload")?)?;
         if op.permitted(grant.try_get("mode")?,grant.try_get("scope")?){
             let id:Uuid=row.try_get("id")?;
+            if row.try_get::<bool,_>("stale")? {
+                // A short navigation command became obsolete before pickup.
+                // It never reached Windows. Keep the existing sharing session.
+                sqlx::query("UPDATE mira_computer_commands SET state='completed',payload=NULL,
+                    result=jsonb_build_object('effect','refused'),finished_at=clock_timestamp() WHERE id=$1")
+                    .bind(id).execute(&mut *tx).await?;
+                super::wake::signal(&mut tx,id).await?;
+                tx.commit().await?;
+                return Ok(json!({"command": null}));
+            }
             // Until completion, this distinguishes a comparison from an ordinary read
             // after the queued payload is wiped. Only a consumed row can authorize input.
             let compare = match op {
@@ -228,9 +251,10 @@ pub(super) async fn finish(
     let mut tx = pool.begin().await?;
     let (dev, owner) = device::require(&mut tx, token, Some(b.connection_id)).await?;
     let mut accepted = false;
-    if bound(&mut tx,&owner,dev,&b).await?.is_some() && let Some((action,comparison))=sqlx::query_as::<_,(String,bool)>("SELECT action, observation_id IS NOT NULL FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
+    if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some((action,comparison))=sqlx::query_as::<_,(String,bool)>("SELECT action, observation_id IS NOT NULL FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
        .bind(f.command_id).bind(&owner).bind(b.access_id).bind(b.connection_id).bind(b.target_id).fetch_optional(&mut *tx).await?{
-        if comparison != f.result.get("comparison").is_some() {
+        if comparison != f.result.get("comparison").is_some() ||
+           (f.result.get("unavailable").is_some() && grant.try_get::<&str,_>("scope")? != "window") {
             return Err(Error::bad("The result does not match the computer request."));
         }
         let observed=result(&action,&f.result)?;

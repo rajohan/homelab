@@ -16,16 +16,18 @@ use std::{
 };
 use uuid::Uuid;
 use windows_sys::Win32::{
-    Foundation::{FILETIME, HWND, RECT},
+    Foundation::{FILETIME, HWND, POINT, RECT, STILL_ACTIVE},
     System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetExitCodeProcess, GetProcessTimes, OpenProcess,
+        PROCESS_QUERY_LIMITED_INFORMATION,
     },
     UI::{
         Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
         WindowsAndMessaging::{
-            GA_ROOTOWNER, GUITHREADINFO, GetAncestor, GetForegroundWindow,
-            GetGUIThreadInfo, GetSystemMetrics, GetWindowRect, GetWindowTextW,
-            GetWindowThreadProcessId, SM_CXSCREEN, SM_CYSCREEN,
+            GA_ROOT, GA_ROOTOWNER, GUITHREADINFO, GetAncestor, GetCursorPos,
+            GetForegroundWindow, GetGUIThreadInfo, GetShellWindow, GetSystemMetrics,
+            GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+            IsWindowVisible, SM_CXSCREEN, SM_CYSCREEN,
         },
     },
 };
@@ -130,6 +132,29 @@ impl Binding {
         *self == now
     }
 }
+/// A concurrent input event can also bring the window forward. In that
+/// case even a confirmed click needs inspection. Activity never makes an
+/// uncertain driver result safe to retry or restores a failed grant.
+fn after_raise(
+    effect: &'static str,
+    before: Option<u32>,
+    after: Option<u32>,
+) -> &'static str {
+    match (before, after) {
+        (Some(a), Some(b)) if a != b => match effect {
+            "confirmed" => "unverified",
+            other => other,
+        },
+        _ => "unknown",
+    }
+}
+
+/// Placement of the selected window; a change explains a failed capture.
+#[derive(Clone, Copy, PartialEq)]
+struct Shape {
+    minimized: bool,
+    rect: [i32; 4],
+}
 struct Admitted {
     size: (usize, usize),
     at: Instant,
@@ -142,7 +167,7 @@ pub(super) struct Session {
     target: Value,
     observed: Option<Admitted>,
     capture: Option<capture::Helper>,
-    /// Held for a controlled window so its process ID cannot be reused.
+    /// Held for a selected window so its process ID cannot be reused.
     process: Option<OwnedHandle>,
     /// The last effect was not confirmed; the next observation needs an image.
     review: bool,
@@ -184,8 +209,8 @@ impl Session {
             _ => return Err("Invalid local device target."),
         };
         let process = match &grant {
-            Grant::Window(w) if grant.control() => Some(open_process(w.pid)?),
-            _ => None,
+            Grant::Window(w) => Some(open_process(w.pid)?),
+            Grant::Desktop(_) => None,
         };
         let mut tools = vec![state_tool];
         if grant.control() {
@@ -230,11 +255,27 @@ impl Session {
             let o = match &self.grant {
                 Grant::Desktop(_) => self.desktop(stop)?,
                 Grant::Window(w) => {
-                    // Put back only after success; any failure drops and ends it.
                     let mut helper = self.capture.take();
-                    let o = self.window(w, &mut helper, fast, stop)?;
-                    self.capture = helper;
-                    o
+                    let before = self.shape(w)?;
+                    let observed = if before.minimized {
+                        Ok(None)
+                    } else {
+                        self.window(w, &mut helper, fast, stop)
+                    };
+                    let now = self.shape(w)?;
+                    // A moving target never yields pixels or input handles.
+                    // Keep only a clean helper for this exact process.
+                    if observed.is_ok() && !now.minimized {
+                        self.capture = helper;
+                    }
+                    let observation = if now == before { observed? } else { None };
+                    let Some(observation) = observation else {
+                        if !input_desktop() || stop.load(Ordering::Acquire) {
+                            return Err("Window-only capture is unavailable.");
+                        }
+                        return Ok(json!({"unavailable":"window"}));
+                    };
+                    observation
                 }
             };
             let desktop = matches!(self.grant, Grant::Desktop(_));
@@ -310,7 +351,7 @@ impl Session {
         let Some((bound, now)) = o.bound.zip(self.binding()) else {
             return Ok(json!({"effect":"refused"}));
         };
-        let behind = now.foreground != target;
+        let behind = background && now.foreground != target;
         let allowed = if name == "type_text" {
             bound.allows_typing(&now, target)
         } else if background {
@@ -324,11 +365,11 @@ impl Session {
         // Assume the worst until the driver has answered.
         self.review = true;
         self.halted = background;
+        let activity = behind.then(last_input).flatten();
         let v = self.driver.native.invoke(name, &args, stop)?;
-        // Background input must never bring its window forward.
-        let raised = background && behind && foreground() == target;
+        let raised = behind && foreground() == target;
         let action = &v["structuredContent"];
-        let effect = if v["isError"] == true || raised {
+        let effect = if v["isError"] == true {
             "unknown"
         } else {
             match action["effect"].as_str() {
@@ -355,7 +396,12 @@ impl Session {
                 _ => "unknown",
             }
         };
-        self.review = !matches!(effect, "confirmed" | "refused");
+        let effect = if raised {
+            after_raise(effect, activity, last_input())
+        } else {
+            effect
+        };
+        self.review = raised || !matches!(effect, "confirmed" | "refused");
         self.halted = background && effect == "unknown";
         Ok(json!({"effect":effect}))
     }
@@ -392,6 +438,10 @@ impl Session {
             if now.thread == 0 || owner.is_some_and(|pid| pid != now.pid) {
                 return None;
             }
+            // A minimized selected window never admits input.
+            if owner.is_some() && IsIconic(hwnd) != 0 {
+                return None;
+            }
             let mut gui: GUITHREADINFO = zeroed();
             gui.cbSize = size_of::<GUITHREADINFO>() as u32;
             let mut rect: RECT = zeroed();
@@ -426,6 +476,38 @@ impl Session {
         let created =
             (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
         decimal(&w.started_at).is_ok_and(|expected| expected == created)
+    }
+    /// Reads the window's shape, or fails unless it is still the visible top-level
+    /// window of the exact held process. Window handles are session-local, so the
+    /// owner check also proves that the process is in this login session.
+    fn shape(&self, w: &Window) -> Result<Shape> {
+        let gone = "Selected window is no longer available.";
+        let process = self.process.as_ref().ok_or(gone)?;
+        if !self.started(w) {
+            return Err(gone);
+        }
+        let hwnd = self.grant.window_id() as HWND;
+        let (mut pid, mut status) = (0, 0);
+        // SAFETY: The process handle is owned, Windows validates the window
+        // handle, and every output is a live local for which zero is valid.
+        unsafe {
+            let mut rect: RECT = zeroed();
+            if GetExitCodeProcess(process.as_raw_handle(), &mut status) == 0
+                || status != STILL_ACTIVE as u32
+                || IsWindowVisible(hwnd) == 0
+                || GetAncestor(hwnd, GA_ROOT) != hwnd
+                || hwnd == GetShellWindow()
+                || GetWindowThreadProcessId(hwnd, &mut pid) == 0
+                || pid != w.pid
+                || GetWindowRect(hwnd, &mut rect) == 0
+            {
+                return Err(gone);
+            }
+            Ok(Shape {
+                minimized: IsIconic(hwnd) != 0,
+                rect: [rect.left, rect.top, rect.right, rect.bottom],
+            })
+        }
     }
     fn desktop(&self, stop: &Arc<AtomicBool>) -> Result<Observation> {
         let invalid = "Invalid primary desktop frame.";
@@ -477,46 +559,49 @@ impl Session {
         }
         Err(invalid)
     }
+    /// Returns nothing if only the frame failed; the caller must then drop the
+    /// helper and decide whether that is transient. Driver errors stay errors.
     fn window(
         &self,
         w: &Window,
         helper: &mut Option<capture::Helper>,
         fast: Option<&Binding>,
         stop: &Arc<AtomicBool>,
-    ) -> Result<Observation> {
-        let (tree, (data, size)) = if let Some(bound) = fast {
+    ) -> Result<Option<Observation>> {
+        let (tree, frame) = if let Some(bound) = fast {
             let tree = self.tree(w, stop)?;
             // A retained helper has already captured this exact held process.
             if tree.trusted
                 && (helper.is_some() || self.started(w))
                 && self.binding().is_some_and(|now| now == *bound)
             {
-                return Ok(Observation {
+                return Ok(Some(Observation {
                     snapshot: tree.snapshot,
                     size: (0, 0),
                     elements: tree.elements,
                     image: None,
-                });
+                }));
             }
-            (
-                tree,
-                capture::Helper::ensure(helper, w)?
-                    .begin(stop)?
-                    .finish(stop)?,
-            )
+            let frame = capture::Helper::ensure(helper, w)?
+                .begin(stop)
+                .and_then(|pending| pending.finish(stop));
+            (tree, frame)
         } else {
             // Start this specific frame before reading accessibility, even
             // when the helper is already warm. Never prefetch the next one.
             let pending = capture::Helper::ensure(helper, w)?.begin(stop)?;
             let tree = self.tree(w, stop)?;
-            (tree, pending.finish(stop)?)
+            (tree, pending.finish(stop))
         };
-        Ok(Observation {
+        let Some(capture::Image { data, size }) = frame? else {
+            return Ok(None);
+        };
+        Ok(Some(Observation {
             snapshot: tree.snapshot,
             size,
             elements: tree.elements,
             image: Some(("image/png", data)),
-        })
+        }))
     }
     fn tree(&self, w: &Window, stop: &Arc<AtomicBool>) -> Result<Tree> {
         let invalid = "Invalid selected window frame.";
@@ -592,6 +677,13 @@ fn open_process(pid: u32) -> Result<OwnedHandle> {
 fn foreground() -> usize {
     // SAFETY: GetForegroundWindow has no preconditions.
     unsafe { GetForegroundWindow() as usize }
+}
+/// Whether this desktop receives input, which it does not behind a secure desktop.
+/// Unlike the foreground window, this is not briefly absent while minimizing.
+fn input_desktop() -> bool {
+    let mut point = POINT { x: 0, y: 0 };
+    // SAFETY: The output is a live local. The call fails off the input desktop.
+    unsafe { GetCursorPos(&mut point) != 0 }
 }
 /// The top-level window that ultimately owns `window`, such as a dialog's parent.
 fn root_owner(window: usize) -> usize {
