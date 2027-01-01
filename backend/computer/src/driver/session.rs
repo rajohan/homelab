@@ -717,7 +717,7 @@ impl Session {
                         // Rejects blank labels and icon-font glyphs.
                         trusted &= label.chars().any(char::is_alphanumeric);
                         elements.push(
-                            json!({"token":token,"role":short(&item["role"],64),"label":label}),
+                            json!({"token":token,"role":short(&item["role"],64),"label":label,"pointer":control_center(&item["frame"])}),
                         );
                     }
                 }
@@ -734,6 +734,16 @@ impl Session {
         })
     }
 }
+// These screen coordinates are only used by the local click-through overlay.
+fn control_center(frame: &Value) -> Option<[i32; 2]> {
+    let axis = |position: &str, size: &str| {
+        let origin = i32::try_from(frame[position].as_i64()?).ok()?;
+        let span = i32::try_from(frame[size].as_u64()?).ok()?;
+        (span > 0).then(|| origin.checked_add(span / 2)).flatten()
+    };
+    Some([axis("x", "w")?, axis("y", "h")?])
+}
+
 fn open_process(pid: u32) -> Result<OwnedHandle> {
     // SAFETY: OpenProcess has no preconditions; a non-null result is a new
     // handle whose sole owner is the returned value.

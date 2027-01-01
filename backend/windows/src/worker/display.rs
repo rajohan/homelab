@@ -1,5 +1,6 @@
 mod input;
 mod tiles;
+mod window;
 use super::{
     layout::{Layout, Rect},
     protocol::{self, Result},
@@ -161,20 +162,27 @@ struct Driver {
     session: DesktopSession,
     control: bool,
     observed: Option<Observation>,
+    window: Option<window::Window>,
 }
 impl Driver {
-    fn open(grant: &Value) -> Result<Self> {
-        protocol::keys(grant, &["mode", "scope", "delivery", "layout"])?;
+    fn open(grant: &Value, scoped: bool) -> Result<Self> {
         let session = ready_desktop()?;
         let layout = Layout::current()?;
-        if !matches!(grant["mode"].as_str(), Some("view" | "control"))
-            || grant["scope"] != "displays"
-            || grant["delivery"] != "foreground"
-            || grant["layout"] != layout.id
-        {
-            return Err("Invalid display grant".into());
-        }
+        let window = if scoped {
+            Some(window::Window::open(grant)?)
+        } else {
+            protocol::keys(grant, &["mode", "scope", "delivery", "layout"])?;
+            if !matches!(grant["mode"].as_str(), Some("view" | "control"))
+                || grant["scope"] != "displays"
+                || grant["delivery"] != "foreground"
+                || grant["layout"] != layout.id
+            {
+                return Err("Invalid display grant".into());
+            }
+            None
+        };
         Ok(Self {
+            window,
             layout,
             session,
             control: grant["mode"] == "control",
@@ -187,7 +195,22 @@ impl Driver {
         }
         Ok(())
     }
+    fn observed(&mut self, observation: Observation, jpg: Vec<u8>) -> Value {
+        let (width, height) = observation.frame;
+        let input = observation.control.is_some() && self.control;
+        self.observed = Some(observation);
+        json!({"snapshot":uuid::Uuid::new_v4(),"width":width,"height":height,"coordinateInput":input,
+            "content":{"content":[{"type":"image","mediaType":"image/jpeg","data":STANDARD.encode(jpg)}]}})
+    }
     fn observe(&mut self, args: &Value) -> Result<Value> {
+        self.observed = None;
+        if let Some(window) = &self.window {
+            protocol::keys(args, &[])?;
+            let Some((observation, jpg)) = window.observe()? else {
+                return Ok(json!({"unavailable":"window"}));
+            };
+            return Ok(self.observed(observation, jpg));
+        }
         // A compact overview or verification image starts at the second size.
         // The default keeps the full resolution for text and fine positioning.
         const LIMITS: [i32; 3] = [3200, 1600, 1024];
@@ -217,15 +240,14 @@ impl Driver {
                 continue;
             }
             // Input is allowed only if nothing changed while the frame was being captured.
-            self.observed = Some(Observation {
-                when: Instant::now(),
-                frame,
-                control: before.filter(input::Stamp::current).zip(tiles),
-            });
-            return Ok(
-                json!({"snapshot":uuid::Uuid::new_v4(),"width":frame.0,"height":frame.1,"coordinateInput":self.observed.as_ref().is_some_and(|o|o.control.is_some()),
-                "content":{"content":[{"type":"image","mediaType":"image/jpeg","data":STANDARD.encode(jpg)}]}}),
-            );
+            return Ok(self.observed(
+                Observation {
+                    when: Instant::now(),
+                    frame,
+                    control: before.filter(input::Stamp::current).zip(tiles),
+                },
+                jpg,
+            ));
         }
         Err("Display frame too large".into())
     }
@@ -244,6 +266,15 @@ impl Driver {
         let effect =
             input::perform(method, args, &stamp, &self.layout, frame, |targets| {
                 self.check()?;
+                if let Some(window) = &self.window {
+                    let same = window.unchanged(&stamp, &tiles, targets);
+                    // Capturing this window can take time. Recheck the desktop
+                    // session and monitor mapping before dispatch, too.
+                    if same && !targets.is_empty() {
+                        self.check()?;
+                    }
+                    return Ok(same);
+                }
                 // A list can reorder while the window itself stays still.
                 for &target in targets {
                     let Some(area) = tiles::region(target, frame) else {
@@ -269,7 +300,7 @@ impl Driver {
         Ok(json!({"effect":effect.name()}))
     }
 }
-pub(super) fn run() -> Result<()> {
+pub(super) fn run(scoped: bool) -> Result<()> {
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? }
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(300));
@@ -287,8 +318,8 @@ pub(super) fn run() -> Result<()> {
                 v
             }
             None if msg.method == "initialize" => {
-                worker = Some(Driver::open(&msg.params)?);
-                json!({"version":1,"driver":"windows-displays-v1"})
+                worker = Some(Driver::open(&msg.params, scoped)?);
+                json!({"version":1,"driver":if scoped {"windows-window-v1"} else {"windows-displays-v1"}})
             }
             None => return Err("Initialize first".into()),
         };

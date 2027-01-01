@@ -127,7 +127,10 @@ impl Grant<'_> {
     ) -> Result<()> {
         // A window list doesn't need a display worker. Start only the worker
         // selected by the first actual observation in direct chat.
-        if !self.request.automatic {
+        if self.request.automatic {
+            // Starting chat grants a choice of targets, never an implicit desktop read.
+            selection = Value::Null;
+        } else {
             driver.open(self.device, &selection).await?;
         }
         self.check(surface).await?;

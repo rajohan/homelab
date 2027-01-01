@@ -17,7 +17,58 @@ pub(crate) struct Rect {
     pub w: i32,
     pub h: i32,
 }
+pub(crate) fn visible_window(hwnd: HWND) -> Option<Rect> {
+    if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }
+        != hwnd
+    {
+        return None;
+    }
+    window_area(hwnd)
+}
+
+pub(crate) fn window_area(hwnd: HWND) -> Option<Rect> {
+    use windows_sys::Win32::{Graphics::Dwm::*, UI::WindowsAndMessaging::*};
+    let mut r = RECT::default();
+    if unsafe {
+        IsWindowVisible(hwnd) == 0
+            || IsIconic(hwnd) != 0
+            || DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS as _,
+                (&raw mut r).cast(),
+                size_of::<RECT>() as u32,
+            ) < 0
+    } {
+        return None;
+    }
+    // Windows Graphics Capture includes the visible DWM frame minus one pixel on each side.
+    let w = r.right.checked_sub(r.left)?.checked_sub(2)?;
+    let h = r.bottom.checked_sub(r.top)?.checked_sub(2)?;
+    if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) {
+        return None;
+    }
+    Some(Rect {
+        x: r.left + 1,
+        y: r.top + 1,
+        w,
+        h,
+    })
+}
+
 impl Rect {
+    pub fn map_pixel(self, (x, y): (i32, i32), (w, h): (i32, i32)) -> Option<POINT> {
+        if !(0..w).contains(&x) || !(0..h).contains(&y) {
+            return None;
+        }
+        let scale = |value: i32, span: i32, out: i32| {
+            ((f64::from(value) + 0.5) * f64::from(span) / f64::from(out)) as i32
+        };
+        Some(POINT {
+            x: self.x.checked_add(scale(x, self.w, w))?,
+            y: self.y.checked_add(scale(y, self.h, h))?,
+        })
+    }
+
     fn native(r: RECT) -> Option<Self> {
         let (w, h) = (r.right.checked_sub(r.left)?, r.bottom.checked_sub(r.top)?);
         (w > 0 && h > 0).then_some(Self {
@@ -146,6 +197,11 @@ impl Layout {
                 y: m.y + axis(p.1, a.y, m.h, a.h),
             })
         })
+    }
+    pub fn contains(&self, p: POINT) -> bool {
+        self.monitors
+            .iter()
+            .any(|m| (m.x..m.x + m.w).contains(&p.x) && (m.y..m.y + m.h).contains(&p.y))
     }
     pub fn absolute(&self, p: POINT) -> (i32, i32) {
         let axis = |pixel: i32, span: i32| {

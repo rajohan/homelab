@@ -10,6 +10,8 @@ pub(super) enum ComputerTarget {
     Windows,
     /// Select this window for background work without raising it.
     Window { id: Uuid },
+    /// Work visually in this window only, while it has foreground focus.
+    Foreground { id: Uuid },
     /// Return explicitly to foreground control of the shared displays.
     Desktop,
 }
@@ -227,6 +229,7 @@ impl Operation {
                                 && options.watch_seconds.is_none();
                         }
                         ComputerTarget::Window { id }
+                        | ComputerTarget::Foreground { id }
                             if id.is_nil() || options.compact =>
                         {
                             return false;

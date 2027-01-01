@@ -361,6 +361,11 @@ async fn take(
                     "Visual guide: {}.",
                     data["effect"].as_str().ok_or_else(inactive)?
                 ),
+                _ if data["effect"] == "unverified"
+                    && data["observation"].is_object() =>
+                {
+                    "Returned the window state for verification.".to_owned()
+                }
                 _ => format!(
                     "Computer input: {}.",
                     data["effect"].as_str().ok_or_else(inactive)?

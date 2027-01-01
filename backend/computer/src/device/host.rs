@@ -7,7 +7,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, path::Path, time::Duration};
+use std::{collections::HashMap, path::Path, time::Duration};
 use tempfile::TempDir;
 use tokio::{sync::mpsc, time::Instant};
 use uuid::Uuid;
@@ -133,6 +133,9 @@ pub(super) struct Element {
     token: String,
     role: String,
     label: String,
+    /// Local UI hint only. Never expose global coordinates in the server receipt.
+    #[serde(skip_serializing)]
+    pointer: Option<[i32; 2]>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -154,7 +157,7 @@ struct Observation {
     time: Instant,
     width: usize,
     height: usize,
-    elements: HashSet<String>,
+    elements: HashMap<String, Option<[i32; 2]>>,
     coordinates: bool,
     from_tree: bool,
 }
@@ -221,6 +224,9 @@ impl Driver {
         let driver = if target["scope"] == "displays" {
             cmd.arg("--displays");
             "windows-displays-v1".to_owned()
+        } else if target["visualWindow"] == true {
+            cmd.arg("--window");
+            "windows-window-v1".to_owned()
         } else {
             crate::driver::version().map_err(|_| Failure::InvalidReceipt)?
         };
@@ -266,10 +272,18 @@ impl Driver {
                     return Ok(Some(resolved));
                 }
                 ComputerTarget::Desktop => target(resolved, "displays", "control")?,
-                ComputerTarget::Window { .. }
+                ComputerTarget::Window { .. } | ComputerTarget::Foreground { .. }
                     if resolved == json!(actions::Unavailable::Window) =>
                 {
                     Value::Null
+                }
+                ComputerTarget::Foreground { .. }
+                    if resolved["delivery"] == "foreground" =>
+                {
+                    let mut window = target(resolved, "window", "control")?;
+                    window["scope"] = json!("window");
+                    window["visualWindow"] = json!(true);
+                    window
                 }
                 ComputerTarget::Window { .. } if resolved["delivery"] == "background" => {
                     let mut window = target(resolved, "window", "control")?;
@@ -314,6 +328,7 @@ impl Driver {
             read
         };
         let elements_only = selection["windowId"].is_string()
+            && selection["visualWindow"] != true
             && match read {
                 Read::Requested { elements_only } => elements_only,
                 Read::Compact | Read::WindowWatch => false,
@@ -422,7 +437,7 @@ impl Driver {
         };
         let ok = match input {
             Input::ClickElement { element_token, .. } => {
-                o.elements.contains(element_token)
+                o.elements.contains_key(element_token)
             }
             Input::Type {
                 element_token: Some(token),
@@ -430,7 +445,7 @@ impl Driver {
             } => {
                 background
                     && selection["editFields"] == true
-                    && o.elements.contains(token)
+                    && o.elements.contains_key(token)
             }
             Input::Type { .. } | Input::Press { .. } => !background,
             _ if input.guide() => !o.from_tree,
@@ -473,14 +488,19 @@ impl Driver {
             {
                 if !input.guide()
                     && matches!(v["effect"].as_str(), Some("confirmed" | "unverified"))
-                    && let Some(x) = params.get("toX").or_else(|| params.get("x"))
-                    && let Some(y) = params.get("toY").or_else(|| params.get("y"))
                 {
-                    // A visual acknowledgement only. Never replay an action
-                    // because the pointer could not be drawn.
-                    let marker =
-                        json!({"x":x,"y":y,"frameWidth":o.width,"frameHeight":o.height});
-                    surface.request("feedback", &marker).await?;
+                    let marker = if let Some(token) = params["elementToken"].as_str() {
+                        o.elements.get(token).copied().flatten().map(|p| json!(p))
+                    } else {
+                        params.get("toX").or_else(|| params.get("x"))
+                            .zip(params.get("toY").or_else(|| params.get("y")))
+                            .map(|(x,y)| json!({"x":x,"y":y,"frameWidth":o.width,"frameHeight":o.height}))
+                    };
+                    if let Some(marker) = marker {
+                        // A visual acknowledgement only. Never replay an action
+                        // because the pointer could not be drawn.
+                        surface.request("feedback", &marker).await?;
+                    }
                 }
                 Ok(v)
             }
@@ -554,9 +574,9 @@ fn observed(
     if elements.len() > 200 {
         return Err(invalid);
     }
-    let mut tokens = HashSet::new();
+    let mut tokens = HashMap::new();
     for e in elements {
-        if !tokens.insert(e.token.clone())
+        if tokens.insert(e.token.clone(), e.pointer).is_some()
             || e.token.len() > 32
             || e.role.encode_utf16().count() > 64
             || e.label.encode_utf16().count() > 128

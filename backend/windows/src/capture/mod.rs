@@ -55,6 +55,21 @@ struct Target {
     process: OwnedHandle,
 }
 impl Target {
+    fn open(pid: u32, window: HWND, started: u64) -> Result<Self> {
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if raw.is_null() {
+            return Err("Target process unavailable".into());
+        }
+        let target = Self {
+            pid,
+            window,
+            started,
+            process: unsafe { OwnedHandle::from_raw_handle(raw) },
+        };
+        target.check()?;
+        Ok(target)
+    }
+
     fn check(&self) -> Result<()> {
         let hwnd = self.window.0;
         let mut actual = 0;
@@ -171,13 +186,38 @@ impl Gpu {
         })
     }
 }
+pub(crate) struct Frame {
+    pub pixels: Vec<u8>,
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub(crate) struct WindowCapture {
+    target: Target,
+    gpu: Gpu,
+}
+impl WindowCapture {
+    pub fn open(pid: u32, hwnd: usize, started: u64) -> Result<Self> {
+        unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
+        Ok(Self {
+            target: Target::open(pid, HWND(hwnd as *mut _), started)?,
+            gpu: Gpu::new()?,
+        })
+    }
+    pub fn read(&self) -> Result<Option<Frame>> {
+        read_frame(&self.target, &self.gpu, || Ok(()))
+    }
+}
+
 // Only the device outlives a call. A new capture session always delivers an initial
 // frame, even for static content, and cannot return one queued before the request.
-fn capture(
+fn read_frame(
     target: &Target,
     gpu: &Gpu,
     connected: impl Fn() -> Result<()>,
-) -> Result<Option<Vec<u8>>> {
+) -> Result<Option<Frame>> {
     target.check()?;
     if !GraphicsCaptureSession::IsSupported()? {
         return Err("Window capture unavailable".into());
@@ -299,7 +339,23 @@ fn capture(
     if item.Size()? != size || target.bounds()? != (bounds, outer) {
         return Ok(None);
     }
-    image::encode(&pixels, width, height, false, 1792 * 1024)?
+    Ok(Some(Frame {
+        pixels,
+        width,
+        height,
+        left: bounds.left + 1,
+        top: bounds.top + 1,
+    }))
+}
+fn capture(
+    target: &Target,
+    gpu: &Gpu,
+    connected: impl Fn() -> Result<()>,
+) -> Result<Option<Vec<u8>>> {
+    let Some(frame) = read_frame(target, gpu, connected)? else {
+        return Ok(None);
+    };
+    image::encode(&frame.pixels, frame.width, frame.height, false, 1792 * 1024)?
         .map(Some)
         .ok_or_else(|| "PNG exceeds capture budget".into())
 }
@@ -415,17 +471,7 @@ pub fn run() -> Result<()> {
         }
         RoInitialize(RO_INIT_MULTITHREADED)?;
     }
-    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if raw.is_null() {
-        return Err("Target process unavailable".into());
-    }
-    let target = Target {
-        pid,
-        window,
-        started,
-        process: unsafe { OwnedHandle::from_raw_handle(raw) },
-    };
-    target.check()?;
+    let target = Target::open(pid, window, started)?;
     let gpu = Gpu::new()?;
     if warm {
         return serve(&target, gpu);

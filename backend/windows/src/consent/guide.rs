@@ -1,7 +1,10 @@
-//! A private, short-lived visual aid. Its only operations are drawing and dismissal.
+//! Private, click-through guidance for the current session. Never moves the system cursor.
 mod paint;
 use super::request::State;
-use crate::{appearance::wide, worker::layout::Rect};
+use crate::{
+    appearance::wide,
+    worker::layout::{Rect, visible_window, window_area},
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -10,8 +13,8 @@ use std::{
     time::Instant,
 };
 use windows_sys::Win32::{
-    Foundation::{HWND, POINT, RECT, SIZE},
-    Graphics::{Dwm::*, Gdi::*},
+    Foundation::{HWND, POINT, SIZE},
+    Graphics::Gdi::*,
     UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
 };
 
@@ -26,35 +29,31 @@ struct Mark {
     frame_height: u16,
 }
 
-fn visible_window(hwnd: HWND) -> Option<Rect> {
-    let mut r = RECT::default();
-    if unsafe {
-        GetForegroundWindow() != hwnd
-            || IsIconic(hwnd) != 0
-            || DwmGetWindowAttribute(
-                hwnd,
-                DWMWA_EXTENDED_FRAME_BOUNDS as _,
-                (&raw mut r).cast(),
-                size_of::<RECT>() as u32,
-            ) < 0
-    } {
-        return None;
+fn bounds_for(hwnd: HWND, background: bool) -> Option<Rect> {
+    if background {
+        window_area(hwnd)
+    } else {
+        visible_window(hwnd)
     }
-    // Windows Graphics Capture includes the visible DWM frame minus one pixel on each side.
-    let w = r.right.checked_sub(r.left)?.checked_sub(2)?;
-    let h = r.bottom.checked_sub(r.top)?.checked_sub(2)?;
-    if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) {
-        return None;
-    }
-    Some(Rect {
-        x: r.left + 1,
-        y: r.top + 1,
-        w,
-        h,
-    })
+}
+fn over_window(hwnd: usize, p: POINT) -> bool {
+    unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) as usize == hwnd }
 }
 
 impl Mark {
+    /// Positions from local accessibility controls are for feedback only.
+    fn control(state: &State, [x, y]: [i32; 2]) -> Option<Self> {
+        let hwnd = state.windows.get(state.selected?)?.hwnd;
+        let bounds = bounds_for(hwnd as HWND, state.background)?;
+        Some(Self {
+            x: x.checked_sub(bounds.x)?.try_into().ok()?,
+            y: y.checked_sub(bounds.y)?.try_into().ok()?,
+            width: None,
+            height: None,
+            frame_width: bounds.w.try_into().ok()?,
+            frame_height: bounds.h.try_into().ok()?,
+        })
+    }
     fn place(
         &self,
         state: &State,
@@ -75,7 +74,10 @@ impl Mark {
         }
         let selected = if let Some(i) = state.selected {
             let hwnd = state.windows.get(i)?.hwnd;
-            Some((hwnd, visible_window(hwnd as HWND)?))
+            Some((
+                hwnd,
+                bounds_for(hwnd as HWND, state.background && !outline)?,
+            ))
         } else {
             None
         };
@@ -84,15 +86,9 @@ impl Mark {
                 return state.layout.map((x, y), frame);
             }
             let bounds = selected.map(|(_, r)| r).unwrap_or(state.layout.primary);
-            let scale = |value: i32, span: i32, out: i32| {
-                ((f64::from(value) + 0.5) * f64::from(span) / f64::from(out)) as i32
-            };
-            let p = POINT {
-                x: bounds.x + scale(x, bounds.w, frame.0),
-                y: bounds.y + scale(y, bounds.h, frame.1),
-            };
+            let p = bounds.map_pixel((x, y), frame)?;
             if let Some((hwnd, _)) = selected
-                && unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) as usize } != hwnd
+                && !over_window(hwnd, p)
             {
                 return None;
             }
@@ -129,9 +125,12 @@ pub(super) struct Guide {
     lifetime: u32,
     scale: f32,
     size: SIZE,
-    origin: POINT,
+    tip: POINT,
+    from: POINT,
+    pad: i32,
     outline: bool,
     target: Option<(usize, Rect)>,
+    background: bool,
 }
 impl Drop for Guide {
     fn drop(&mut self) {
@@ -150,11 +149,26 @@ impl Drop for Guide {
     }
 }
 impl Guide {
-    pub fn show(state: &State, method: &str, params: Value) -> Option<Self> {
+    pub fn show(
+        state: &State,
+        method: &str,
+        params: Value,
+        previous: Option<&Self>,
+    ) -> Option<Self> {
         let outline = method == "highlight";
-        let (area, target) = serde_json::from_value::<Mark>(params)
-            .ok()?
-            .place(state, outline)?;
+        let mark = if method == "feedback" && params.is_array() {
+            Mark::control(state, serde_json::from_value(params).ok()?)?
+        } else {
+            serde_json::from_value::<Mark>(params).ok()?
+        };
+        let (area, target) = mark.place(state, outline)?;
+        let tip = POINT {
+            x: area.x,
+            y: area.y,
+        };
+        let from = previous
+            .filter(|p| !outline && !p.outline && p.target == target)
+            .map_or(tip, |p| p.position(p.last));
         // The overlay cannot take focus, receive a click, or become part of the next observation.
         unsafe {
             let hwnd = CreateWindowExW(
@@ -201,15 +215,20 @@ impl Guide {
                 pixels: None,
                 start: Instant::now(),
                 last: 0,
-                lifetime: if method == "feedback" { 430 } else { 2600 },
+                // The session owns the pointer. Only presentation marks fade on a timer.
+                lifetime: if state.control && !outline {
+                    u32::MAX
+                } else {
+                    2600
+                },
                 scale,
                 size,
-                origin: POINT {
-                    x: area.x - pad,
-                    y: area.y - pad,
-                },
+                tip,
+                from,
+                pad,
                 outline,
                 target,
+                background: state.background && !outline,
             };
             if guide.dc.is_null()
                 || SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) == 0
@@ -271,7 +290,33 @@ impl Guide {
         }
         Some(())
     }
+    fn position(&self, ms: u32) -> POINT {
+        let t = (1. - (ms as f64 / 140.).min(1.)).powi(3);
+        let axis = |from: i32, to: i32| {
+            (to as f64 + (from as f64 - to as f64) * t).round() as i32
+        };
+        POINT {
+            x: axis(self.from.x, self.tip.x),
+            y: axis(self.from.y, self.tip.y),
+        }
+    }
+
     fn render(&mut self, ms: u32) -> bool {
+        let mut p = self.position(ms);
+        if let Some((hwnd, _)) = self.target
+            && !over_window(hwnd, p)
+        {
+            // Never animate across another app covering the selected window.
+            self.from = self.tip;
+            p = self.tip;
+            if !over_window(hwnd, p) {
+                return false;
+            }
+        }
+        let origin = POINT {
+            x: p.x - self.pad,
+            y: p.y - self.pad,
+        };
         let size = self.size;
         // The selected top-down DIB remains live and exclusive to this UI thread.
         if unsafe { GdiFlush() } == 0 {
@@ -300,7 +345,7 @@ impl Guide {
             UpdateLayeredWindow(
                 self.hwnd,
                 null_mut(),
-                &self.origin,
+                &origin,
                 &size,
                 self.dc,
                 &POINT::default(),
@@ -310,19 +355,23 @@ impl Guide {
             ) != 0
         }
     }
+    pub fn animating(&self) -> bool {
+        !self.outline && self.last < 500
+    }
     pub fn tick(&mut self) -> bool {
         let ms = self.start.elapsed().as_millis().min(u32::MAX as _) as u32;
         if ms >= self.lifetime {
             return false;
         }
-        if ms - self.last < 24 {
+        if ms - self.last < 16 {
             return true;
         }
         if let Some((hwnd, bounds)) = self.target
-            && visible_window(hwnd as HWND) != Some(bounds)
+            && (bounds_for(hwnd as HWND, self.background) != Some(bounds)
+                || !over_window(hwnd, self.tip))
         {
             return false;
         }
-        self.outline && ms + 200 < self.lifetime || self.render(ms)
+        !self.animating() && self.lifetime - ms > 200 || self.render(ms)
     }
 }
