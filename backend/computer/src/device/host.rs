@@ -162,6 +162,20 @@ struct Observation {
     from_tree: bool,
 }
 
+impl Observation {
+    /// Build the local guide's object-only RPC payload. A control's physical
+    /// center never travels with the public observation.
+    fn feedback(&self, params: &Value) -> Option<Value> {
+        if let Some(token) = params["elementToken"].as_str() {
+            let center = self.elements.get(token).copied().flatten()?;
+            return Some(json!({"control":center}));
+        }
+        let x = params.get("toX").or_else(|| params.get("x"))?;
+        let y = params.get("toY").or_else(|| params.get("y"))?;
+        Some(json!({"x":x,"y":y,"frameWidth":self.width,"frameHeight":self.height}))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Read {
     Requested { elements_only: bool },
@@ -488,19 +502,11 @@ impl Driver {
             {
                 if !input.guide()
                     && matches!(v["effect"].as_str(), Some("confirmed" | "unverified"))
+                    && let Some(marker) = o.feedback(&params)
                 {
-                    let marker = if let Some(token) = params["elementToken"].as_str() {
-                        o.elements.get(token).copied().flatten().map(|p| json!(p))
-                    } else {
-                        params.get("toX").or_else(|| params.get("x"))
-                            .zip(params.get("toY").or_else(|| params.get("y")))
-                            .map(|(x,y)| json!({"x":x,"y":y,"frameWidth":o.width,"frameHeight":o.height}))
-                    };
-                    if let Some(marker) = marker {
-                        // A visual acknowledgement only. Never replay an action
-                        // because the pointer could not be drawn.
-                        surface.request("feedback", &marker).await?;
-                    }
+                    // A visual acknowledgement only. Never replay an action
+                    // because the pointer could not be drawn.
+                    surface.request("feedback", &marker).await?;
                 }
                 Ok(v)
             }

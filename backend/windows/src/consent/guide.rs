@@ -156,8 +156,11 @@ impl Guide {
         previous: Option<&Self>,
     ) -> Option<Self> {
         let outline = method == "highlight";
-        let mark = if method == "feedback" && params.is_array() {
-            Mark::control(state, serde_json::from_value(params).ok()?)?
+        let mark = if method == "feedback"
+            && let Some(control) = params.get("control")
+        {
+            crate::worker::protocol::keys(&params, &["control"]).ok()?;
+            Mark::control(state, Deserialize::deserialize(control).ok()?)?
         } else {
             serde_json::from_value::<Mark>(params).ok()?
         };
