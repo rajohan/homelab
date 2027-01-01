@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.0.0-alpha.24](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.23...v2.0.0-alpha.24) (2027-01-01)
+
+
+### Features
+
+* **chat:** add quick chat and voice and video calls with Mira ([#1015](https://github.com/rajohan/homelab/issues/1015)) ([3b87f19](https://github.com/rajohan/homelab/commit/3b87f19915fa9944ca309e0f8d4206bccaed7bd8))
+* **chat:** answer questions and decide pending requests during Mira calls ([#1016](https://github.com/rajohan/homelab/issues/1016)) ([3f1014f](https://github.com/rajohan/homelab/commit/3f1014f6b141023ef24ca645bbc563de6e75153c))
+* **mira:** guide Windows users and verify scoped computer actions ([#1020](https://github.com/rajohan/homelab/issues/1020)) ([e428ed6](https://github.com/rajohan/homelab/commit/e428ed68dc4cb525221394587a53b2701c459186))
+
+
+### Bug Fixes
+
+* **chat:** reuse chat requests and reviews during Mira calls ([#1018](https://github.com/rajohan/homelab/issues/1018)) ([316a849](https://github.com/rajohan/homelab/commit/316a84969288248ba555a17e958b8a1138182a2c))
+* **jobs:** avoid repeated scans of matching job names ([#1012](https://github.com/rajohan/homelab/issues/1012)) ([ac42d05](https://github.com/rajohan/homelab/commit/ac42d05814e5af28eafe0ec0b92b91a10e585dd8))
+* **mira:** stop following unavailable tasks from reports and run history ([#1013](https://github.com/rajohan/homelab/issues/1013)) ([cc143d0](https://github.com/rajohan/homelab/commit/cc143d0682e707f790d7f7e1ba2bb934c123852e))
+* **overview:** keep job activity colors independent of past failures ([#1027](https://github.com/rajohan/homelab/issues/1027)) ([a9f1f93](https://github.com/rajohan/homelab/commit/a9f1f93def75fb01ca2c238993bc9867d815e0f9))
+
+
+### Performance Improvements
+
+* **mira:** handle explicit page keys in an active computer chat ([#1023](https://github.com/rajohan/homelab/issues/1023)) ([f6ca696](https://github.com/rajohan/homelab/commit/f6ca696ee02dadafe5609601e7d01da94e3c044b))
+* **mira:** prepare window graphics after consent and check partial reads ([#1026](https://github.com/rajohan/homelab/issues/1026)) ([b848b79](https://github.com/rajohan/homelab/commit/b848b797b2d900a3a6d6b2142b8c014b70fe5350))
+* **mira:** wake computer commands on commit and reuse window capture ([#1019](https://github.com/rajohan/homelab/issues/1019)) ([0841007](https://github.com/rajohan/homelab/commit/084100764b76f6c7d758ae81515b346992f2cd62))
+
 ## [2.0.0-alpha.23](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.22...v2.0.0-alpha.23) (2026-12-30)
 
 
