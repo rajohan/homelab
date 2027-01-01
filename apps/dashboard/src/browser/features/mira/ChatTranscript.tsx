@@ -89,7 +89,9 @@ export function ChatTranscript({
     newFrom,
     onEndInView,
     onReaderScroll,
+    onBrowserLink,
 }: {
+    readonly onBrowserLink?: ((href: string) => void) | undefined;
     readonly onReadAloud?: ((message: MiraMessage) => void) | undefined;
     readonly readingId?: string | null;
     /** Who answers the conversation: an agent, or Mira. */
@@ -261,6 +263,26 @@ export function ChatTranscript({
                 aria-relevant="additions text"
                 onClickCapture={(event) => {
                     if (!(event.target instanceof Element)) return;
+                    const link = event.target.closest<HTMLAnchorElement>(
+                        '[data-reply] a[title="Open in chat browser"][target="_blank"]'
+                    );
+                    if (
+                        link &&
+                        onBrowserLink &&
+                        event.button === 0 &&
+                        !event.defaultPrevented &&
+                        !event.altKey &&
+                        !event.ctrlKey &&
+                        !event.metaKey &&
+                        !event.shiftKey &&
+                        (link.protocol === "https:" || link.protocol === "http:") &&
+                        !link.username &&
+                        !link.password
+                    ) {
+                        event.preventDefault();
+                        onBrowserLink(link.href);
+                        return;
+                    }
                     const tab = event.target.closest("[data-step-tabs]");
                     const header = tab
                         ? tab
