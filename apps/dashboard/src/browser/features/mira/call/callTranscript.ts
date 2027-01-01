@@ -88,12 +88,15 @@ function bubble({ first, text }: Group): MiraMessage {
 function settled(turns: Group[], now: number, offset?: number) {
     if (offset === Infinity) return turns;
     if (offset !== undefined) {
-        // A delegation seals the request, never a concurrent output delta.
+        // Save a finished question before the answer, including when the
+        // caller talked over its last words. Leave open output untouched.
         const caller = turns.findLast((turn) => turn.first.speaker === "caller");
+        if (!caller) return [];
         return turns.filter(
             (turn) =>
                 turn.first.speaker === "caller" ||
-                (caller && turn.end <= caller.first.start_ms)
+                turn.end <= caller.first.start_ms ||
+                (turn.first.start_ms <= caller.first.start_ms && !unfinished(turn))
         );
     }
     // Preserve the order of overlapping speakers during a periodic save.
