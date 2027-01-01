@@ -70,6 +70,21 @@ fn shortcut_exists(path: &Path) -> io::Result<bool> {
     }
 }
 
+pub(super) fn chat_computer(computer: uuid::Uuid, enabled: bool) -> io::Result<()> {
+    let path = installation::chat_computer_path().map_err(io::Error::other)?;
+    if enabled {
+        save_choice(path, &computer.to_string())?;
+    } else if installation::chat_computer(computer) {
+        fs::remove_file(path)?;
+    }
+    if installation::chat_computer(computer) != enabled {
+        return Err(io::Error::other(
+            "Could not verify the computer preference.",
+        ));
+    }
+    Ok(())
+}
+
 /// A remote selection alone must never start a local profile read. This grant is
 /// specific to both the current pairing and a single verified activation.
 pub(super) fn editor_grant(
@@ -78,10 +93,14 @@ pub(super) fn editor_grant(
     restore: bool,
 ) -> io::Result<()> {
     let path = installation::editor_grant_path(restore).map_err(io::Error::other)?;
+    save_choice(path, &format!("{computer}:{grant}"))
+}
+
+fn save_choice(path: PathBuf, value: &str) -> io::Result<()> {
     let staged = path.with_extension(uuid::Uuid::new_v4().to_string());
     let mut file = fs::File::create_new(&staged)?;
     let save = (|| {
-        write!(file, "{computer}:{grant}")?;
+        file.write_all(value.as_bytes())?;
         file.sync_all()?;
         drop(file);
         fs::rename(&staged, path)

@@ -19,7 +19,7 @@ mod presence_status;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Operation {
     Run,
-    Pair,
+    Pair(bool),
     Forget,
     Discover(bool),
     Download(bool),
@@ -28,7 +28,7 @@ impl Operation {
     fn command(self) -> &'static str {
         match self {
             Self::Run => "run",
-            Self::Pair => "pair",
+            Self::Pair(_) => "pair",
             Self::Forget => "forget",
             Self::Discover(_) => "check-update",
             Self::Download(_) => "download-update",

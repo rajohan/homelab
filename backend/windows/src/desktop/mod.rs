@@ -536,8 +536,28 @@ impl App {
                 self.state.set_prereleases(enabled).err()
             }
             Action::Connect {} => self.state.connect(Operation::Run, None).err(),
-            Action::Pair { ticket } => {
-                self.state.connect(Operation::Pair, Some(ticket.0)).err()
+            Action::Pair { chat: true, .. } | Action::ChatComputer { .. }
+                if !self.page_ready
+                    || !self.win.visible()
+                    || unsafe { GetForegroundWindow() } != self.win.id.0
+                    || crate::browser::ready_desktop().is_err() =>
+            {
+                Some("Open Homelab on the unlocked PC to set up computer use.")
+            }
+            Action::Pair { ticket, chat } => self
+                .state
+                .connect(Operation::Pair(chat), Some(ticket.0))
+                .err(),
+            Action::ChatComputer { computer, enabled } => {
+                if self.state.computer != Some(computer)
+                    || (enabled && !self.state.can_stop())
+                {
+                    Some("Connect this PC before enabling computer use.")
+                } else {
+                    installation::chat_computer(computer, enabled)
+                        .err()
+                        .map(|_| "Could not save the computer preference on this PC.")
+                }
             }
             Action::Forget {} => self.state.connect(Operation::Forget, None).err(),
             Action::Stop {} => {

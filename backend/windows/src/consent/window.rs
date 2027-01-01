@@ -17,7 +17,14 @@ use windows_sys::Win32::{
         Accessibility::*,
         Controls::{DRAWITEMSTRUCT, SetScrollInfo, SetWindowTheme},
         HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
-        Input::KeyboardAndMouse::EnableWindow,
+        Input::KeyboardAndMouse::{
+            EnableWindow, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey,
+            UnregisterHotKey, VK_PAUSE,
+        },
+        Shell::{
+            NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+            Shell_NotifyIconW,
+        },
         WindowsAndMessaging::*,
     },
 };
@@ -51,8 +58,15 @@ fn paint_canvas(hwnd: HWND, msg: u32, w: usize) {
         }
     }
 }
+const STOP_ICON: u32 = WM_APP + 17;
+thread_local! { static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) }; }
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
     match msg {
+        _ if msg >= 0xc000 && TASKBAR_CREATED.get() == msg => event(Event::Stop),
+        STOP_ICON if matches!(l as u32, WM_LBUTTONUP | WM_RBUTTONUP) => {
+            event(Event::Stop)
+        }
+        WM_HOTKEY if w == usize::from(STOP) => event(Event::Stop),
         WM_CLOSE | WM_ENDSESSION | WM_WTSSESSION_CHANGE => event(Event::Stop),
         WM_QUERYENDSESSION => {
             event(Event::Stop);
@@ -136,6 +150,7 @@ pub(super) struct Window {
     pub hwnd: HWND,
     hook: HWINEVENTHOOK,
     frame: Option<Frame>,
+    stop_icon: Option<NOTIFYICONDATAW>,
 }
 impl Window {
     pub fn new(state: &State) -> Result<Self> {
@@ -178,11 +193,49 @@ impl Window {
                 hwnd,
                 hook: null_mut(),
                 frame: None,
+                stop_icon: None,
             };
-            window.frame = Some(Frame::attach(hwnd, true, false)?);
             if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) == 0 {
                 return Err("Session monitoring unavailable".into());
             }
+            if state.chat_computer.is_some() {
+                // Keep the session and desktop notifications without placing a
+                // dialog over the application Mira needs to interact with.
+                let restart = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
+                if restart == 0 {
+                    return Err("Taskbar session monitoring unavailable.".into());
+                }
+                // Restarting Explorer discards the icon. End control instead
+                // of letting it continue without a local stop.
+                TASKBAR_CREATED.set(restart);
+                let mut tray = NOTIFYICONDATAW {
+                    cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+                    hWnd: hwnd,
+                    uID: 1,
+                    uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+                    uCallbackMessage: STOP_ICON,
+                    hIcon: class.hIcon,
+                    ..Default::default()
+                };
+                let hotkey = RegisterHotKey(
+                    hwnd,
+                    i32::from(STOP),
+                    MOD_ALT | MOD_CONTROL | MOD_NOREPEAT,
+                    u32::from(VK_PAUSE),
+                ) != 0;
+                let tip = wide(if hotkey {
+                    "Mira is using this PC. Click or press Ctrl+Alt+Pause to stop."
+                } else {
+                    "Mira is using this PC. Click to stop."
+                });
+                tray.szTip[..tip.len()].copy_from_slice(&tip);
+                if tray.hIcon.is_null() || Shell_NotifyIconW(NIM_ADD, &tray) == 0 {
+                    return Err("Computer use needs a local stop control.".into());
+                }
+                window.stop_icon = Some(tray);
+                return Ok(window);
+            }
+            window.frame = Some(Frame::attach(hwnd, true, false)?);
             if !state.whole {
                 window.hook = SetWinEventHook(
                     EVENT_OBJECT_DESTROY,
@@ -261,6 +314,10 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         unsafe {
+            if let Some(tray) = self.stop_icon.take() {
+                Shell_NotifyIconW(NIM_DELETE, &tray);
+                UnregisterHotKey(self.hwnd, i32::from(STOP));
+            }
             if !self.hook.is_null() {
                 UnhookWinEvent(self.hook);
             }

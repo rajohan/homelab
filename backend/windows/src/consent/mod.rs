@@ -112,17 +112,25 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
     });
     let (local, actions) = mpsc::channel();
     let fail = local.clone();
-    let mut dialog = LocalDialog::create(
-        windows::Win32::Foundation::HWND(window.hwnd),
-        &crate::installation::data_directory()?.join("WebView2.LocalUI"),
-        move |v| {
-            let _ = local.send(Decision::Local(v));
-        },
-        move || {
-            let _ = fail.send(Decision::Unavailable);
-        },
-    )
-    .ok();
+    let automatic = state.chat_computer.is_some();
+    let mut dialog = if automatic {
+        let target = state.start_chat()?;
+        life.touch()?;
+        life.send(&json!({"method":"consent/selected","params":{"target":target}}))?;
+        None
+    } else {
+        LocalDialog::create(
+            windows::Win32::Foundation::HWND(window.hwnd),
+            &crate::installation::data_directory()?.join("WebView2.LocalUI"),
+            move |v| {
+                let _ = local.send(Decision::Local(v));
+            },
+            move || {
+                let _ = fail.send(Decision::Unavailable);
+            },
+        )
+        .ok()
+    };
     let mut recovery = None;
     let mut presented = false;
     let mut page = Value::Null;
@@ -192,7 +200,7 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
         if failed {
             dialog.take();
         }
-        if dialog.is_none() && recovery.is_none() {
+        if !automatic && dialog.is_none() && recovery.is_none() {
             recovery = Some(Recovery::new(&window, &state)?);
             refresh = true;
         }
@@ -231,8 +239,12 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
         let now = Instant::now();
         if now >= next || refresh {
             state.check()?;
-            let current = state.present();
-            if refresh || current != page {
+            let current = if automatic {
+                Value::Null
+            } else {
+                state.present()
+            };
+            if !automatic && (refresh || current != page) {
                 if let Some(r) = &recovery {
                     r.present(&window, &state, &current)?;
                 } else if let Some(d) = &dialog {

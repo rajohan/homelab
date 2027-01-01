@@ -21,7 +21,6 @@ import {
     Brain,
     GitPullRequest,
     Globe,
-    Monitor,
     Network,
     RotateCcw,
     Settings2,
@@ -67,8 +66,6 @@ import { ChatTranscript } from "./ChatTranscript";
 import { ChatWork } from "./ChatWork";
 import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { ComposerSurface } from "./ComposerSurface";
-import { ComputerAccessDialog } from "./ComputerAccessDialog";
-import { computerAttention } from "./computerAttention";
 import { ComputerControl } from "./ComputerControl";
 import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
@@ -155,7 +152,7 @@ export function ChatPanel({
     const composerFiles = useRef<AttachmentPickerHandle>(null);
     const modelControl = useRef<PopoverControl>(null);
     const [selectingFile, setSelectingFile] = useState(false);
-    const [dialog, setDialog] = useState<"settings" | "computer">();
+    const [editingChat, setEditingChat] = useState(false);
     const request = useRef<{ text: string; id: string } | null>(null);
     const navigate = useNavigate();
     const identity = useIdentityClient();
@@ -408,16 +405,7 @@ export function ChatPanel({
         spoken: callCard,
     });
     const sharing = useComputerAccess(run);
-    const computer = computerAttention(
-        sharing,
-        run?.state === "running" &&
-            !run.cancelRequested &&
-            (latest?.tools ?? []).some(
-                (tool) => tool.tool === "mira_computer_wait" && tool.state === "running"
-            ),
-        () => setDialog("computer")
-    );
-    const failed = cancel.error ?? reactions.error;
+    const failed = cancel.error ?? reactions.error ?? sharing.stop.error;
     const steerable = run?.manual === true && !run.automationId;
     const step = target && run?.activity?.plan?.[target.step.number - 1];
     const canGuide =
@@ -527,7 +515,7 @@ export function ChatPanel({
                 },
             ],
         });
-    const waiting = [...connections, ...failures, ...computer, ...requests.items];
+    const waiting = [...connections, ...failures, ...requests.items];
     const attention = <AttentionSlot items={waiting} preferred={focusRequest} />;
 
     const callBar = !compact && call?.id === id && <CallPanel call={call} />;
@@ -715,11 +703,7 @@ export function ChatPanel({
                                 provider={selectedModel?.provider}
                                 fresh={fresh}
                             />
-                            <ComputerControl
-                                sharing={sharing}
-                                onManage={() => setDialog("computer")}
-                                showPicker={compact && !archived && !asker}
-                            />
+                            <ComputerControl sharing={sharing} />
                         </>
                     }
                 >
@@ -790,13 +774,7 @@ export function ChatPanel({
                                 label: "Chat settings",
                                 icon: Settings2,
                                 disabled: archived,
-                                onSelect: () => setDialog("settings"),
-                            },
-                            {
-                                id: "computer",
-                                label: "Computer access",
-                                icon: Monitor,
-                                onSelect: () => setDialog("computer"),
+                                onSelect: () => setEditingChat(true),
                             },
                             {
                                 id: "memory",
@@ -993,7 +971,7 @@ export function ChatPanel({
                                 if (run) cancel.mutate(run.id);
                             }}
                             onSend={() => send.mutateAsync(undefined)}
-                            onSettings={() => setDialog("settings")}
+                            onSettings={() => setEditingChat(true)}
                             onModel={() => modelControl.current?.open()}
                             onMemory={onMemory}
                             onAssignments={() => selectTab("assignments")}
@@ -1012,22 +990,14 @@ export function ChatPanel({
                         onClose={() => setSelectingFile(false)}
                     />
                 )}
-                {dialog === "computer" && (
-                    <ComputerAccessDialog
-                        key={run?.id ?? "no-run"}
-                        sharing={sharing}
-                        run={run}
-                        onClose={() => setDialog(undefined)}
-                    />
-                )}
-                {!archived && (dialog === "settings" || settingsOpen) && (
+                {!archived && (editingChat || settingsOpen) && (
                     <ChatSettings
                         live={{ voice, display, onDisplayChange: setDisplay }}
                         destination={{ id, version: conversation.version }}
                         settings={stored}
                         choices={choices}
                         onClose={() => {
-                            setDialog(undefined);
+                            setEditingChat(false);
                             if (settingsOpen)
                                 void navigate({
                                     to: "/mira/$conversationId",

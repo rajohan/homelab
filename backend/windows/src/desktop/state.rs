@@ -163,7 +163,7 @@ impl State {
             };
         }
         match self.connection.as_ref().map(|run| run.op) {
-            Some(Operation::Pair) => "Stop pairing",
+            Some(Operation::Pair(_)) => "Stop pairing",
             Some(Operation::Forget) => "Stop unpairing",
             _ if self.busy() => "Stop connection",
             _ => "Connect",
@@ -176,6 +176,7 @@ impl State {
         homelab_browser::wire::desktop::State {
             message: self.current_message().to_owned(),
             computer_id: self.computer,
+            chat_control: self.computer.map(crate::installation::chat_computer),
             busy: self.busy(),
             can_start: self.can_start(),
             can_stop: self.can_stop(),
@@ -212,14 +213,14 @@ impl State {
         if !self.can_start() {
             return Err("Finish or stop the current computer operation first.");
         }
-        if op == Operation::Pair && self.computer.is_some() {
+        if matches!(op, Operation::Pair(_)) && self.computer.is_some() {
             return Err(
                 "Remove the existing local pairing before pairing this PC again.",
             );
         }
         self.message = match op {
             Operation::Run => "Connecting…",
-            Operation::Pair => "Pairing…",
+            Operation::Pair(_) => "Pairing…",
             Operation::Forget => "Removing pairing…",
             _ => return Err("Unknown connection operation."),
         }
@@ -626,11 +627,14 @@ impl State {
                 }
                 let success = matches!(result, Some(Output::Presence)) && !stopped;
                 let message = match op {
-                    Operation::Pair if success => "Paired",
-                    Operation::Pair => {
+                    Operation::Pair(_) if success => "Paired",
+                    Operation::Pair(_) => {
                         "Pairing was not confirmed. Revoke the ticket in Settings before trying again."
                     }
                     Operation::Forget if success => {
+                        if let Some(pc) = self.computer {
+                            let _ = super::installation::chat_computer(pc, false);
+                        }
                         self.computer = None;
                         "Local pairing removed. Revoke the computer in Settings too."
                     }
@@ -642,7 +646,15 @@ impl State {
                     }
                 };
                 self.message = message.into();
-                if op == Operation::Pair && success && !self.closing {
+                if let Operation::Pair(chat) = op
+                    && success
+                    && !self.closing
+                {
+                    if chat && let Some(id) = self.computer {
+                        // Only the local pairing flow can opt in here. A normal
+                        // reconnect never upgrades an existing pairing.
+                        let _ = super::installation::chat_computer(id, true);
+                    }
                     let _ = self.connect(Operation::Run, None);
                 }
             }

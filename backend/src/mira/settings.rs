@@ -109,6 +109,10 @@ fn required_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D:
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Settings {
+    /// A paired Windows PC for direct chat, or "off". The first manual
+    /// message pins the first PC in the operator's list if none is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    computer: Option<String>,
     /// A named flow for this chat, or "off". Omit to follow the specialist's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     flow: Option<String>,
@@ -238,6 +242,14 @@ impl Settings {
         &self.fallback_models
     }
     pub(super) fn value(&self) -> Result<Value, Error> {
+        if let Some(pc) = &self.computer
+            && pc != "off"
+            && !Uuid::try_parse(pc).is_ok_and(|id| id.to_string() == *pc)
+        {
+            return Err(Error::bad(
+                "Choose a paired computer or turn computer use off.",
+            ));
+        }
         if self
             .model
             .as_deref()
@@ -598,6 +610,22 @@ pub(super) async fn call(
                     && old["collaborationModel"] != value["collaborationModel"])
             {
                 value = validate(&mut tx, &q.settings, true).await?;
+            }
+            // Older clients and the model editor may omit the PC. Never
+            // turn an explicit opt-out back into an automatic selection.
+            if value.get("computer").is_none()
+                && let Some(previous) = old.get("computer")
+            {
+                value["computer"] = previous.clone();
+            }
+            if old["computer"] != value["computer"] {
+                crate::companion::change_computer(
+                    &mut tx,
+                    owner,
+                    q.id,
+                    value["computer"].as_str(),
+                )
+                .await?;
             }
             let saved: Fallbacks =
                 serde_json::from_value(old["fallbackModels"].clone()).unwrap_or_default();

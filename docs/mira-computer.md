@@ -30,11 +30,11 @@ Minimizing keeps the app in the system tray. Open Homelab and Settings restore t
 window. Settings opens Connections at Computers, including when Windows started
 Homelab in the tray. Exit shuts down the companion and local controllers. Screen lock/suspend
 stops local access. Chat and automation jobs continue on Main independently of the
-window, network connection and PC power. Screen and input sharing needs separate
-local approval for the current chat.
+window, network connection and PC power. Direct chats can use a selected PC
+when the Windows user has enabled control for that pairing.
 
 Only the dashboard origin can send the fixed, bounded local commands for pairing,
-connection, updates, editor consent and Windows setup. Auth pages and other
+connection, chat control, updates, editor consent and Windows setup. Auth pages and other
 origins receive no bridge authority.
 No shell, filesystem, clipboard, generic host object or computer-input bridge is
 exposed to pages. Foreign document navigation is refused in the embedded view;
@@ -142,10 +142,10 @@ On the PC, run `mira-computer pair https://computer.home.example.test`. Paste th
 
 ## Computer access protocol
 
-A local approval applies to the selected PC in this conversation. Access can
-continue between replies and after the task finishes. Stop sharing in Chat or
-on the PC. Disconnecting the companion, locking the PC or closing the shared
-window ends access. Reconnecting requires new consent.
+Direct chat starts computer use on the first fresh observation. A normal
+message, a status check or a request for input cannot start it. The conversation
+and run must name the same PC. Stopping, ending the run, locking the PC or
+disconnecting ends access. Reconnecting never resumes a stopped run.
 
 If a window is minimized, moves during capture or misses its frame deadline, Windows can return
 `{"unavailable":"window"}`. This releases the previous controls without
@@ -178,32 +178,32 @@ prevent further continuations and remain visible for review; interrupted work is
 not automatically replayed. Reply text, queued guidance and command counts remain
 bounded, including a rolling thirty-two-command limit per minute during assistance.
 
-The server ties each approval to one paired computer and the authorized job or conversation.
-`computers_access_request` requires fresh human MFA and
-the version of the selected pairing. All new sharing requests, including a
-single window for one run, require a connected Windows app that reports the
-same version as the dashboard. The server reports `sharingCompatible` separately
-from connection status and rechecks both before reserving a request. When
-names match, compare the pairing ID shown in Settings with the one in Chat.
-Linux presence does not make a device eligible. A request is only pending consent: the
-installed Windows companion must obtain a separate local approval before accepting
-it. Chat controls and the local consent UI use the same protocol.
+The Windows app saves the local preference against the pairing ID. Only the
+desktop connection to the private computer origin advertises this preference.
+Both the companion and its local controller recheck it. A browser can select
+a PC but cannot enable it. New connections start with control unavailable
+until the PC reports its preference.
 
-The permission captures the current worker lease, computer connection generation,
-view-only/input scope, automation definition and relevant pause-control versions.
-Only one pending/active permission can exist per computer and per run. A local
-consent request expires after one minute. Job-only consent expires within five
-minutes and no later than the job's budget or device credential. Retained consent
-requires the matching Windows release and expires with the device credential;
-the user can stop it sooner from Chat or the local consent window. It cannot be
-used by automations or another conversation, and only one retained permission can
-exist in that conversation. Requests are
-limited to twenty per account per hour, including stopped requests.
+Each chat session requires a manual run, a live worker lease and a connected
+Windows app with the same version as the dashboard. Automation, task and
+delegated runs cannot start a PC session. The first observation reserves
+the selected computer and waits up to twelve seconds for it to report
+readiness. An unanswered reservation expires within a minute. One session
+can run per PC and per job. Its deadline is the earliest of the job budget,
+the device credential expiry and eight hours. The server limits starts to
+120 per owner per hour, including stopped requests.
+
+The separate operator API `computers_access_request` requires fresh MFA,
+the pairing version and an interactive decision on that PC. Explicit
+requests have a separate limit of twenty per owner per hour. They can grant
+viewing or control for one job for up to five minutes or retain permission
+in one conversation until credential expiry. They cannot opt into automatic
+control.
 
 The private machine listener exposes `access/pending`, `access/accept` and
 `access/stop`. Acceptance is single-use and binds an opaque, locally generated
 window selection ID. The executable, PID, window handle and screenshots are not
-part of this protocol. The installed companion must obtain explicit local consent,
+part of this protocol. The companion checks the local pairing preference or interactive decision,
 keep that ID mapped to the immutable host-selected target, retire any previous
 local controller before accepting a new session, and enforce OS
 readiness before opening the native driver. These endpoints alone cannot read
@@ -226,8 +226,8 @@ completion and expired leases prevent that job from issuing any further commands
 Job-only consent ends with it; retained consent remains available to a later live
 manual job in the same conversation. Outstanding commands from an ended job are
 retired without replay. Pairing revocation, archived/deleted conversations and
-changed pause-control versions invalidate both kinds of consent. Resuming a pause requires a new
-human request and new local consent. Stop records durable denial; it does not
+changed pause-control versions invalidate all grants. Resuming a pause
+cannot restore a grant. Stop records a durable denial. It does not
 claim an already dispatched OS action was undone.
 
 ## Local consent controller
@@ -265,8 +265,8 @@ request. A nonce ties each bounded reply to one request. The helper does not
 capture while idle. Closing the window, losing consent or ending the worker
 ends capture.
 
-Its host must show the requested job and view/control scope, obtain explicit local
-consent, resolve one exact native target, and independently check OS readiness.
+The local host verifies the pairing preference for automatic use or presents
+the scope for a one-off invitation. It resolves one native target and checks OS readiness.
 Only an opaque UUID leaves the PC during consent; executable, PID and window
 identity stay local. The controller rejects remote target overrides and freezes
 the locally selected target. View-only mode removes native input tools from the
@@ -293,14 +293,16 @@ Use `cargo xtask windows consent` to build the Rust consent window for Windows x
 The companion launches the installed helper over private pipes. The helper runs
 without elevation on Windows 10 or newer.
 
-The prompt identifies the requesting origin and distinguishes viewing from input
-control. A window request requires a local selection. A display request
-shows the display scope directly. The operator chooses background clicks or
-foreground control for one window. Full display control permits foreground input. Closing, declining or letting the prompt
-expire ends the invitation. The server sends UTC deadlines truncated to milliseconds.
-The device supervisor and the window each check both deadlines. Approval cannot
-extend either deadline. The helper does not itself capture pixels or
-send input, and its pipe accepts only initialization, readiness checks and stop.
+For direct chat the controller checks the local pairing and registers a tray
+stop control before allowing input. Losing the tray on an Explorer restart
+ends the session. The controller also listens for Ctrl+Alt+Pause when the
+shortcut is available. There is no window to move out of the way.
+
+An explicit operator request instead presents the requested scope and a
+window picker for one-window access. The operator can allow foreground
+control or background clicks on the selected window. Closing the prompt
+declines. The server sends UTC deadlines truncated to milliseconds. The
+supervisor and local controller each verify both deadlines.
 
 Only visible, non-elevated windows in the current interactive session are offered.
 The selection pins the canonical local executable, PID, process creation time and
@@ -363,7 +365,7 @@ the worker refuses more work. A new connection invalidates old grants.
 
 ## Companion command transport
 
-The installed Windows CLI connects this command client to local consent and the private server queue. Each new sharing request requires a live manual Chat run and local approval of its scope.
+The device supervisor connects the local controller to the private command queue. A chat grant requires both an active direct run and the local preference for this pairing.
 
 An accepted controller exposes only its access ID, connection generation and opaque target ID. The outbound client claims one command, validates every binding and checks the operation against the approved mode and scope. A command has at most ten seconds, measured conservatively from the start of its claim request. Local consent, OS readiness, one-use observations and the short server permits continue to gate every native operation.
 
@@ -388,7 +390,7 @@ Storage is bounded to one outstanding command per access, eight per account and 
 
 ## Executor visual tools
 
-Manual runs expose `mira_computer_observe` and `mira_computer_input` through the ordinary durable tool receipt router. The committed receipt ID is passed only in trusted service context. Model arguments cannot choose a computer, grant, owner, lease or window, request access or accept local consent. Automated runs cannot use either tool. There is no model-owned shell or general desktop API.
+Manual runs expose `mira_computer_observe` and `mira_computer_input` through the ordinary durable tool receipt router. Only trusted service context supplies the committed receipt ID, owner and run lease. The model cannot choose a different PC, enable control or accept a local prompt. Automated runs cannot use either tool.
 
 A screen read returns a one-use observation ID and validated image with pixel
 dimensions. For a selected window `elementsOnly` can skip capture when its
@@ -406,23 +408,24 @@ unknown delivery must never be replayed automatically.
 
 The executor waits for at most fifteen seconds without holding a transaction open. Cancellation, uncertain delivery, lost consumption, invalid results or receipt-finalization failure stop the exact grant and erase outstanding command content. Final disclosure locks the same account controls and live run, checks the consumed command deadline and current access, and commits receipt success before releasing the result. A human stop that wins that fence discards the image. Repeated call IDs remain blocked across recreated tool routers.
 
-## Chat access controls
+## Chat settings and stop controls
 
-During a running manual request, **Computer access** lets the operator request a
-display layout or one window. The existing human verification flow protects this manual
-request. The paired Windows companion obtains local approval for the chosen scope.
-See [Explicit desktop sharing](#explicit-desktop-sharing) for the available modes.
+**Chat settings → Computer** lists the operator's paired Windows PCs in
+Settings order. The first PC is selected by default, even with several PCs.
+The first direct turn pins that choice to the conversation. Select another
+PC or **Off** there. Changing the choice ends current access. An expired,
+revoked or disconnected PC never redirects an existing chat to another PC.
 
-The model can use `mira_computer_wait` to read its own run's readiness or wait at most 60 seconds while the operator decides. Without a requested permission it only reads. With a requested permission it may send one invitation to the paired PC, which must approve locally. Automations cannot use it. Cancellation ends the wait without recording an uncertain input action. All observation/input commands still enforce the independent server and local authority checks.
+Pair this Windows PC in Settings to enable control during direct chats. On a
+PC paired without control, open Chat settings in the connected Windows app
+and choose **Save and enable control** once. To disable control for the
+whole PC, turn off **Computer use in chat** in Settings → Connections →
+Computers on that PC. A chat's **Off** setting affects only that chat.
 
-While sharing, the chat header and access dialog offer **Stop access** without
-another verification. A pending invitation can be cancelled in the same place.
-The prompt above the composer appears only while selection or local approval
-is pending. Questions and approvals take precedence over it. A failed or stale
-status check preserves the stop control and flags the connection for review.
-Device selections pin the displayed version. Switching runs clears the selection.
-
-The development applications do not connect to an operator PC automatically. Computer access still requires pairing and local consent.
+The same PC is used for calls, quick chat and the full page. Use the stop
+button in Chat, click the Windows tray control or use the registered shortcut
+to end a session. Stopping does not disable the PC for later conversations.
+`mira_computer_wait` reports readiness and never opens a session.
 
 ## Installed Windows composition
 
@@ -441,21 +444,19 @@ the current working directory. Package integrity and authenticated distribution
 remain release requirements; this does not protect against another process that
 can rewrite the same user's installed files.
 
-Each presence generation runs the existing consent loop and then the sequential
-command loop. The device worker polls while connected. A request opens the
-local consent window, which identifies the scope and
-requires **Allow viewing** or **Allow control**. Only successful local consent, server acceptance and current
-readiness permits can start the supervised worker. View-only consent cannot send
-input. Ctrl+C, local Stop, expiry or network loss retire the generation and join
+Each presence generation runs the consent loop and a sequential command
+loop. Only the local controller, server acceptance and current readiness
+permits together can start the supervised worker. Viewing cannot send input.
+Ctrl+C, local Stop, expiry or network loss retire the generation and join
 native cleanup before replacement; uncertain input is never replayed. Unconfirmed
 cleanup is terminal. A temporary command-polling outage may reconnect only after
 confirmed cleanup; failed input/result delivery remains terminal. No PC listener
 or public endpoint is added.
 
-The consent window uses the same packaged dashboard modal as the Windows updater.
-The prompt returns decisions only to the local consent process. Closing the prompt
-or pressing Escape declines a request. Once approved, the compact bar shows the
-current scope and **Stop**. Typing, moving the mouse or switching apps leaves the
+Explicit operator invitations use the packaged dashboard modal. Its response
+goes only to the local controller. Escape declines. After acceptance a compact
+bar shows the scope and **Stop**. In either mode typing, moving the mouse
+or switching apps leaves the
 share open. The worker checks for interference before sending input. When an
 action conflicts, let the operator finish and read the surface again.
 The window also works when the dashboard is closed. If WebView2 cannot start, Windows
@@ -507,8 +508,8 @@ Its menu offers Open Homelab, Settings, the available connection and update acti
 and Exit Homelab. Double-click restores the window.
 Closing the window or choosing Exit stops the connection before exiting.
 Session changes, suspension and resume also stop the connection; reconnecting
-requires the operator to select Connect again. Sharing after reconnecting requires
-new local approval. Optional startup at sign-in uses the installer task
+requires the operator to select Connect again. A new direct run can use the
+saved local preference. Optional startup at sign-in uses the installer task
 below; there is no PC listener or new public route.
 
 The manager owns the companion and its descendants in a Windows Job Object.
@@ -666,7 +667,7 @@ job waits for all descendants, with no kill-on-owner-close policy; ordinary
 connection and download workers retain their existing kill-on-close protection.
 The per-user installer keeps pairing, sign-in and preferences. After successful
 setup, the app reopens the installed version and restores the previous connection
-state. An interrupted computer-use session needs fresh approval. If setup reports
+state. An interrupted PC session never resumes. If setup reports
 a clean failure, the old app can reconnect after reacquiring its installation
 lease. An unconfirmed installer outcome blocks new work until Homelab is reopened.
 
@@ -714,13 +715,12 @@ worker's Windows process job; Stop aborts a pending capture and cleanup waits fo
 its exit. View-only policy and the adapter both refuse input.
 
 A failed observation retires the current grant. After confirmed native cleanup,
-the paired companion reconnects before accepting a new request and local selection.
+the paired companion reconnects before accepting another run.
 The new connection invalidates the old grant even if its best-effort stop message
 was lost; it never resumes old consent or replays the failed read.
-Unconfirmed cleanup and interrupted input remain terminal. A later manual Chat
-request can ask for fresh consent after an earlier run's grant ends. A decline or Stop in the current run suppresses another automatic invitation for that run. Accepted follow-up messages update the preferred computer for a new invitation. Existing retained consent keeps its original device and scope.
-For applications that launch a separate game window, select the new window or
-explicitly share all displays. Continued assistance requires a successful observation during the current run.
+Unconfirmed cleanup and interrupted input remain terminal. Stop and expiry
+block another automatic start in the same run. A new PC or a follow-up
+message from a different device cannot switch the chat's selected PC.
 
 Control mode uses the same WGC-only image path and the unmodified SDK's public
 `ClickPosition.Element` interface. The private worker accepts only tokens from its
@@ -740,32 +740,16 @@ The capture helper requires Windows 10 version 2004 or later for cursor-free cap
 Microsoft API references: [CreateForWindow](https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow)
 and [CreateFreeThreaded](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframepool.createfreethreaded).
 
-## Explicit desktop sharing
+## Desktop control
 
-Ask Mira to show you where to click or to work in a particular app. Mira can
-request one window for that app or all displays for desktop work. **View only**
-allows pointers and highlights. **Control** also allows input. The paired
-Windows app routes the invitation to its own device. From a web chat with one connected Windows PC, the invitation
-goes to that PC. An ambiguous or unavailable device leaves the choice in
-**Computer access**. No routine chat message starts sharing.
+Ask Mira to show where to click or work in an app. The selected PC shares
+all displays for the job. Visible apps and notifications can appear in
+observations. Mira can point, click, scroll and type. Camera and screen
+sharing in a call are independent of PC control. They do not enable it.
 
-To choose the scope yourself during a reply, open **Computer access** in the
-conversation menu or use the monitor icon in quick chat or a call. Select
-**One window** or **All displays** and **View only** or **Control**. Turn off
-**Keep sharing between replies** for this reply only (up to five minutes).
-Select **Request access**. Approval always happens on the Windows PC.
-
-For one window, pick it on the PC. Background control works with supported
-labelled buttons while you use another app. Typing needs foreground control.
-For all displays, check the layout before allowing access. Mira can see visible
-apps and notifications on those displays. Sharing video in a call gives no
-permission to control Windows.
-
-By default access stays available between manual replies in this chat. Use
-**Stop access** in the chat header or on the PC at any time. A declined, expired or stopped request blocks
-another automatic invitation during that run. A later manual request can
-start a new invitation with fresh local consent. Locking the PC, disconnecting, or changing
-the monitor layout ends access.
+A manual window grant supports background clicks on accessible buttons.
+Typing requires a focused control. Changing the display layout, disconnecting
+or locking Windows ends desktop control.
 
 During an active session, address the PC explicitly for a single page key.
 For example, type or say “Press Page Down on my PC” or “På PC-en, trykk

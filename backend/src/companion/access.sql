@@ -1,4 +1,4 @@
-SELECT g.id,g.owner,g.computer_id AS "computerId",g.run_id AS "runId",r.conversation_id AS "conversationId",g.keep_open AS "keepOpen",g.mode,g.scope,g.state,
+SELECT g.id,g.owner,g.computer_id AS "computerId",g.run_id AS "runId",r.conversation_id AS "conversationId",g.keep_open AS "keepOpen",g.mode,g.scope,g.state,g.automatic,
             g.connection_id AS "connectionId",g.target_id AS "targetId",g.run_lease AS "runLease",g.expires_at AS "expiresAt",
             least(g.expires_at,g.created_at+interval '1 minute') AS "consentExpiresAt",
             (g.expires_at<=clock_timestamp() OR (g.state='pending' AND g.created_at<=clock_timestamp()-interval '1 minute')) AS expired,
@@ -8,6 +8,9 @@ SELECT g.id,g.owner,g.computer_id AS "computerId",g.run_id AS "runId",r.conversa
                  AND r.lease_expires_at>clock_timestamp() AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp())))
              AND c.state='paired' AND c.platform='win32' AND c.version=g.computer_version AND c.connection_id=g.connection_id
              AND c.expires_at>clock_timestamp() AND c.connection_expires_at>clock_timestamp()
+             AND (NOT g.automatic OR (c.chat_control AND r.manual AND r.task_id IS NULL
+                 AND r.automation_id IS NULL AND r.ceiling_conversation_id IS NULL AND v.parent_run_id IS NULL
+                 AND r.settings->>'computer'=g.computer_id::text AND v.settings->>'computer'=g.computer_id::text))
              AND ((g.keep_open AND r.manual AND r.automation_id IS NULL) OR
                 (NOT g.keep_open AND r.state='running' AND NOT r.cancel_requested AND r.lease_token=g.run_lease
                  AND r.lease_expires_at>clock_timestamp() AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp())))

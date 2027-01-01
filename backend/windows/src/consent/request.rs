@@ -14,6 +14,7 @@ use std::{collections::HashSet, time::Instant};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Incoming {
+    chat_computer: Option<uuid::Uuid>,
     id: String,
     run_id: String,
     origin: String,
@@ -24,6 +25,7 @@ struct Incoming {
     scope: String,
 }
 pub(super) struct State {
+    pub chat_computer: Option<uuid::Uuid>,
     pub origin: String,
     pub control: bool,
     pub whole: bool,
@@ -72,14 +74,25 @@ impl State {
         {
             return Err("Invalid consent scope".into());
         }
+        if let Some(computer) = input.chat_computer
+            && (input.mode != "control"
+                || input.scope != "displays"
+                || input.keep_open
+                || input.origin != "https://computer.home.rajohan.no"
+                || !crate::installation::chat_computer(computer))
+        {
+            return Err("This pairing is not enabled for direct chat.".into());
+        }
         let deadlines = deadlines::verify(
             &input.consent_expires_at,
             &input.expires_at,
             input.keep_open,
+            input.chat_computer.is_some(),
         )?;
         let desktop = ready_desktop()?;
         let layout = Layout::current()?;
         Ok(Self {
+            chat_computer: input.chat_computer,
             origin: input.origin,
             control: input.mode == "control",
             whole: input.scope != "window",
@@ -107,6 +120,9 @@ impl State {
         if now >= self.session_deadline
             || (!self.active && now >= self.consent_deadline)
             || ready_desktop()? != self.desktop
+            || self
+                .chat_computer
+                .is_some_and(|id| !crate::installation::chat_computer(id))
         {
             return Err("Local desktop changed or expired".into());
         }
@@ -139,6 +155,7 @@ impl State {
         };
         let background = *answer == "background";
         if self.active
+            || self.chat_computer.is_some()
             || !matches!(*answer, "yes" | "no" | "background")
             || background && (self.whole || !self.control)
             || self.control && !self.displays && *answer == "no"
@@ -173,6 +190,14 @@ impl State {
         };
         self.active = true;
         Ok(Some(target))
+    }
+    pub fn start_chat(&mut self) -> Result<Value> {
+        if self.active || self.chat_computer.is_none() {
+            return Err("No PC selected for chat.".into());
+        }
+        self.check()?;
+        self.active = true;
+        Ok(json!({"scope":"displays","layout":self.layout.id,"delivery":"foreground"}))
     }
     fn display_label(&self) -> String {
         if self.displays {

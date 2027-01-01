@@ -26,7 +26,8 @@ export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }
     const expired = useExpired(Date.parse(ticket?.expiresAt ?? ""));
     const queryClient = useQueryClient();
     const localPair = useMutation({
-        mutationFn: (token: string) => requestDesktop({ action: "pair", ticket: token }),
+        mutationFn: (token: string) =>
+            requestDesktop({ action: "pair", ticket: token, chat: true }),
         onSuccess: (value) => {
             queryClient.setQueryData(["mira", "desktop"], value);
             onClose();
@@ -67,8 +68,9 @@ export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }
                         Single use · Expires <Timestamp value={ticket.expiresAt} />
                     </p>
                     <p className="text-sm text-primary-300">
-                        Pairing connects this computer to your account. Screen and input
-                        access require a separate permission.
+                        {canPairHere
+                            ? "Pairing lets Mira see all displays and control this PC during direct chat tasks. Stop from Chat or the Windows tray."
+                            : "Use Chat settings in the Windows app to allow computer use on an existing pairing."}
                     </p>
                     <ActionGroup>
                         <Button

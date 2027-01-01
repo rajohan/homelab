@@ -29,6 +29,8 @@ struct Request {
     scope: String,
     #[serde(default)]
     keep_open: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    automatic: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     consent_expires_at: Option<String>,
 }
@@ -76,6 +78,9 @@ impl Grant<'_> {
         json!({"accessId":self.request.id,"connectionId":self.device.connection,"targetId":self.target})
     }
     async fn check(&self, surface: &Rpc) -> Result<Instant> {
+        if self.request.automatic && !self.device.chat_control() {
+            return Err(Failure::Rejected);
+        }
         let started = Instant::now();
         let expiry = self.deadline.min(started + Duration::from_secs(5));
         let checked = async {
@@ -235,6 +240,7 @@ async fn review(
             .ok_or(Failure::Rejected)?,
         &request.expires_at,
         request.keep_open,
+        request.automatic,
     )
     .map_err(|_| Failure::Rejected)?;
     let deadline = Instant::from_std(times.session);
@@ -289,7 +295,13 @@ async fn review(
                 Some(event) if event.id.is_none() && event.method == "consent/stopped" && event.params == json!({}) => Ok(()),
                 _ => Err(Failure::InvalidReceipt),
             },
-            result = timeout_at(deadline, active) => result.unwrap_or(Ok(())),
+            // A run may have just ended while a permit check was pending.
+            // A refusal ends the session. Unknown dispatch outcomes return
+            // InvalidReceipt and must retire the connection as well.
+            result = timeout_at(deadline, active) => match result {
+                Ok(Err(Failure::Rejected)) | Err(_) => Ok(()),
+                Ok(outcome) => outcome,
+            },
         }
     };
     let result = tokio::select! {
@@ -308,7 +320,8 @@ pub(super) async fn run(
     let mut seen = HashSet::new();
     loop {
         let started = Instant::now();
-        let generation = json!({"connectionId":device.connection});
+        let generation =
+            json!({"connectionId":device.connection,"chatControl":device.chat_control()});
         let pending = tokio::select! {
             biased;
             _ = cancelled(&mut stop) => return Ok(()),
@@ -327,6 +340,10 @@ pub(super) async fn run(
         if let Some(request) = request {
             if request.computer_id != device.id
                 || request.state != "pending"
+                || (request.automatic
+                    && (request.keep_open
+                        || request.mode != "control"
+                        || request.scope != "displays"))
                 || !matches!(request.mode.as_str(), "view" | "control")
                 || !matches!(request.scope.as_str(), "window" | "desktop" | "displays")
             {
@@ -337,7 +354,11 @@ pub(super) async fn run(
                     return Err(Failure::Rejected);
                 }
                 seen.insert(request.id);
-                let reviewed = review(&device, &request, &mut stop).await;
+                let reviewed = if request.automatic && !device.chat_control() {
+                    Ok(())
+                } else {
+                    review(&device, &request, &mut stop).await
+                };
                 // Consent is always retired locally first. A missing remote acknowledgement
                 // cannot reopen a target or repeat a command.
                 let _ = timeout(

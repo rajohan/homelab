@@ -219,6 +219,7 @@ export type Nullable_Event = {
     version: number;
 } | null;
 export type ArrayOf_Access = {
+    automatic?: true;
     computerId: string;
     expiresAt: string;
     id: string;
@@ -296,6 +297,7 @@ export type Change =
       };
 export type Nullable_Uuid = string | null;
 export type ArrayOf_Computer = {
+    chatControl: boolean;
     companionVersion: string | null;
     connected: boolean;
     expiresAt: string;
@@ -1019,11 +1021,6 @@ export type ReadResult =
     | {
           unavailable: "window";
       };
-export type Mode1 = "view" | "control";
-/**
- * New invitations can target one window or the complete display layout.
- */
-export type InviteScope = "window" | "displays";
 export type Status1 =
     | {
           mode: "view" | "control";
@@ -4287,6 +4284,7 @@ export interface Request1 {
     scope?: Scope1 | null;
 }
 export interface Access1 {
+    automatic?: true;
     computerId: string;
     expiresAt: string;
     id: string;
@@ -4844,6 +4842,11 @@ export interface Settings {
      */
     collaborationModel?: string | null;
     /**
+     * A paired Windows PC for direct chat, or "off". The first manual
+     * message pins the first PC in the operator's list if none is set.
+     */
+    computer?: string | null;
+    /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
      */
@@ -5051,6 +5054,11 @@ export interface Schedules {
              */
             collaborationModel?: string | null;
             /**
+             * A paired Windows PC for direct chat, or "off". The first manual
+             * message pins the first PC in the operator's list if none is set.
+             */
+            computer?: string | null;
+            /**
              * The share of the model's context window, in percent, at which the conversation is
              * compacted. Leave out for the default: each provider compacts at its own threshold.
              */
@@ -5210,6 +5218,11 @@ export interface Settings1 {
      * A second named model for this work. Omit for ordinary single-model execution.
      */
     collaborationModel?: string | null;
+    /**
+     * A paired Windows PC for direct chat, or "off". The first manual
+     * message pins the first PC in the operator's list if none is set.
+     */
+    computer?: string | null;
     /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
@@ -5382,6 +5395,11 @@ export interface Settings2 {
      * A second named model for this work. Omit for ordinary single-model execution.
      */
     collaborationModel?: string | null;
+    /**
+     * A paired Windows PC for direct chat, or "off". The first manual
+     * message pins the first PC in the operator's list if none is set.
+     */
+    computer?: string | null;
     /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
@@ -6223,8 +6241,6 @@ export interface Observe {
     watchSeconds?: number | null;
 }
 export interface Wait1 {
-    requestMode?: Mode1 | null;
-    requestScope?: InviteScope | null;
     waitSeconds?: number | null;
 }
 export interface Change1 {
@@ -6517,6 +6533,11 @@ export interface Transcript {
              * A second named model for this work. Omit for ordinary single-model execution.
              */
             collaborationModel?: string | null;
+            /**
+             * A paired Windows PC for direct chat, or "off". The first manual
+             * message pins the first PC in the operator's list if none is set.
+             */
+            computer?: string | null;
             /**
              * The share of the model's context window, in percent, at which the conversation is
              * compacted. Leave out for the default: each provider compacts at its own threshold.
@@ -9045,6 +9066,11 @@ export interface Settings3 {
      */
     collaborationModel?: string | null;
     /**
+     * A paired Windows PC for direct chat, or "off". The first manual
+     * message pins the first PC in the operator's list if none is set.
+     */
+    computer?: string | null;
+    /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
      */
@@ -9152,6 +9178,11 @@ export interface Settings4 {
      * A second named model for this work. Omit for ordinary single-model execution.
      */
     collaborationModel?: string | null;
+    /**
+     * A paired Windows PC for direct chat, or "off". The first manual
+     * message pins the first PC in the operator's list if none is set.
+     */
+    computer?: string | null;
     /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
@@ -9263,6 +9294,11 @@ export interface Settings5 {
      * A second named model for this work. Omit for ordinary single-model execution.
      */
     collaborationModel?: string | null;
+    /**
+     * A paired Windows PC for direct chat, or "off". The first manual
+     * message pins the first PC in the operator's list if none is set.
+     */
+    computer?: string | null;
     /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
@@ -10764,6 +10800,7 @@ export interface Releases {
         [k: string]: unknown;
     }[];
     computers: {
+        chatControl: boolean;
         companionVersion: string | null;
         connected: boolean;
         expiresAt: string;
@@ -12523,6 +12560,11 @@ export interface Edit2 {
          */
         collaborationModel?: string | null;
         /**
+         * A paired Windows PC for direct chat, or "off". The first manual
+         * message pins the first PC in the operator's list if none is set.
+         */
+        computer?: string | null;
+        /**
          * The share of the model's context window, in percent, at which the conversation is
          * compacted. Leave out for the default: each provider compacts at its own threshold.
          */
@@ -12714,6 +12756,11 @@ export interface Update4 {
          */
         collaborationModel?: string | null;
         /**
+         * A paired Windows PC for direct chat, or "off". The first manual
+         * message pins the first PC in the operator's list if none is set.
+         */
+        computer?: string | null;
+        /**
          * The share of the model's context window, in percent, at which the conversation is
          * compacted. Leave out for the default: each provider compacts at its own threshold.
          */
@@ -12789,6 +12836,11 @@ export const taskFields = {
             collaborationModel: {
                 description:
                     "A second named model for this work. Omit for ordinary single-model execution.",
+                type: ["string", "null"],
+            },
+            computer: {
+                description:
+                    'A paired Windows PC for direct chat, or "off". The first manual\nmessage pins the first PC in the operator\'s list if none is set.',
                 type: ["string", "null"],
             },
             contextLimit: {

@@ -1,9 +1,9 @@
-//! Manual chat may invite local consent. Only the paired Windows app supplies the target and grants access.
+//! A direct chat addresses one pinned PC. Only that PC can start its local supervisor.
 use super::{
     Empty,
     actions::Operation,
     commands, consent, device,
-    operator::{self, InviteScope, Mode, Request},
+    operator::{self, Request},
 };
 use crate::{Error, mira::authority::RunPrincipal};
 use schemars::JsonSchema;
@@ -16,8 +16,6 @@ use uuid::Uuid;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Wait {
-    request_mode: Option<Mode>,
-    request_scope: Option<InviteScope>,
     #[schemars(range(max = 60))]
     wait_seconds: Option<u8>,
 }
@@ -64,15 +62,18 @@ async fn current_run(
     db: &mut PgConnection,
     who: &RunPrincipal,
 ) -> Result<Option<String>, Error> {
-    sqlx::query_scalar("SELECT r.source_computer FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+    sqlx::query_scalar("SELECT r.settings->>'computer' FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
         WHERE r.id=$1 AND r.lease_token=$2 AND r.owner=$3 AND c.id=$4 AND r.manual AND r.automation_id IS NULL AND r.task_id IS NULL
+        AND r.ceiling_conversation_id IS NULL AND c.parent_run_id IS NULL
+        AND r.settings->>'computer' IS NOT DISTINCT FROM c.settings->>'computer'
         AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
         AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp())
         AND NOT EXISTS(SELECT FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled) FOR SHARE OF r")
         .bind(who.id()).bind(who.lease()).bind(who.owner()).bind(who.chat()).fetch_optional(db).await?.ok_or_else(inactive)
 }
 async fn access(db: &mut PgConnection, who: &RunPrincipal) -> Result<Access, Error> {
-    let last=sqlx::query("SELECT g.id,g.run_id=$1 OR g.stopped_at>=active.started_at AS final_decision FROM mira_computer_access g
+    let last=sqlx::query("SELECT g.id,g.run_id=$1 OR g.stopped_at>=active.started_at AS final_decision,
+        (active.settings->>'computer' IS NULL OR active.settings->>'computer'=g.computer_id::text) AS selected FROM mira_computer_access g
         JOIN mira_runs origin ON origin.id=g.run_id AND origin.owner=g.owner JOIN mira_runs active ON active.id=$1 AND active.owner=g.owner
         WHERE g.owner=$2 AND (g.run_id=active.id OR (g.keep_open AND origin.conversation_id=active.conversation_id))
         ORDER BY g.created_at DESC,g.id DESC LIMIT 1").bind(who.id()).bind(who.owner()).fetch_optional(&mut *db).await?;
@@ -84,6 +85,9 @@ async fn access(db: &mut PgConnection, who: &RunPrincipal) -> Result<Access, Err
             && (row.get::<bool, _>("keepOpen")
                 || row.get::<Uuid, _>("runLease") == who.lease())
         {
+            if !last.get::<bool, _>("selected") {
+                return Ok(Access::Stopped);
+            }
             return Ok(if row.get::<&str, _>("state") == "active" {
                 Access::Active(row)
             } else {
@@ -94,79 +98,131 @@ async fn access(db: &mut PgConnection, who: &RunPrincipal) -> Result<Access, Err
             return Ok(Access::Stopped);
         }
     }
-    let connected=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_computers WHERE owner=$1 AND platform='win32' AND state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp())")
-        .bind(who.owner()).fetch_one(db).await?;
-    Ok(if connected {
-        Access::Waiting
-    } else {
-        Access::Offline
-    })
+    Ok(Access::Waiting)
 }
-async fn status(
-    pool: &PgPool,
-    who: &RunPrincipal,
-    invite: Option<(Mode, InviteScope)>,
-) -> Result<Access, Error> {
+
+async fn status(pool: &PgPool, who: &RunPrincipal, start: bool) -> Result<Access, Error> {
     let mut tx = pool.begin().await?;
-    if invite.is_some() {
+    if start {
         device::lock_owner(&mut tx, who.owner()).await?;
     }
-    let origin = current_run(&mut tx, who).await?;
+    let target = current_run(&mut tx, who).await?;
     let mut state = access(&mut tx, who).await?;
-    if let Some((mode, scope)) = invite
-        && matches!(state, Access::Waiting)
-    {
-        let routing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=$1 AND owner=$2 AND state='sending'
-          AND lease_token=$3 AND source_computer IS DISTINCT FROM $4::text)").bind(who.id()).bind(who.owner()).bind(who.lease()).bind(&origin).fetch_one(&mut *tx).await?;
-        if routing {
-            return Err(Error::conflict(
-                "The latest message is still being delivered. Wait before requesting computer access.",
-            ));
+    if matches!(state, Access::Waiting) {
+        let Some(id) = target.as_deref().and_then(|s| Uuid::try_parse(s).ok()) else {
+            return Ok(if target.as_deref() == Some("off") {
+                Access::Stopped
+            } else {
+                Access::Choose
+            });
+        };
+        let pc=sqlx::query("SELECT version,platform,companion_version,chat_control,
+            (connection_expires_at>clock_timestamp()) IS TRUE AS connected FROM mira_computers
+            WHERE owner=$1 AND id=$2 AND state='paired' AND expires_at>clock_timestamp() AND platform='win32'")
+            .bind(who.owner()).bind(id).fetch_optional(&mut *tx).await?;
+        let Some(pc) = pc else {
+            return Ok(Access::Choose);
+        };
+        if !pc.get::<bool, _>("connected") {
+            return Ok(Access::Offline);
         }
-        let choices=sqlx::query("SELECT id,version,platform,companion_version FROM mira_computers
-            WHERE owner=$1 AND platform='win32' AND state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp() AND ($2::text IS NULL OR id::text=$2)
-            ORDER BY id LIMIT 2 FOR UPDATE").bind(who.owner()).bind(origin).fetch_all(&mut *tx).await?;
-        if let [pc] = choices.as_slice()
-            && super::sharing_compatible(pc)?
-        {
-            let request =
-                Request::invite(pc.get("id"), pc.get("version"), who.id(), mode, scope);
+        if start {
+            if !super::sharing_compatible(&pc)? {
+                return Err(Error::precondition(
+                    "Update the selected Windows app to the dashboard version first.",
+                ));
+            }
+            if !pc.get::<bool, _>("chat_control") {
+                return Err(Error::precondition(
+                    "In the selected Windows app, save the PC in Chat settings once to enable computer use.",
+                ));
+            }
+            let steering:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=$1 AND owner=$2 AND state IN ('pending','sending'))")
+                .bind(who.id()).bind(who.owner()).fetch_one(&mut *tx).await?;
+            if steering {
+                return Err(Error::conflict(
+                    "Read the latest operator message before starting computer use.",
+                ));
+            }
             let request = operator::reserve(
                 &mut tx,
                 who.owner(),
                 &format!("mira:{}", who.id()),
-                request,
+                Request::chat(id, pc.get("version"), who.id()),
+                true,
             )
             .await?;
             state = Access::Pending(serde_json::from_value(request["id"].clone())?);
-        } else {
-            state = Access::Choose;
         }
     }
     tx.commit().await?;
     Ok(state)
 }
 
+// Only the first fresh observation can start a session. Input, comparisons,
+// status polling and resumed watches never reopen a stopped session.
+async fn start_observation(pool: &PgPool, who: &RunPrincipal) -> Result<(), Error> {
+    let until = Instant::now() + Duration::from_secs(12);
+    let mut state = status(pool, who, true).await?;
+    if let Access::Pending(pending) = state {
+        let mut wake = super::wake::Wake::listen(pool).await;
+        while matches!(state, Access::Pending(_)) && Instant::now() < until {
+            wake.wait(
+                pending,
+                until.min(Instant::now() + Duration::from_millis(300)),
+            )
+            .await;
+            state = status(pool, who, false).await?;
+        }
+        if matches!(state, Access::Pending(_)) {
+            let mut tx = pool.begin().await?;
+            device::lock_owner(&mut tx, who.owner()).await?;
+            if let Some(row) = consent::read(&mut tx, who.owner(), pending).await?
+                && row.get::<bool, _>("automatic")
+                && row.get::<Uuid, _>("runId") == who.id()
+            {
+                consent::stop(
+                    &mut tx,
+                    who.owner(),
+                    pending,
+                    None,
+                    &format!("mira:{}", who.id()),
+                )
+                .await?;
+            }
+            tx.commit().await?;
+        }
+    }
+    match state {
+        Access::Active(_) => Ok(()),
+        Access::Choose => Err(Error::precondition(
+            "Choose a paired Windows PC in Chat settings.",
+        )),
+        Access::Offline => Err(Error::precondition(
+            "The PC selected for this chat is offline. Open Homelab on that PC.",
+        )),
+        Access::Stopped => Err(Error::precondition(
+            "Computer use is off or stopped. Do not try again in this run.",
+        )),
+        _ => Err(Error::precondition(
+            "The selected PC did not start computer use. Check that the Windows session is unlocked.",
+        )),
+    }
+}
+
 async fn wait(pool: &PgPool, who: &RunPrincipal, options: Wait) -> Result<Value, Error> {
-    let seconds = options.wait_seconds.unwrap_or(60);
+    let seconds = options.wait_seconds.unwrap_or(0);
     if seconds > 60 {
         return Err(Error::bad("Wait time exceeds one minute."));
     }
     let until = Instant::now() + Duration::from_secs(seconds.into());
-    let mut invite = match (options.request_mode, options.request_scope) {
-        (Some(mode), scope) => Some((mode, scope.unwrap_or(InviteScope::Displays))),
-        (None, None) => None,
-        (None, Some(_)) => {
-            return Err(Error::bad("A sharing scope needs a request mode."));
-        }
-    };
     let mut wake = if seconds > 0 {
         Some(super::wake::Wake::listen(pool).await)
     } else {
         None
     };
     loop {
-        let access = status(pool, who, invite.take()).await?;
+        let access = status(pool, who, false).await?;
         if Instant::now() >= until {
             return Ok(json!(access.summary()?));
         }
@@ -341,6 +397,11 @@ async fn command(
     rid: Uuid,
     action: Operation,
 ) -> Result<Value, Error> {
+    if let Operation::Observe(options) = &action
+        && options.changes_since.is_none()
+    {
+        start_observation(pool, who).await?;
+    }
     let mut wake = super::wake::Wake::listen(pool).await;
     let grant = enqueue(pool, who, rid, &action).await?;
     loop {
@@ -367,7 +428,7 @@ pub(crate) async fn watching(
             AND NOT EXISTS(SELECT FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id WHERE i.owner=r.owner AND i.conversation_id=r.conversation_id
                 AND i.state IN ('pending','sending') AND jsonb_array_length(m.attachment_ids)>0)")
         .bind(who.id()).bind(who.owner()).bind(who.lease()).fetch_optional(pool).await?;
-    if eligible.is_none() || !matches!(status(pool, who, None).await?, Access::Active(_))
+    if eligible.is_none() || !matches!(status(pool, who, false).await?, Access::Active(_))
     {
         return Ok(None);
     }

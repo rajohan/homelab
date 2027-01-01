@@ -265,9 +265,18 @@ export type DesktopRequest =
       }
     | {
           action: "pair";
+          chat?: boolean;
           id: string;
           protocol: 1;
           ticket: string;
+          type: "mira-desktop";
+      }
+    | {
+          action: "chatComputer";
+          computer: string;
+          enabled: boolean;
+          id: string;
+          protocol: 1;
           type: "mira-desktop";
       }
     | {
@@ -1858,6 +1867,7 @@ export interface Reply {
         canStart: boolean;
         canStop: boolean;
         canUpdate: boolean;
+        chatControl?: boolean;
         computerId: string | null;
         includePrereleases?: boolean;
         message: string;

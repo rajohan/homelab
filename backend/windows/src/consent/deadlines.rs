@@ -11,6 +11,7 @@ pub(super) fn verify(
     selection: &str,
     session: &str,
     keep_open: bool,
+    automatic: bool,
 ) -> Result<Deadlines, &'static str> {
     let clock = Instant::now();
     let utc = chrono::DateTime::<Utc>::from(SystemTime::now());
@@ -29,7 +30,8 @@ pub(super) fn verify(
     if selection.is_zero()
         || selection > Duration::from_secs(60)
         || selection > session
-        || (!keep_open && session > Duration::from_secs(300))
+        || (automatic && (keep_open || session > Duration::from_secs(8 * 3600)))
+        || (!automatic && !keep_open && session > Duration::from_secs(300))
     {
         return Err("Invalid consent lifetime.");
     }
