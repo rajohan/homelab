@@ -1,7 +1,8 @@
 //! Foreground gestures for an authorized window or display layout.
 //!
-//! Each gesture is planned completely, rechecked against the state its frame was captured
-//! with, and then injected by one `SendInput` call that includes every release.
+//! A single gesture includes its releases in one call. Timed sequences also
+//! check focus and cancellation while Windows holds keys between calls.
+pub(super) mod playback;
 use super::super::{
     identity::{self, Identity},
     layout::{Layout, Rect, visible_window},
@@ -240,6 +241,7 @@ enum Key {
 #[derive(Clone, Copy)]
 enum Event {
     Move(i32, i32),
+    Relative(i32, i32),
     Wheel { delta: i32, horizontal: bool },
     Down(Key),
     Up(Key),
@@ -259,6 +261,9 @@ impl Event {
             },
         };
         let (key, up) = match self {
+            Self::Relative(x, y) => {
+                return mouse(x, y, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_MOVE_NOCOALESCE);
+            }
             Self::Move(x, y) => {
                 return mouse(
                     x,
@@ -546,7 +551,7 @@ fn release(sent: &[Event]) -> bool {
         match *event {
             Event::Down(key) => held.push(key),
             Event::Up(key) => held.retain(|h| *h != key),
-            Event::Move(..) | Event::Wheel { .. } => {}
+            Event::Move(..) | Event::Relative(..) | Event::Wheel { .. } => {}
         }
     }
     let mut batch: Vec<_> = held
@@ -604,13 +609,27 @@ pub(super) fn perform(
     else {
         return Ok(Effect::Refused);
     };
-    let batch: Vec<_> = events.iter().map(|e| e.native()).collect();
-    if !authorize(&targets)? {
+    dispatch(&events, &aim, stamp, || authorize(&targets), || true, None)
+}
+
+fn dispatch(
+    events: &[Event],
+    aim: &Aim,
+    stamp: &Stamp,
+    authorize: impl FnOnce() -> Result<bool>,
+    active: impl FnOnce() -> bool,
+    tick: Option<&mut u32>,
+) -> Result<Effect> {
+    let mut batch: Vec<_> = events.iter().map(|e| e.native()).collect();
+    if !authorize()? {
         return Ok(Effect::Refused);
     }
     // Slowest check first, so operator activity is read last before injection.
-    if !(stamp.current() && aim.holds(stamp) && stamp.quiet()) {
+    if !(stamp.current() && aim.holds(stamp) && active() && stamp.quiet()) {
         return Ok(Effect::Refused);
+    }
+    if let Some(tick) = tick {
+        *tick = playback::timestamp(&mut batch);
     }
     let sent = inject(&batch);
     Ok(if sent == 0 {

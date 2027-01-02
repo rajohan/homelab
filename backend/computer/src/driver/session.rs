@@ -257,7 +257,10 @@ impl Session {
     ) -> Result<Value> {
         let observation = self.observed.take();
         let elements_only = params == json!({"elementsOnly":true});
-        if method == "observe" && (elements_only || params == json!({})) {
+        let compact = params == json!({"compact":true})
+            && self.grant.background()
+            && matches!(&self.grant, Grant::Window(w) if w.edit_fields);
+        if method == "observe" && (elements_only || compact || params == json!({})) {
             // Taken before the read, so changes during it also invalidate input.
             let bound = if self.grant.control() {
                 self.binding()
@@ -273,7 +276,13 @@ impl Session {
                     let observed = if before.minimized {
                         Ok(None)
                     } else {
-                        self.window(w, &mut helper, fast, stop)
+                        self.window(
+                            w,
+                            &mut helper,
+                            fast,
+                            compact || (elements_only && w.edit_fields),
+                            stop,
+                        )
                     };
                     let now = self.shape(w)?;
                     // A moving target never yields pixels or input handles.
@@ -635,6 +644,7 @@ impl Session {
         w: &Window,
         helper: &mut Option<capture::Helper>,
         fast: Option<&Binding>,
+        compact: bool,
         stop: &Arc<AtomicBool>,
     ) -> Result<Option<Observation>> {
         let (tree, frame) = if let Some(bound) = fast {
@@ -651,13 +661,13 @@ impl Session {
                 }));
             }
             let frame = capture::Helper::ensure(helper, w)?
-                .begin(stop)
+                .begin(stop, compact)
                 .and_then(|pending| pending.finish(stop));
             (tree, frame)
         } else {
             // Start this specific frame before reading accessibility, even
             // when the helper is already warm. Never prefetch the next one.
-            let pending = capture::Helper::ensure(helper, w)?.begin(stop)?;
+            let pending = capture::Helper::ensure(helper, w)?.begin(stop, compact)?;
             let tree = self.tree(w, stop)?;
             (tree, pending.finish(stop))
         };
@@ -668,7 +678,7 @@ impl Session {
             snapshot: tree.snapshot,
             size,
             elements: tree.elements,
-            image: Some(("image/png", data)),
+            image: Some((if compact { "image/jpeg" } else { "image/png" }, data)),
         }))
     }
     fn tree(&self, w: &Window, stop: &Arc<AtomicBool>) -> Result<Tree> {

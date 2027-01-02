@@ -878,6 +878,19 @@ export type Update2 =
           state: "unavailable";
       };
 export type Input4 =
+    /**
+     * One focused app window in direct chat. Use 1-6 holds totaling at most
+     * 2000 ms, or 2-6 steps of visible clicks with optional typing as the last step.
+     */
+    | {
+          action: "sequence";
+          observationId: string;
+          /**
+           * @minItems 1
+           * @maxItems 6
+           */
+          steps: [ComputerStep, ...ComputerStep[]];
+      }
     | {
           action: "click";
           observationId: string;
@@ -957,6 +970,44 @@ export type Input4 =
           width: number;
           x: number;
           y: number;
+      };
+export type ComputerStep =
+    /**
+     * Click a location visible in the original window frame.
+     */
+    | {
+          action: "click";
+          x: number;
+          y: number;
+      }
+    /**
+     * Finish by typing into the native text field focused by the last click.
+     */
+    | {
+          action: "type";
+          text: string;
+      }
+    /**
+     * Move in one focused app. Adjacent holds keep common keys down.
+     */
+    | {
+          action: "hold";
+          durationMs: number;
+          /**
+           * Horizontal mouse motion over this interval, positive to the right.
+           */
+          dx?: number;
+          /**
+           * Vertical mouse motion over this interval, positive downwards.
+           */
+          dy?: number;
+          /**
+           * Up to four letters, digits, arrows (up/down/left/right) or space.
+           * Use [] for mouse movement alone. No modifiers or system shortcuts.
+           *
+           * @maxItems 4
+           */
+          keys: string[];
       };
 export type Direction1 = "up" | "down" | "left" | "right";
 export type Key1 =
@@ -6262,6 +6313,10 @@ export interface Effect {
         observationId: string;
         width?: number | null;
     } | null;
+    /**
+     * Fully dispatched steps. Partial may include part of the next step.
+     */
+    sentSteps?: number | null;
 }
 export interface Observe {
     /**
@@ -6269,7 +6324,7 @@ export interface Observe {
      */
     changesSince?: string | null;
     /**
-     * Request a smaller all-displays frame when fine detail is unnecessary.
+     * Request a smaller window or display frame for motion and quick checks.
      */
     compact?: boolean;
     /**

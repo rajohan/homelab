@@ -66,7 +66,7 @@ impl Window {
         };
         Ok((stamp.bounds() == Some(area)).then_some(frame))
     }
-    pub fn observe(&self) -> Result<Option<(Observation, Vec<u8>)>> {
+    pub fn observe(&self, compact: bool) -> Result<Option<(Observation, Vec<u8>)>> {
         let Some(stamp) = input::Stamp::for_window(&self.id) else {
             return Ok(None);
         };
@@ -79,7 +79,11 @@ impl Window {
             frame.height,
             true,
             1_500_000,
-            true,
+            if compact {
+                image::Size::Compact
+            } else {
+                image::Size::Window
+            },
         )?
         else {
             return Err("Window frame too large".into());

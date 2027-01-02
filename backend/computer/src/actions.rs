@@ -3,6 +3,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[path = "sequence.rs"]
+pub(super) mod sequence;
+
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(super) enum ComputerTarget {
@@ -25,7 +28,7 @@ pub(super) struct Observe {
     /// Prefer labeled controls for a single window. Fall back to a fresh frame when needed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub elements_only: bool,
-    /// Request a smaller all-displays frame when fine detail is unnecessary.
+    /// Request a smaller window or display frame for motion and quick checks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compact: bool,
     /// For an explicit monitoring request, wake the model on a change or after this many seconds.
@@ -97,6 +100,13 @@ pub(super) enum Direction {
     deny_unknown_fields
 )]
 pub(super) enum Input {
+    /// One focused app window in direct chat. Use 1-6 holds totaling at most
+    /// 2000 ms, or 2-6 steps of visible clicks with optional typing as the last step.
+    Sequence {
+        observation_id: Uuid,
+        #[schemars(length(min = 1, max = 6))]
+        steps: Vec<sequence::Step>,
+    },
     Click {
         observation_id: Uuid,
         x: u16,
@@ -194,6 +204,7 @@ impl Operation {
         match self {
             Self::Observe(_) => "observe",
             Self::Input(input) => match input {
+                Input::Sequence { .. } => "sequence",
                 Input::Click { .. } => "click",
                 Input::ClickElement { .. } => "click_element",
                 Input::Type { .. } => "type",
@@ -228,9 +239,9 @@ impl Operation {
                                 && !options.compact
                                 && options.watch_seconds.is_none();
                         }
-                        ComputerTarget::Window { id }
-                        | ComputerTarget::Foreground { id }
-                            if id.is_nil() || options.compact =>
+                        ComputerTarget::Foreground { id }
+                        | ComputerTarget::Window { id }
+                            if id.is_nil() =>
                         {
                             return false;
                         }
@@ -254,6 +265,7 @@ impl Operation {
             && (input.guide()
                 || mode == "control"
                     && match input {
+                        Input::Sequence { .. } => chat,
                         Input::ClickElement { .. } => scope == "window" || chat,
                         Input::Type {
                             element_token: Some(_),
@@ -265,6 +277,18 @@ impl Operation {
                     })
     }
 }
+// The Windows supervisor and the backend agree on which outcomes can carry
+// an observation. The worker can report dispatch, never the effect in the app.
+pub(super) fn sequence_result(effect: &str, sent: usize, requested: usize) -> bool {
+    match effect {
+        "unverified" => sent == requested,
+        "refused" => sent == 0,
+        "partial" => sent < requested,
+        "unknown" => sent <= requested,
+        _ => false,
+    }
+}
+
 impl Input {
     // Validate against the largest possible frame before dispatch. The PC
     // still checks the exact frame, token membership and local permissions.
@@ -273,6 +297,9 @@ impl Input {
             return Ok(());
         }
         Err(match self {
+            Self::Sequence { .. } => {
+                "No input sent. Use 1-6 holds totaling at most 2000 ms, or 2-6 steps consisting of clicks and an optional final single-line type. Do not mix movement and clicks."
+            }
             Self::Type {
                 element_token: Some(token),
                 ..
@@ -291,7 +318,8 @@ impl Input {
 
     pub fn observation(&self) -> Uuid {
         match self {
-            Self::Click { observation_id, .. }
+            Self::Sequence { observation_id, .. }
+            | Self::Click { observation_id, .. }
             | Self::ClickElement { observation_id, .. }
             | Self::Type { observation_id, .. }
             | Self::Move { observation_id, .. }
@@ -311,6 +339,7 @@ impl Input {
         let inside =
             |x: &u16, y: &u16| usize::from(*x) < width && usize::from(*y) < height;
         match self {
+            Self::Sequence { steps, .. } => sequence::valid(steps, width, height),
             Self::Click { x, y, .. }
             | Self::Move { x, y, .. }
             | Self::DoubleClick { x, y, .. }

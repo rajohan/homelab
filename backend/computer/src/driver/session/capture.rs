@@ -13,10 +13,11 @@ use std::{
     time::{Duration, Instant},
 };
 use uuid::Uuid;
-const MAX_PNG_BYTES: usize = 1792 * 1024;
+const MAX_IMAGE_BYTES: usize = 1792 * 1024;
 const INVALID: &str = "Window-only capture is unavailable.";
 // Warm protocol, mirrored in backend/windows/src/capture/mod.rs.
 const REQUEST_MAGIC: &[u8; 4] = b"MWQ1";
+const COMPACT_MAGIC: &[u8; 4] = b"MWC1";
 const RESPONSE_MAGIC: &[u8; 4] = b"MWR1";
 const BUSY_MAGIC: &[u8; 4] = b"MWB1";
 // Shorter than the helper's own idle limit, so a reused helper is never mid-exit.
@@ -54,6 +55,7 @@ impl Drop for Helper {
 pub(super) struct Pending<'a> {
     helper: &'a mut Helper,
     nonce: [u8; 16],
+    compact: bool,
     start: Instant,
 }
 impl Helper {
@@ -121,19 +123,28 @@ impl Helper {
         })
     }
     /// Requests one new frame. The caller must drop the helper after any error.
-    pub(super) fn begin(&mut self, stop: &AtomicBool) -> Result<Pending<'_>> {
+    pub(super) fn begin(
+        &mut self,
+        stop: &AtomicBool,
+        compact: bool,
+    ) -> Result<Pending<'_>> {
         if stop.load(Ordering::Acquire) {
             return Err(INVALID);
         }
         let nonce = Uuid::new_v4().into_bytes();
         let mut request = [0; 20];
-        request[..4].copy_from_slice(REQUEST_MAGIC);
+        request[..4].copy_from_slice(if compact {
+            COMPACT_MAGIC
+        } else {
+            REQUEST_MAGIC
+        });
         request[4..].copy_from_slice(&nonce);
         // Cannot block: at most one such request is ever outstanding in the pipe.
         self.input.write_all(&request).map_err(|_| INVALID)?;
         Ok(Pending {
             helper: self,
             nonce,
+            compact,
             start: Instant::now(),
         })
     }
@@ -143,6 +154,7 @@ impl Pending<'_> {
         let Self {
             helper,
             nonce,
+            compact,
             start,
         } = self;
         let frame = loop {
@@ -164,15 +176,20 @@ impl Pending<'_> {
         let Some(bytes) = frame.bytes else {
             return Ok(None);
         };
-        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-            || !bytes.ends_with(b"IEND\xae\x42\x60\x82")
-        {
+        let complete = if compact {
+            bytes.starts_with(b"\xff\xd8\xff") && bytes.ends_with(b"\xff\xd9")
+        } else {
+            bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+                && bytes.ends_with(b"IEND\xae\x42\x60\x82")
+        };
+        if !complete {
             return Err(INVALID);
         }
         let d = imagesize::blob_size(&bytes).map_err(|_| INVALID)?;
         if !(1..=8192).contains(&d.width)
             || !(1..=8192).contains(&d.height)
             || d.width * d.height > 8 * 1024 * 1024
+            || compact && d.width.max(d.height) > 1600
         {
             return Err(INVALID);
         }
@@ -198,7 +215,7 @@ fn receive(mut output: ChildStdout, sender: &SyncSender<Frame>) {
         let bytes = if header.starts_with(BUSY_MAGIC) && length == 0 {
             None
         } else if header.starts_with(RESPONSE_MAGIC)
-            && (1..=MAX_PNG_BYTES).contains(&length)
+            && (1..=MAX_IMAGE_BYTES).contains(&length)
         {
             let mut bytes = vec![0; length];
             if output.read_exact(&mut bytes).is_err() {

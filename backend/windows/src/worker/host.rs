@@ -18,7 +18,9 @@ fn pump(
     closed: Arc<AtomicBool>,
 ) {
     thread::spawn(move || {
-        let mut buffer = [0; 4096];
+        // A visual reply can span megabytes. Read larger chunks without
+        // changing the per-frame limit or waiting for the buffer to fill.
+        let mut buffer = vec![0; limit.min(64 * 1024)];
         let mut frame = 0;
         while let Ok(n) = reader.read(&mut buffer) {
             if n == 0 || closed.load(Ordering::Acquire) {
@@ -42,6 +44,9 @@ fn pump(
                 break;
             }
         }
+        // Let the window driver see EOF before the host starts its bounded
+        // shutdown. It releases any held keys as soon as its input closes.
+        drop(writer);
         closed.store(true, Ordering::Release);
     });
 }
@@ -60,8 +65,8 @@ pub fn run() -> Result<i32> {
             "mira-computer-worker-host.exe",
             vec!["--window-driver".to_owned()],
         ),
-        [v] if v == "--display-driver" => return display::run(false).map(|()| 0),
-        [v] if v == "--window-driver" => return display::run(true).map(|()| 0),
+        [v] if v == "--display-driver" => return display::run(false),
+        [v] if v == "--window-driver" => return display::run(true),
         _ => return Ok(1),
     };
     let exe = crate::installation::package_file(name)?;
@@ -93,7 +98,20 @@ pub fn run() -> Result<i32> {
     while !closed.load(Ordering::Acquire) && !job.exited()? && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(20))
     }
-    Ok(if job.stop_and_confirm().unwrap_or(false) {
+    let mut clean = true;
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "--window-driver")
+    {
+        // Capturing or encoding a frame may still be in progress. Leave
+        // time for the job kill and confirmation within the RPC close budget.
+        let release_by = Instant::now() + Duration::from_secs(1);
+        while !job.exited()? && Instant::now() < release_by {
+            thread::sleep(Duration::from_millis(5));
+        }
+        clean = job.exited()? && job.exit_code()? == 0;
+    }
+    Ok(if job.stop_and_confirm().unwrap_or(false) && clean {
         0
     } else {
         2

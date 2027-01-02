@@ -162,8 +162,10 @@ fn serve() -> Result<()> {
             if stopped.load(Ordering::Acquire) {
                 break;
             }
-            let payload = serde_json::to_vec(&json!({"id":req.id,"result":output}))
-                .map_err(|_| "Invalid driver output.")?;
+            let mut reply = json!({"id":req.id});
+            reply["result"] = output;
+            let payload =
+                serde_json::to_vec(&reply).map_err(|_| "Invalid driver output.")?;
             if payload.len() >= 4 * 1024 * 1024 {
                 return Err("Driver response is too large.");
             }

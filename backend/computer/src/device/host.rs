@@ -166,6 +166,11 @@ impl Observation {
     /// Build the local guide's object-only RPC payload. A control's physical
     /// center never travels with the public observation.
     fn feedback(&self, params: &Value) -> Option<Value> {
+        let params = if let Some(steps) = params["steps"].as_array() {
+            steps.iter().rev().find(|s| s["action"] == "click")?
+        } else {
+            params
+        };
         if let Some(token) = params["elementToken"].as_str() {
             let center = self.elements.get(token).copied().flatten()?;
             return Some(json!({"control":center}));
@@ -341,12 +346,15 @@ impl Driver {
         } else {
             read
         };
+        let direct_background = selection["editFields"] == true;
         let elements_only = selection["windowId"].is_string()
             && selection["visualWindow"] != true
             && match read {
                 Read::Requested { elements_only } => elements_only,
                 Read::Compact | Read::WindowWatch => false,
-                Read::AfterInput { confirmed } => confirmed,
+                // An unverified background action sets review in the window
+                // worker. It still returns an image along with fresh controls.
+                Read::AfterInput { confirmed } => confirmed || direct_background,
             };
         let (worker, _) = self.worker.as_ref().ok_or(Failure::InvalidReceipt)?;
         let started = Instant::now();
@@ -355,7 +363,9 @@ impl Driver {
         let args = if elements_only {
             json!({"elementsOnly":true})
         } else if matches!(read, Read::Compact | Read::AfterInput { .. })
-            && selection["scope"] == "displays"
+            && (selection["scope"] == "displays"
+                || selection["visualWindow"] == true
+                || direct_background)
         {
             json!({"compact":true})
         } else {
@@ -421,14 +431,14 @@ impl Driver {
                 if let Some(id) = options.changes_since {
                     return self.compare(selection, id).await;
                 }
+                if options.compact {
+                    return self.observe(selection, Read::Compact).await;
+                }
                 if options.watch_seconds.is_some()
                     && !options.elements_only
                     && selection["windowId"].is_string()
                 {
                     return self.observe(selection, Read::WindowWatch).await;
-                }
-                if options.compact {
-                    return self.observe(selection, Read::Compact).await;
                 }
                 return self
                     .observe(
@@ -441,15 +451,27 @@ impl Driver {
             }
             Operation::Input(input) => input,
         };
+        let failed = |effect: &str| {
+            if matches!(input, Input::Sequence { .. }) {
+                json!({"effect":effect,"sentSteps":0})
+            } else {
+                json!({"effect":effect})
+            }
+        };
         let Some(o) = self.observation.take().filter(|v| {
             self.last_use.elapsed() < Duration::from_secs(55)
                 && v.time.elapsed() <= Duration::from_secs(60)
                 && v.id == input.observation()
                 && input.fits(v.width, v.height)
         }) else {
-            return Ok(json!({"effect":"refused"}));
+            return Ok(failed("refused"));
         };
         let ok = match input {
+            Input::Sequence { .. } => {
+                o.coordinates
+                    && selection["visualWindow"] == true
+                    && selection["delivery"] == "foreground"
+            }
             Input::ClickElement { element_token, .. } => {
                 o.elements.contains_key(element_token)
             }
@@ -466,7 +488,7 @@ impl Driver {
             _ => o.coordinates && !background,
         };
         if !ok {
-            return Ok(json!({"effect":"refused"}));
+            return Ok(failed("refused"));
         }
         let method = operation.action();
         let mut params = json!(input);
@@ -487,19 +509,7 @@ impl Driver {
                 .await
         };
         match response {
-            Ok(v)
-                if v.as_object().is_some_and(|o| o.len() == 1)
-                    && matches!(
-                        v["effect"].as_str(),
-                        Some(
-                            "confirmed"
-                                | "partial"
-                                | "unverified"
-                                | "refused"
-                                | "unknown"
-                        )
-                    ) =>
-            {
+            Ok(v) if valid_response(input, &v) => {
                 if !input.guide()
                     && matches!(v["effect"].as_str(), Some("confirmed" | "unverified"))
                     && let Some(marker) = o.feedback(&params)
@@ -510,9 +520,26 @@ impl Driver {
                 }
                 Ok(v)
             }
-            _ => Ok(json!({"effect":"unknown"})),
+            _ => Ok(failed("unknown")),
         }
     }
+}
+fn valid_response(input: &Input, v: &Value) -> bool {
+    let (Some(fields), Some(effect)) = (v.as_object(), v["effect"].as_str()) else {
+        return false;
+    };
+    if let Input::Sequence { steps, .. } = input {
+        return fields.len() == 2
+            && v["sentSteps"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .is_some_and(|n| actions::sequence_result(effect, n, steps.len()));
+    }
+    fields.len() == 1
+        && matches!(
+            effect,
+            "confirmed" | "partial" | "unverified" | "refused" | "unknown"
+        )
 }
 fn observed(
     frame: Frame,
@@ -604,7 +631,7 @@ fn observed(
     if !o.from_tree {
         result["width"] = json!(width);
         result["height"] = json!(height);
-        result["content"] = json!([image.ok_or(invalid)?]);
+        result["content"] = Value::Array(vec![image.ok_or(invalid)?]);
     }
     if let Some(elements) = frame.elements {
         result["elements"] = json!(elements);
