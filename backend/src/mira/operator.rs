@@ -137,13 +137,6 @@ const CONTROLS: &[Control] = &[
         ResultKind::Saved,
     ),
     control(
-        "ops_releases_deployment_stopMira",
-        "mira:deployments:manage",
-        DEPLOY,
-        PLANS,
-        ResultKind::Job,
-    ),
-    control(
         "ops_releases_deployment_policy",
         "mira:deployments:policy",
         &["updates:read"],

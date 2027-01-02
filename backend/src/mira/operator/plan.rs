@@ -15,7 +15,7 @@ pub(super) async fn describe(
 ) -> Result<(), Error> {
     let args = &evidence["arguments"]["arguments"];
     match control.name {
-        "ops_releases_deployment_request" | "ops_releases_deployment_stopMira" => {
+        "ops_releases_deployment_request" => {
             let current = dashboard::call(pool, run, PLANS, json!({})).await?;
             evidence["target"] = release(&current, args)?;
         }

@@ -18,8 +18,7 @@ export const dashboardPermissions = {
     "mira:deployments:manage": {
         group: "Releases",
         label: "Deploy and cancel releases",
-        description:
-            "Ask to deploy a prepared version, cancel a waiting release or recover a stalled executor.",
+        description: "Ask to deploy a prepared version or cancel a waiting release.",
     },
     "mira:deployments:policy": {
         group: "Releases",
