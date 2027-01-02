@@ -91,6 +91,9 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_agents_access" => {
             serialized_schema::<super::authority::inspection::Access>()
         }
+        "mira_agents_dashboard" | "mira_agents_dashboard_save" => {
+            serialized_schema::<super::dashboard::profile::DashboardProfile>()
+        }
         "mira_agents_read" => serialized_schema::<agents::Profile>(),
         "mira_agents_assignments" => serialized_schema::<agents::AssignmentPage>(),
         "mira_agents_delegate" => serialized_schema::<agents::Delegated>(),

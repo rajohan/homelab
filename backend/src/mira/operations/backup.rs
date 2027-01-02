@@ -91,6 +91,7 @@ pub(in crate::mira) async fn queue(
     hash: &str,
 ) -> Result<Uuid, Error> {
     let reviewed = decode(payload, hash)?;
-    crate::mira::authority::check_proposal(tx, run_id, reviewed.origin, BACKUP).await?;
+    crate::mira::authority::check_proposal(tx, owner, run_id, reviewed.origin, BACKUP)
+        .await?;
     crate::ops::queue_reviewed_backup(tx, owner, request, &reviewed.plan).await
 }

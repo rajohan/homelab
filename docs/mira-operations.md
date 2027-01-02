@@ -121,12 +121,11 @@ invalidates the result. Available actions remain subject to their own scope,
 workspace, approval and connectivity checks. A proposal never queues the
 operation on its own.
 
-Only the signed-in operator can use `mira_agents_access`. When the executor
-starts, it authenticates the configured dashboard account once to associate
-its non-secret identifiers with its heartbeat. The operator view rejects a
-different owner or worker, a stale heartbeat and a revoked or expired
-credential. It re-reads permissions without connecting the browser to the
-account or returning a token. This observation grants no execution rights.
+Only the signed-in operator can inspect access. The executor reports its
+configured owner and connection in its heartbeat. The view requires a
+matching worker and owner, checks that the heartbeat is recent and reads
+the current profile or linked account. It returns no credentials and grants
+no execution rights.
 
 ## Agent usage
 
@@ -201,19 +200,43 @@ Before queuing an approved service restart or PBS action, the dashboard checks
 that the original run and its exact connection still permit that proposal.
 If the connection has changed, request a new proposal.
 
-In a manual chat or operator-started task, use the dashboard tools offered to the current run. The executor filters them by run permissions and the connected account's grants. For each call to `/mcp`, the executor sends a single-use authorization for the exact request. It expires after 75 seconds. The dashboard checks the active run, its lease, the connected account, current permissions and any reviewed intent again before dispatch. The long-lived API token stays on the executor. `mira_dashboard_state` reports stored observations. It cannot confirm permission to make a live request.
+Open **Automations → Mira access** to see the source of Dashboard permissions.
+An API account label means Mira follows the executor's linked account. **Separate
+access** starts with its applicable permissions. Saving with recent MFA gives
+Mira an independent profile without a login or API key. The API account remains
+available to its other clients. Its permissions, expiry and revocation no longer
+control Mira. A saved profile takes precedence even when paused. Changing it
+invalidates outstanding Dashboard authorizations and proposals. Jobs already
+submitted stay in the worker queue.
 
-In **Jobs → Agent runs → Tool outcomes**, the conversation owner can see which dashboard account a tool used and open a submitted job. **Requested by → Agent run** links back from the job. The last action under **Settings → Connections → API access** also links to the owner’s run. These links require a retained conversation and receipt. A successful submission is independent of the worker’s outcome.
+Set `HOMELAB_MIRA_DASHBOARD_OWNER` to the operator ID and
+`HOMELAB_MIRA_DASHBOARD_ORIGIN` to the canonical HTTPS dashboard origin on
+the executor. Choose **Set up** to grant access. To use a linked account instead
+of creating a profile, supply `HOMELAB_MIRA_DASHBOARD_TOKEN` from the deployment
+secret manager only to the executor. Manage that token in [API access](operations.md#automation-access).
+Rotate or revoke unused tokens there after accounting for other clients.
 
-To connect a deployment, create a dedicated automation account in [Settings → Connections → API access](operations.md#automation-access). Supply its token as `HOMELAB_MIRA_DASHBOARD_TOKEN` only to the Mira executor. Set `HOMELAB_MIRA_DASHBOARD_OWNER` to the intended Homelab operator ID and `HOMELAB_MIRA_DASHBOARD_ORIGIN` to the canonical HTTPS dashboard origin. Enabling a view takes the corresponding read permission. For example, checking available updates requires both `updates:refresh` and `jobs:run`; it does not require `updates:apply`. Rotate or revoke this credential in Settings.
+In a chat or operator-started task, each request to `/mcp` has a single-use
+authorization for the exact operation and arguments. It expires after 75 seconds.
+The dashboard rechecks the run, its lease, the connection, current permissions
+and any reviewed intent at dispatch. Changing models grants no extra access.
+Checking available versions requires both `updates:refresh` and `jobs:run`.
 
-Confirm the grants with recent MFA. Store the token in the deployment secret manager and forward all three settings to the `mira` service. After deploying, run **Mira access** in [Settings → Connections → Integration checks](operations.md#integration-checks). It checks the executor's account and five read permissions. Verify a granted read from the owner's chat. For example, with `backups:read`, call `ops_backups_inventory` with `{}` and compare the last successful backup times with **Backups**. Later releases reuse the account and its valid token.
+Run **Mira access** in [Settings → Connections → Integration checks](operations.md#integration-checks)
+to check the executor binding and five read permissions. Check a live result
+separately. With `backups:read`, compare `ops_backups_inventory` with **Backups**.
+
+Under **Jobs → Agent runs → Tool outcomes**, the conversation owner can see
+the Dashboard identity and open a submitted job. **Requested by → Agent run**
+links back from the job. The linked account's last action in API access can
+also lead to that run. These links require a retained conversation and receipt.
+Job submission and worker outcome are independent.
 
 For application logs, get the managed host and full container ID from `ops_applications_inventory` and pass them as `host` and `container` to `ops_applications_logs`. The range, search and continuation cursor match the dashboard log viewer. Logs reach the selected model provider as untrusted diagnostic text.
 
-Manual chat can queue history cleanup with `ops_jobs_run` when the account has `jobs:run` and `operations:maintain`. Use `action` set to `system.retention` and a fresh UUID for `requestId`. Omit `payload`. The job applies the deployment's existing retention policy.
+Manual chat can queue history cleanup with `ops_jobs_run` with `jobs:run` and `operations:maintain`. Use `action` set to `system.retention` and a fresh UUID for `requestId`. Omit `payload`. The job applies the deployment's existing retention policy.
 
-For fresh software inventory, `mira_dashboard_publish_inventory` starts the registered host's `homelab-update-inventory@<source>.service` using Mira's bound SSH access. The source ID must match the SSH target, the host must have the publisher installed, and Mira's dashboard account needs `updates:read` and `updates:publish`. The collector reads the host and submits the measurements with its source-specific credential. Mira checks that the publisher is unchanged and the host's capture time advanced. An installation can update the stored inventory without a new capture. That alone cannot confirm publication. This action and history cleanup are available only in manually requested work.
+For fresh software inventory, `mira_dashboard_publish_inventory` starts the registered host's `homelab-update-inventory@<source>.service` using Mira's bound SSH access. The source ID must match the SSH target, the host must have the publisher installed, and Mira needs `updates:read` and `updates:publish`. The collector reads the host and submits the measurements with its source-specific credential. Mira checks that the publisher is unchanged and the host's capture time advanced. An installation can update the stored inventory without a new capture. That alone cannot confirm publication. This action and history cleanup are available only in manually requested work.
 
 | Area                        | Views and actions                                                                                                                                                                                                                 |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -222,13 +245,13 @@ For fresh software inventory, `mira_dashboard_publish_inventory` starts the regi
 | Updates and releases        | Read software by source, update plans, policies, release status and source dependencies. Submit a version-checked individual update or a reviewed batch.                                                                          |
 | Restarts                    | Inspect plans and batch outcomes. Confirming a host reboot or system service restart requires recent human verification in the dashboard.                                                                                         |
 | Jobs, workers and schedules | Read jobs and their results, worker activity and capacity, and schedules. Cancel a job, pause or resume workers, or change schedule cadence and enabled state with the current version.                                           |
-| Notifications               | Read the machine account's operational inbox and publish an operational notification. Acknowledgement and dismissal belong to the signed-in operator.                                                                             |
+| Notifications               | Read operational notifications and publish an operational notification. Acknowledgement and dismissal belong to the signed-in operator.                                                                                           |
 
-Mira returns the dashboard job ID when work is queued. Inspect the corresponding job to verify its terminal outcome. The existing task, calendar, report and integration tools retain their own authorization. Identity, machine credential administration, production deployment and automatic-update policy changes remain operator actions. Morning briefs and daily summaries, including **Run now**, can use the same granted dashboard reads and fixed host inspections as the owner's chat. Their tools permit saving the report and recommending follow-up. Other recurring automations, calendar wakeups and background assessments retain their existing scope. Even without a machine credential, reports and manual chats can read stored host states, installed Homelab container observations, backup task outcomes and their timestamps alongside incidents and jobs. A successful backup and a successful restore test are separate observations.
+Mira returns the dashboard job ID when work is queued. Inspect the corresponding job to verify its terminal outcome. The existing task, calendar, report and integration tools retain their own authorization. Identity, machine credential administration, production deployment and automatic-update policy changes remain operator actions. Morning briefs and daily summaries, including **Run now**, can use the same granted dashboard reads and fixed host inspections as the owner's chat. Their tools permit saving the report and recommending follow-up. Other recurring automations, calendar wakeups and background assessments retain their existing scope. `mira_dashboard_state` reads stored observations. A separate profile limits named results to the areas it can read. A restricted section means the condition is unknown. Profiles without that grant can still see basic host and backup states. With no separate profile, the bounded internal summary is independent of the linked API account. A successful backup and a successful restore test are separate observations.
 
 ## PBS requests in Chat
 
-Give the connected dashboard account **Read backup status** and **Propose PBS operations in chat** only when this workflow is wanted. The second grant does not authorize direct job submission. A manual conversation can use `mira_backup_propose`. A delegated specialist also needs permission to make changes across its delegation chain. Report runs, review-only steps and scheduled investigations cannot propose or approve operations.
+Give Mira **Read backup status** and **Propose PBS operations in chat** only when this workflow is wanted. The second grant does not authorize direct job submission. A manual conversation can use `mira_backup_propose`. A delegated specialist also needs permission to make changes across its delegation chain. Report runs, review-only steps and scheduled investigations cannot propose or approve operations.
 
 Use the exact group and timestamp from the PBS catalog. For a new copy, the timestamp identifies the observed latest copy. For verification, protection and removal of protection it identifies the affected copy. The operator sees the action, target, time and impact above the composer and can reject it. Removing protection may allow permanent deletion at the next cleanup. A Nextcloud backup temporarily enters maintenance mode.
 

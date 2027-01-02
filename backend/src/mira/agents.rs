@@ -22,6 +22,14 @@ pub(super) const OPS: &[Operation] = &[
         "mira_agents_access",
         "Inspect current access for an owned running turn or preview delegation limits without starting work.",
     ),
+    Operation::operator::<Empty>(
+        "mira_agents_dashboard",
+        "Inspect the operator's Dashboard permissions for Mira and the active executor binding.",
+    ),
+    Operation::operator::<dashboard::profile::EditDashboardProfile>(
+        "mira_agents_dashboard_save",
+        "Save a separate operator-owned Dashboard profile for Mira. Requires fresh verification.",
+    ),
     Operation::operator::<AgentProfile>(
         "mira_agents_save",
         "Create a specialist agent, or update a particular version of one.",
@@ -1947,6 +1955,10 @@ pub(super) async fn call(
             Ok(json!(row.0))
         }
         "mira_agents_access" => authority::inspection::read(pool, owner, input).await,
+        "mira_agents_dashboard" => dashboard::profile::read(pool, owner, input).await,
+        "mira_agents_dashboard_save" => {
+            dashboard::profile::save(pool, owner, input).await
+        }
         "mira_agents_save" => {
             let q: AgentProfile = serde_json::from_value(input)?;
             let name = handle(&q.name)?;

@@ -57,34 +57,22 @@ pub(in crate::mira) struct Access {
     request_restart: bool,
 }
 
-// Only the executor has the service token. Record its authenticated binding
-// with the running worker, not a copy of its grants or any token material.
+// This heartbeat proves the executor is configured for the owner and a
+// canonical endpoint. A stored profile is always resolved live on both sides.
 pub(in crate::mira) async fn connection(pool: &PgPool) -> Option<Value> {
     let owner = std::env::var("HOMELAB_MIRA_DASHBOARD_OWNER").ok()?;
-    let (_, machine) = super::dashboard_access(pool, &owner).await?;
-    Some(
-        json!({"key":"dashboard","owner":owner,"account":machine.id,"credential":machine.credential,"subject":machine.subject}),
-    )
+    let origin = std::env::var("HOMELAB_MIRA_DASHBOARD_ORIGIN").ok()?;
+    homelab_mcp_client::Endpoint::new(&origin).ok()?;
+    let mut info = json!({"key":"dashboard","owner":owner});
+    if let Some(m) = dashboard::profile::configured(pool, &owner).await {
+        info["account"] = json!(m.id);
+        info["credential"] = json!(m.credential);
+        info["subject"] = json!(m.subject);
+    }
+    Some(info)
 }
 
-pub(in crate::mira) async fn observed(
-    pool: &PgPool,
-    owner: &str,
-    worker: Option<Uuid>,
-) -> Result<Option<Machine>, Error> {
-    let link=sqlx::query_as::<_,(Uuid,Uuid,String)>(concat!(
-        "SELECT (j->>'account')::uuid,(j->>'credential')::uuid,j->>'subject' FROM mira_runtime_status r
-        CROSS JOIN LATERAL jsonb_array_elements(r.integrations) j WHERE r.id=1 AND ",
-        fresh_heartbeat!("r.heartbeat_at"),
-        " AND ($2::uuid IS NULL OR r.worker_id=$2) AND j->>'key'='dashboard' AND j->>'owner'=$1"
-    )).bind(owner).bind(worker).fetch_optional(pool).await?;
-    let Some((account, token, subject)) = link else {
-        return Ok(None);
-    };
-    Ok(crate::access::current(pool, account, token)
-        .await?
-        .filter(|m| m.subject == subject))
-}
+pub(in crate::mira) use dashboard::profile::observed;
 
 async fn preview(pool: &PgPool, owner: &str, path: &[Uuid]) -> Result<Vec<Step>, Error> {
     let mut result = Vec::new();

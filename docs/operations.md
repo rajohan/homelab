@@ -185,7 +185,7 @@ after five minutes and leave the panel when you close it.
 
 | Connection          | Evidence                                                                                                                           |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Mira access         | A current executor binding, a valid API credential and the live grants to read hosts, jobs, incidents, backups and updates.        |
+| Mira access         | Executor binding and profile or account permissions for hosts, jobs, incidents, backups and updates.                               |
 | Models              | The latest provider inspections from the executor. No model call or quota test.                                                    |
 | GitHub              | The executor verifies Mira, its repository role, the main reference and a pull request list read. Only the executor has the token. |
 | Code host           | A recent heartbeat matching the approved configuration on Main. No guest starts.                                                   |
@@ -421,7 +421,7 @@ or full metric labels are returned to browsers.
 
 ## Automation access
 
-Mira can use this API from an operator-started chat or task with a dedicated machine account. Morning briefs and daily summaries can read the same granted views. Its discovery tool lists granted reads, granted actions and direct dashboard links for steps requiring a human operator. [Mira dashboard operations and setup](mira-operations.md#dashboard-operations-in-chat)
+**Automations → Mira access** manages the operational permissions used in manual chat, tasks and reports. A separate profile uses no API token. A linked account follows its grants and token until a separate profile is saved. [Mira dashboard operations and setup](mira-operations.md#dashboard-operations-in-chat)
 
 Open **Settings → Connections → API access** to manage machine accounts.
 Search by permission name, group, description or code. **Select matches** and
@@ -442,7 +442,7 @@ an explicit option. Auth cookies and browser origins are rejected on the machine
 **Last tool call** shows the latest completed or rejected MCP operation, its time,
 outcome and a job link when available. This single record excludes arguments and
 response content. Connection checks and permission discovery leave it in place.
-The Mira badge identifies a current executor connection. Publisher labels identify
+The Mira badge identifies an account linked to the current executor. Publisher labels identify
 configured sources, not proof that a specific client sent a request.
 
 Machine clients use the MCP endpoint at `/mcp` with `Authorization: Bearer <token>` and no

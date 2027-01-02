@@ -40,6 +40,7 @@ const editors = {
     flow: { icon: GitFork, returnTo: "team" },
     automation: { icon: CalendarClock, returnTo: "automations" },
     "API account": { icon: Cable, returnTo: "connections" },
+    "Mira access": { icon: Bot, returnTo: "automations" },
 } as const;
 
 /** Share the inspector footer, keyboard submission and guarded dismissal across dashboard editors.

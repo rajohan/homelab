@@ -39,6 +39,8 @@ export const miraWork = {
         list: query("mira_agents_list"),
         read: query("mira_agents_read"),
         access: query("mira_agents_access"),
+        dashboard: query("mira_agents_dashboard"),
+        saveDashboard: mutation("mira_agents_dashboard_save"),
         assignments: query("mira_agents_assignments"),
         save: mutation("mira_agents_save"),
         delete: mutation("mira_agents_delete"),

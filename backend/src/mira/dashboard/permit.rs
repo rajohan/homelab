@@ -251,8 +251,9 @@ async fn authorize(
     if let Some(decision) = &scope.review {
         decision.lock(&mut tx, &run).await?;
     }
-    let machine = access::locked(
+    let machine = super::profile::locked(
         &mut tx,
+        &scope.owner,
         call.try_get("account_id")?,
         call.try_get("credential_id")?,
     )

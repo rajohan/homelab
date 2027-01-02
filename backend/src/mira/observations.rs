@@ -59,12 +59,6 @@ struct Limited<T> {
     restricted: Option<bool>,
 }
 
-// A run's internal observation tool has its own bounded projection. An API
-// client's summary permission alone never opens named records from other areas.
-fn named(grant: &str) -> bool {
-    !crate::is_machine() || crate::has_grant(grant)
-}
-
 async fn visible<T>(
     allowed: bool,
     query: impl Future<Output = Result<Limited<T>, Error>>,
@@ -267,6 +261,14 @@ async fn snapshot_check(pool: &PgPool) -> Result<Option<SnapshotCheck>, Error> {
 
 pub(super) async fn read(pool: &PgPool, input: Value) -> Result<Value, Error> {
     let _: Empty = serde_json::from_value(input)?;
+    // Preserve the existing internal overview until the operator selects a
+    // separate profile. After that even a paused profile limits named data.
+    let scoped = if let Ok(run) = super::active_run() {
+        super::dashboard::profile::exists(pool, run.owner()).await?
+    } else {
+        crate::is_machine()
+    };
+    let named = |grant: &str| !scoped || crate::has_grant(grant);
     let hosts = named("infrastructure:read");
     let backups = named("backups:read");
     let jobs = named("jobs:read");
@@ -329,7 +331,7 @@ pub(super) async fn read(pool: &PgPool, input: Value) -> Result<Value, Error> {
         ),
         // Snapshot keys can contain IDs from unrelated operations.
         visible(
-            !crate::is_machine(),
+            !scoped,
             rows(
                 pool,
                 "SELECT to_jsonb(s) FROM (SELECT key,captured_at FROM operation_snapshots ORDER BY key LIMIT $1) s",

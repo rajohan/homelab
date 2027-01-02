@@ -13,12 +13,13 @@ use std::{collections::HashSet, sync::LazyLock};
 use uuid::Uuid;
 pub(crate) mod usage;
 
-static GRANTS: LazyLock<IndexMap<String, serde::de::IgnoredAny>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../packages/contracts/src/automationGrants.json"
-    ))
-    .expect("valid capability catalog")
-});
+pub(crate) static GRANTS: LazyLock<IndexMap<String, serde::de::IgnoredAny>> =
+    LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../packages/contracts/src/automationGrants.json"
+        ))
+        .expect("valid capability catalog")
+    });
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -205,6 +206,7 @@ async fn list(pool: &PgPool, owner: &str, p: Page) -> Result<Value, Error> {
         ),'{}'::jsonb) AS "lastAction",
         EXISTS (SELECT FROM mira_runtime_status r WHERE r.id=1
             AND r.heartbeat_at BETWEEN clock_timestamp()-interval '45 seconds' AND clock_timestamp()
+            AND NOT EXISTS(SELECT FROM mira_dashboard_profiles p WHERE p.owner=$2)
             AND r.integrations @> jsonb_build_array(jsonb_build_object(
                 'key','dashboard','owner',$2::text,'account',c.account_id,'credential',c.id))) AS mira,
         row_number() OVER(PARTITION BY account_id ORDER BY (revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())) DESC,id DESC) AS position

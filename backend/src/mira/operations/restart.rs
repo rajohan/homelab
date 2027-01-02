@@ -113,7 +113,8 @@ pub(in crate::mira) async fn queue_restart(
     hash: &str,
 ) -> Result<(Uuid, bool), Error> {
     let reviewed = Reviewed::from_receipt(payload, hash)?;
-    crate::mira::authority::check_proposal(tx, run_id, reviewed.origin, PROPOSE).await?;
+    crate::mira::authority::check_proposal(tx, owner, run_id, reviewed.origin, PROPOSE)
+        .await?;
     crate::ops::maintenance::reviewed_service(
         tx,
         &crate::actor(owner),
