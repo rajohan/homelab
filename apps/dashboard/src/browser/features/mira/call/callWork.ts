@@ -8,7 +8,15 @@ import { CallProgress } from "./callProgress";
 import { type CallCardState, type CallPrompt, CallReply } from "./callReply";
 import type { CallerTurn, Fragment } from "./callTranscript";
 
-type SpokenRequest = { offset: number; extended: number; started: number };
+const captionGrace = 850;
+const requestLimit = 12_000;
+
+type SpokenRequest = {
+    offset: number;
+    extended: number;
+    started: number;
+    captionsUntil: number;
+};
 
 type Update = "thinking" | "commentary" | "instructions";
 
@@ -124,14 +132,24 @@ export class CallWork {
     // the caller time to finish the next clause before sealing the first one.
     // Only a new delegation can advance the boundary of a chat submission.
     private async spokenRequest(offset: number) {
-        const turn = { offset, extended: 0, started: performance.now() };
+        const turn = {
+            offset,
+            extended: 0,
+            started: performance.now(),
+            captionsUntil: 0,
+        };
         if (!this.running && !this.current) this.collecting = turn;
-        await delay(850, this.signal);
+        await delay(captionGrace, this.signal);
         if (this.collecting === turn && this.listening() && this.speaking())
             turn.extended = performance.now();
-        while (this.collecting === turn && turn.extended && !this.signal.aborted) {
-            const now = performance.now();
-            const remaining = Math.min(turn.started + 12_000, turn.extended + 2400) - now;
+        while (!this.signal.aborted) {
+            const speechUntil =
+                this.collecting === turn && turn.extended ? turn.extended + 2400 : 0;
+            const deadline = Math.min(
+                turn.started + requestLimit,
+                Math.max(turn.captionsUntil, speechUntil)
+            );
+            const remaining = deadline - performance.now();
             if (remaining <= 0) break;
             await delay(remaining, this.signal);
         }
@@ -155,8 +173,12 @@ export class CallWork {
             !this.current &&
             offset >= turn.offset &&
             offset - this.latestCaller <= 2400 &&
-            performance.now() - turn.started < 12_000
+            performance.now() - turn.started < requestLimit
         ) {
+            // A new boundary needs its own caption grace, even when the
+            // preceding clause has already used most of its wait.
+            if (offset > turn.offset)
+                turn.captionsUntil = performance.now() + captionGrace;
             turn.offset = offset;
             this.append(
                 "thinking",
