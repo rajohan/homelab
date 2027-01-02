@@ -192,14 +192,18 @@ loki.process "sanitized" {
 loki.write "monitor" {
   max_streams = 128
   endpoint {
-    url = "https://monitor.home.rajohan.no/loki/api/v1/push"
+    // Use Monitor's fixed address even when HA DNS caches a failed local lookup.
+    url = "https://10.77.20.3/loki/api/v1/push"
+    tls_config {
+      server_name = "monitor.home.rajohan.no"
+    }
     name = "monitor"
     batch_size = "64KiB"
     batch_wait = "2s"
     remote_timeout = "10s"
     min_backoff_period = "1s"
     max_backoff_period = "30s"
-    max_backoff_retries = 20
+    max_backoff_retries = 90
     follow_redirects = false
     proxy_from_environment = false
     basic_auth {
