@@ -1,4 +1,5 @@
-//! A credential is bound to one HTTPS origin. A run shares one MCP session for its calls.
+//! A credential is bound to one HTTPS origin. Connections can be pooled
+//! across calls to that origin without sharing MCP authorization or sessions.
 use reqwest_mcp::{Client, Url, redirect::Policy};
 use rmcp::{
     RoleClient, ServiceExt,
@@ -43,52 +44,81 @@ impl fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 type Session = RunningService<RoleClient, ClientConfig>;
+#[derive(Clone)]
+pub struct Endpoint {
+    uri: Arc<Url>,
+    transport: Arc<OnceCell<Client>>,
+}
 struct Binding {
-    uri: Url,
+    endpoint: Endpoint,
     credential: String,
     session: OnceCell<Session>,
 }
 #[derive(Clone)]
 pub struct Dashboard(Arc<Binding>);
-impl Dashboard {
-    pub fn new(origin: &str, credential: String) -> Result<Self, Failure> {
+impl Endpoint {
+    pub fn new(origin: &str) -> Result<Self, Failure> {
         let mut uri = Url::parse(origin).map_err(|_| Failure::Configuration)?;
         let canonical = uri.origin().ascii_serialization();
         if uri.scheme() != "https"
             || uri.host().is_none()
             || !(origin == canonical
                 || origin.strip_suffix('/') == Some(canonical.as_str()))
-            || credential.is_empty()
+        {
+            return Err(Failure::Configuration);
+        }
+        uri.set_path("/mcp");
+        Ok(Self {
+            uri: Arc::new(uri),
+            transport: Arc::new(OnceCell::new()),
+        })
+    }
+
+    pub fn bind(&self, credential: String) -> Result<Dashboard, Failure> {
+        if credential.is_empty()
             || credential.len() > 512
             || !credential.bytes().all(|b| b.is_ascii_graphic())
         {
             return Err(Failure::Configuration);
         }
-        uri.set_path("/mcp");
-        Ok(Self(Arc::new(Binding {
-            uri,
+        Ok(Dashboard(Arc::new(Binding {
+            endpoint: self.clone(),
             credential,
             session: OnceCell::new(),
         })))
+    }
+}
+impl Dashboard {
+    pub fn new(origin: &str, credential: String) -> Result<Self, Failure> {
+        Endpoint::new(origin)?.bind(credential)
     }
     async fn session(&self) -> Result<&Session, Failure> {
         self.0
             .session
             .get_or_try_init(|| async {
                 let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-                let http = Client::builder()
-                    .https_only(true)
-                    .no_proxy()
-                    .redirect(Policy::none())
-                    .timeout(Duration::from_secs(25))
-                    .build()
-                    .map_err(|_| Failure::Connection)?;
-                let config =
-                    StreamableHttpClientTransportConfig::with_uri(self.0.uri.as_str())
-                        .max_json_response_size(8 * 1024 * 1024)
-                        .max_sse_event_size(8 * 1024 * 1024)
-                        .max_error_response_size(1024)
-                        .auth_header(self.0.credential.clone());
+                let http = self
+                    .0
+                    .endpoint
+                    .transport
+                    .get_or_try_init(|| async {
+                        Client::builder()
+                            .https_only(true)
+                            .no_proxy()
+                            .redirect(Policy::none())
+                            .timeout(Duration::from_secs(25))
+                            .build()
+                            .map_err(|_| Failure::Connection)
+                    })
+                    .await?
+                    .clone();
+                let config = StreamableHttpClientTransportConfig::with_uri(
+                    self.0.endpoint.uri.as_str(),
+                )
+                .max_json_response_size(8 * 1024 * 1024)
+                .max_sse_event_size(8 * 1024 * 1024)
+                .max_error_response_size(1024)
+                .auth_header(self.0.credential.clone());
                 let client = ClientConfig::new(
                     Default::default(),
                     Implementation::new(

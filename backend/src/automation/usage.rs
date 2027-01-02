@@ -15,6 +15,10 @@ pub(super) struct Action {
     at: String,
     result: Outcome,
     job: Option<Uuid>,
+    /// Resolved for the run owner at read time. The stored action only
+    /// references a call, which expires with its receipt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_run: Option<Uuid>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -32,6 +36,7 @@ pub(crate) async fn record(
     operation: &str,
     granted: bool,
     result: &Result<Value, Error>,
+    call: Option<Uuid>,
 ) {
     if operation == "automation_access" {
         return;
@@ -58,16 +63,19 @@ pub(crate) async fn record(
         at: chrono::Utc::now().to_rfc3339(),
         result: outcome,
         job,
+        agent_run: None,
     };
     // A failed telemetry write must never turn a successful action into a retry.
     if sqlx::query(
-        "UPDATE automation_credentials SET last_action=$1
+        "UPDATE automation_credentials SET last_action=CASE WHEN $4::uuid IS NULL THEN $1::jsonb
+            ELSE $1::jsonb || jsonb_build_object('call',$4::uuid) END
         WHERE account_id=$2 AND id=$3 AND (last_action IS NULL OR
           (last_action->>'at')::timestamptz <= ($1->>'at')::timestamptz)",
     )
     .bind(sqlx::types::Json(action))
     .bind(machine.id)
     .bind(machine.credential)
+    .bind(call)
     .execute(pool)
     .await
     .is_err()

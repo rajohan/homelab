@@ -306,17 +306,34 @@ export function AutomationAccountCard({
                                                     </code>
                                                     <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 text-primary-300">
                                                         <Timestamp value={action.at} />
-                                                        {action.job && (
-                                                            <Link
-                                                                {...detailLink({
-                                                                    kind: "job",
-                                                                    id: action.job,
-                                                                })}
-                                                                className="record-link ml-auto inline-block py-1"
-                                                            >
-                                                                View job
-                                                                <OpenArrow />
-                                                            </Link>
+                                                        {(action.agentRun ||
+                                                            action.job) && (
+                                                            <div className="ml-auto flex flex-wrap items-baseline gap-x-3">
+                                                                {action.agentRun && (
+                                                                    <Link
+                                                                        {...detailLink({
+                                                                            kind: "agent",
+                                                                            id: action.agentRun,
+                                                                        })}
+                                                                        className="record-link inline-block py-1"
+                                                                    >
+                                                                        Agent run
+                                                                        <OpenArrow />
+                                                                    </Link>
+                                                                )}
+                                                                {action.job && (
+                                                                    <Link
+                                                                        {...detailLink({
+                                                                            kind: "job",
+                                                                            id: action.job,
+                                                                        })}
+                                                                        className="record-link inline-block py-1"
+                                                                    >
+                                                                        View job
+                                                                        <OpenArrow />
+                                                                    </Link>
+                                                                )}
+                                                            </div>
                                                         )}
                                                     </div>
                                                 </>

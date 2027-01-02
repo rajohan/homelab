@@ -757,7 +757,9 @@ async fn execute(
             snapshots::call(pool, op, input).await
         }
         op if op.starts_with("ops_backups_") => snapshots::call(pool, op, input).await,
-        op if op.starts_with("ops_jobs_") => jobs::call(pool, &actor, op, input).await,
+        op if op.starts_with("ops_jobs_") => {
+            jobs::call(pool, owner, &actor, op, input).await
+        }
         "ops_worker_overview" => {
             empty(&input)?;
             worker::overview(pool).await

@@ -11,6 +11,14 @@ pub(super) fn submitted(
     operation: &str,
     value: &Value,
 ) -> Option<Value> {
+    let ids = jobs(operation, value)?;
+    let (account, credential) = run.job_reader()?;
+    Some(
+        json!({"follow":{"account":account,"credential":credential,"ids":ids,"controller":false}}),
+    )
+}
+
+pub(super) fn jobs(operation: &str, value: &Value) -> Option<Vec<Uuid>> {
     let ids: Vec<Uuid> = match operation {
         "ops_updates_batchRequest" => {
             serde_json::from_value(value["ids"].clone()).ok()?
@@ -24,10 +32,7 @@ pub(super) fn submitted(
     if ids.is_empty() || ids.len() > 100 {
         return None;
     }
-    let (account, credential) = run.job_reader()?;
-    Some(
-        json!({"follow":{"account":account,"credential":credential,"ids":ids,"controller":false}}),
-    )
+    Some(ids)
 }
 
 /// Submission and execution have independent lifecycles. Only the latter

@@ -30,6 +30,11 @@ impl Machine {
     pub fn capabilities(&self) -> &[String] {
         &self.capabilities
     }
+    /// A later grant cannot enlarge an in-flight request.
+    pub(crate) fn within(mut self, ceiling: &[String]) -> Self {
+        self.capabilities.retain(|grant| ceiling.contains(grant));
+        self
+    }
     pub fn has_grant(&self, grant: &str) -> bool {
         self.capabilities.iter().any(|value| value == grant)
     }
@@ -157,14 +162,7 @@ pub async fn authenticate(
         return Err(invalid);
     }
     let machine = Machine::from_row(&row.ok_or(invalid)?).map_err(unavailable)?;
-    let count: i32 = sqlx::query_scalar("INSERT INTO operation_rate_windows (key,count,expires_at)
-        VALUES ($1,1,now()+interval '1 minute') ON CONFLICT(key) DO UPDATE
-        SET count=CASE WHEN operation_rate_windows.expires_at<=now() THEN 1 ELSE operation_rate_windows.count+1 END,
-        expires_at=CASE WHEN operation_rate_windows.expires_at<=now() THEN now()+interval '1 minute' ELSE operation_rate_windows.expires_at END
-        RETURNING count").bind(machine.id.to_string()).fetch_one(&mut *tx).await.map_err(unavailable)?;
-    if count > 120 {
-        return Err(StatusCode::TOO_MANY_REQUESTS);
-    }
+    charge(&mut tx, machine.id).await?;
     sqlx::query(
         "UPDATE automation_credentials SET last_used_at=now()
         WHERE id=$1 AND (last_used_at IS NULL OR last_used_at<now()-interval '1 minute')",
@@ -175,6 +173,22 @@ pub async fn authenticate(
     .map_err(unavailable)?;
     tx.commit().await.map_err(unavailable)?;
     Ok(machine)
+}
+
+/// One authenticated API request or one ticket issued for a run action.
+pub(crate) async fn charge(
+    db: &mut sqlx::PgConnection,
+    account: Uuid,
+) -> Result<(), StatusCode> {
+    let count: i32 = sqlx::query_scalar("INSERT INTO operation_rate_windows (key,count,expires_at)
+        VALUES ($1,1,now()+interval '1 minute') ON CONFLICT(key) DO UPDATE
+        SET count=CASE WHEN operation_rate_windows.expires_at<=now() THEN 1 ELSE operation_rate_windows.count+1 END,
+        expires_at=CASE WHEN operation_rate_windows.expires_at<=now() THEN now()+interval '1 minute' ELSE operation_rate_windows.expires_at END
+        RETURNING count").bind(account.to_string()).fetch_one(db).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    if count > 120 {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
+    Ok(())
 }
 
 /// Keep revocation and permission edits ordered with a confirmed queue submission.

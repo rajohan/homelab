@@ -102,6 +102,43 @@ pub(super) struct Details {
     run: RunDetails,
     #[serde(flatten)]
     receipts: output::Page<Receipt>,
+    /// Dashboard requests on this page, available only to the signed-in owner.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    dashboard: Vec<DashboardCall>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DashboardCall {
+    receipt: Uuid,
+    account: String,
+    operation: String,
+    state: String,
+    jobs: Vec<Uuid>,
+}
+
+async fn dashboard_calls(
+    pool: &PgPool,
+    owner: &str,
+    page: &output::Page<Receipt>,
+) -> Result<Vec<DashboardCall>, Error> {
+    if crate::is_external() || page.rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let receipts: Vec<_> = page.rows.iter().map(|row| row.id).collect();
+    let calls=sqlx::query_scalar::<_,sqlx::types::Json<DashboardCall>>(
+        "SELECT to_jsonb(x) FROM (
+            SELECT d.receipt_id AS receipt,coalesce(a.label,'Dashboard') AS account,d.operation,
+                CASE WHEN d.state='issued' AND d.expires_at<=clock_timestamp() THEN 'expired'
+                     ELSE d.state END AS state,d.job_ids AS jobs
+            FROM mira_dashboard_calls d JOIN mira_tool_receipts t ON t.id=d.receipt_id
+            JOIN mira_runs r ON r.id=t.run_id
+            JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL
+            LEFT JOIN automation_accounts a ON a.id=d.account_id
+            WHERE d.receipt_id=ANY($1) AND r.owner=$2 ORDER BY d.id LIMIT 64
+        ) x"
+    ).bind(&receipts).bind(owner).fetch_all(pool).await?;
+    Ok(calls.into_iter().map(|row| row.0).collect())
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -319,9 +356,11 @@ pub(super) async fn call(
             .bind(crate::has_grant("mira:activity:read") && crate::has_grant("mira:conversations:read"))
             .fetch_all(pool)
             .await?;
+            let receipts = output::Page::with_cursor(rows, 32, |r| r.id);
             Ok(json!(Details {
                 run: run.0,
-                receipts: output::Page::with_cursor(rows, 32, |r| r.id)
+                dashboard: dashboard_calls(pool, owner, &receipts).await?,
+                receipts,
             }))
         }
         "mira_runs_cancel" => {

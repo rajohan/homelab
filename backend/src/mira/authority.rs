@@ -117,7 +117,7 @@ pub(crate) struct RunPrincipal {
     /// when an assignment's answer started it, since a reaction is shown like its reply.
     reacts: bool,
     dashboard: Option<Machine>,
-    endpoint: Option<homelab_mcp_client::Dashboard>,
+    endpoint: Option<homelab_mcp_client::Endpoint>,
 }
 impl RunPrincipal {
     pub(crate) fn chat(&self) -> Uuid {
@@ -388,7 +388,25 @@ impl RunPrincipal {
         self.allows(operation)
             .then(|| (account.id, account.credential, account.subject.clone()))
     }
-    pub(super) fn endpoint(&self) -> Result<&homelab_mcp_client::Dashboard, Error> {
+    pub(super) fn connection(&self) -> Result<&Machine, Error> {
+        self.dashboard
+            .as_ref()
+            .ok_or_else(|| Error::forbidden("Dashboard access was withdrawn."))
+    }
+
+    /// A receiver can check an existing grant for one operation, never mint the
+    /// next one. Only the executor attaches an outbound endpoint.
+    pub(super) fn accept(mut self, machine: Machine, op: &str) -> Result<Self, Error> {
+        self.dashboard = Some(machine);
+        if !self.allows(op) {
+            return Err(Error::forbidden(
+                "This run no longer permits the operation.",
+            ));
+        }
+        Ok(self)
+    }
+
+    pub(super) fn endpoint(&self) -> Result<&homelab_mcp_client::Endpoint, Error> {
         self.endpoint
             .as_ref()
             .ok_or_else(|| Error::forbidden("The dashboard connection is unavailable."))
@@ -478,7 +496,8 @@ impl RunPrincipal {
             now.endpoint = self.endpoint.clone();
             now.dashboard = crate::access::current(pool, account.id, account.credential)
                 .await?
-                .filter(|fresh| fresh.subject == account.subject);
+                .filter(|fresh| fresh.subject == account.subject)
+                .map(|fresh| fresh.within(account.capabilities()));
         }
         now.for_session(self.reviewing_knowledge, self.partner.clone())
     }
@@ -766,7 +785,7 @@ pub(in crate::mira) fn delegated_read(op: &str) -> bool {
 pub(super) async fn dashboard_access(
     pool: &PgPool,
     owner: &str,
-) -> Option<(homelab_mcp_client::Dashboard, Machine)> {
+) -> Option<(homelab_mcp_client::Endpoint, Machine)> {
     if std::env::var("HOMELAB_MIRA_DASHBOARD_OWNER")
         .ok()
         .as_deref()
@@ -776,7 +795,7 @@ pub(super) async fn dashboard_access(
     }
     let origin = std::env::var("HOMELAB_MIRA_DASHBOARD_ORIGIN").ok()?;
     let token = std::env::var("HOMELAB_MIRA_DASHBOARD_TOKEN").ok()?;
-    let client = homelab_mcp_client::Dashboard::new(&origin, token.clone()).ok()?;
+    let client = homelab_mcp_client::Endpoint::new(&origin).ok()?;
     let machine = crate::access::authenticate(pool, &format!("Bearer {token}"))
         .await
         .ok()?;

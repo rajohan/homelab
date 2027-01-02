@@ -201,7 +201,9 @@ Before queuing an approved service restart or PBS action, the dashboard checks
 that the original run and its exact connection still permit that proposal.
 If the connection has changed, request a new proposal.
 
-In a manual chat or operator-started task, use the dashboard tools offered to the current run. The executor filters them by run permissions and the connected account's grants. The dashboard checks the machine credential and current grants on each request to `/mcp`. `mira_dashboard_state` reports stored observations. It cannot confirm permission to make a live request.
+In a manual chat or operator-started task, use the dashboard tools offered to the current run. The executor filters them by run permissions and the connected account's grants. For each call to `/mcp`, the executor sends a single-use authorization for the exact request. It expires after 75 seconds. The dashboard checks the active run, its lease, the connected account, current permissions and any reviewed intent again before dispatch. The long-lived API token stays on the executor. `mira_dashboard_state` reports stored observations. It cannot confirm permission to make a live request.
+
+In **Jobs → Agent runs → Tool outcomes**, the conversation owner can see which dashboard account a tool used and open a submitted job. **Requested by → Agent run** links back from the job. The last action under **Settings → Connections → API access** also links to the owner’s run. These links require a retained conversation and receipt. A successful submission is independent of the worker’s outcome.
 
 To connect a deployment, create a dedicated automation account in [Settings → Connections → API access](operations.md#automation-access). Supply its token as `HOMELAB_MIRA_DASHBOARD_TOKEN` only to the Mira executor. Set `HOMELAB_MIRA_DASHBOARD_OWNER` to the intended Homelab operator ID and `HOMELAB_MIRA_DASHBOARD_ORIGIN` to the canonical HTTPS dashboard origin. Enabling a view takes the corresponding read permission. For example, checking available updates requires both `updates:refresh` and `jobs:run`; it does not require `updates:apply`. Rotate or revoke this credential in Settings.
 

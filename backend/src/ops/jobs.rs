@@ -320,7 +320,7 @@ pub(crate) fn public_results(values: &Value) -> bool {
     })
 }
 
-async fn detail(pool: &PgPool, req: Detail) -> Result<Value, Error> {
+async fn detail(pool: &PgPool, owner: &str, req: Detail) -> Result<Value, Error> {
     let n = page::limit(req.limit)?;
     let mut sql = QueryBuilder::<Postgres>::new("SELECT to_jsonb(r) FROM (SELECT ");
     sql.push(COLS).push(",").push(MESSAGE).push(r#" AS message,
@@ -356,11 +356,26 @@ async fn detail(pool: &PgPool, req: Detail) -> Result<Value, Error> {
     let more = events.len() > n as usize;
     events.truncate(n as usize);
     let next = events.last().filter(|_| more).map(|e| &e["id"]);
-    Ok(json!({"run":run,"events":events,"nextCursor":next}))
+    let mut response = json!({"run":run,"events":events,"nextCursor":next});
+    // A job can be visible to other operators or machine accounts. Only the
+    // person who owns the conversation may follow the link back to its run.
+    if !crate::is_external() && let Some(id)=sqlx::query_scalar::<_,Uuid>(
+        "SELECT r.id FROM mira_dashboard_calls d
+        JOIN mira_tool_receipts t ON t.id=d.receipt_id
+        JOIN mira_runs r ON r.id=t.run_id AND r.owner=$1
+        JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL
+        JOIN job_runs j ON j.id=$2 AND j.requested_by='automation:'||d.account_id::text
+        WHERE d.job_ids <> '{}' AND d.job_ids @> ARRAY[$2::uuid] AND d.state='completed'
+        ORDER BY d.id LIMIT 1"
+    ).bind(owner).bind(req.id).fetch_optional(pool).await? {
+        response["agentRun"]=json!(id);
+    }
+    Ok(response)
 }
 
 pub(super) async fn call(
     pool: &PgPool,
+    owner: &str,
     actor: &str,
     op: &str,
     input: Value,
@@ -371,7 +386,7 @@ pub(super) async fn call(
             super::activity::read(pool, actor, crate::has_grant("updates:read")).await
         }
         "ops_jobs_list" => list(pool, serde_json::from_value(input)?).await,
-        "ops_jobs_detail" => detail(pool, serde_json::from_value(input)?).await,
+        "ops_jobs_detail" => detail(pool, owner, serde_json::from_value(input)?).await,
         "ops_jobs_cancel" => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]

@@ -149,6 +149,8 @@ pub(super) struct RecordedEvent {
 #[serde(rename_all = "camelCase")]
 pub(super) struct JobDetail {
     run: DetailedJob,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_run: Option<String>,
     events: Vec<RecordedEvent>,
     next_cursor: Option<String>,
 }

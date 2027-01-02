@@ -5,6 +5,7 @@ import {
     EventTimeline,
     Inspector,
     listContinuation,
+    OpenArrow,
     queryRefresh,
     QueryStatus,
     Timestamp,
@@ -51,6 +52,7 @@ export function RunDetailDialog({
         retry: false,
     });
     const run = query.data?.pages[0]?.run;
+    const agentRun = query.data?.pages[0]?.agentRun;
     const events = query.data?.pages.flatMap((page) => page.events.map(jobEvent)) ?? [];
     const stale = query.isRefetchError;
     function runTime(time: string | null, pending: string) {
@@ -116,7 +118,17 @@ export function RunDetailDialog({
                                 items={[
                                     {
                                         label: "Requested by",
-                                        value: formatJobActor(run.requestedBy),
+                                        value: agentRun ? (
+                                            <RelatedLink
+                                                detail={{ kind: "agent", id: agentRun }}
+                                                className="record-link inline-block"
+                                            >
+                                                Agent run
+                                                <OpenArrow />
+                                            </RelatedLink>
+                                        ) : (
+                                            formatJobActor(run.requestedBy)
+                                        ),
                                     },
                                     {
                                         label: "Attempt",

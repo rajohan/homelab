@@ -74,6 +74,7 @@ fn context(rows: &Value) -> Option<Value> {
     (!operator.is_empty()).then(|| json!({"history":history,"operator":operator}))
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
 pub(super) struct Reviewed {
     pub(super) version: i32,
     pub(super) expires: Option<i64>,

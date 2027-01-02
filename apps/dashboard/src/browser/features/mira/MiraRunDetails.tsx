@@ -33,6 +33,7 @@ import { useOperation } from "../operations/useOperation";
 import { MIRA, namedAgent } from "./agentAppearance";
 import { AgentLabel } from "./AgentLabel";
 import { AgentRunStatus } from "./AgentRunStatus";
+import { DashboardCallLinks } from "./DashboardCallLinks";
 import { unavailableReasons } from "./fallbackText";
 import { modelName } from "./modelChoices";
 import { PermissionSummary } from "./PermissionSummary";
@@ -66,6 +67,7 @@ export function MiraRunDetails({
     });
     const run = query.data?.pages[0]?.run;
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
+    const calls = query.data?.pages.flatMap((page) => page.dashboard ?? []) ?? [];
     const stop = useOperation((runId: string, signal) =>
         api.mira.runs.cancel.mutate({ id: runId }, { signal })
     );
@@ -229,13 +231,25 @@ export function MiraRunDetails({
                                     presentation="feed"
                                     events={rows.map((tool) => {
                                         const { label, tone } = toolOutcome(tool);
+                                        const requests = calls.filter(
+                                            (call) => call.receipt === tool.id
+                                        );
                                         return {
                                             id: tool.id,
                                             time: new Date(tool.createdAt).toISOString(),
                                             title: toolLabel(tool.tool),
                                             tone,
                                             badge: <Badge tone={tone}>{label}</Badge>,
-                                            detail: tool.message,
+                                            detail:
+                                                requests.length > 0 ? (
+                                                    <DashboardCallLinks
+                                                        calls={requests}
+                                                        tool={tool.tool}
+                                                        message={tool.message}
+                                                    />
+                                                ) : (
+                                                    tool.message
+                                                ),
                                         };
                                     })}
                                 />
