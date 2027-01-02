@@ -200,9 +200,24 @@ pub(super) async fn withdraw(
     owner: &str,
     id: Uuid,
 ) -> Result<bool, Error> {
-    let retired=sqlx::query("UPDATE mira_computer_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,observation_id=NULL,finished_at=clock_timestamp()
-           WHERE owner=$1 AND access_id=$2 AND state IN ('queued','claimed','completed')").bind(owner).bind(id).execute(&mut *db).await?.rows_affected();
-    Ok(retired > 0)
+    // The active-command index permits only one receipt per grant. The
+    // executor waits on that receipt, while the PC waits on the grant ID.
+    let Some(receipt) = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE mira_computer_commands
+         SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,
+             payload=NULL,result=NULL,observation_id=NULL,finished_at=clock_timestamp()
+         WHERE owner=$1 AND access_id=$2 AND state IN ('queued','claimed','completed')
+         RETURNING id",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?
+    else {
+        return Ok(false);
+    };
+    super::wake::signal(db, receipt).await?;
+    Ok(true)
 }
 
 async fn retire(db: &mut PgConnection, owner: &str, id: Uuid) -> Result<(), Error> {
