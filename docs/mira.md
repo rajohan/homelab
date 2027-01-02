@@ -275,7 +275,8 @@ When a flow is selected, its specialists work in order before the lead replies.
 | Update approved documentation     | Writer        | Prepare the approved documentation edit.                                                                                                                        |
 
 Both daily report starters request Norwegian Bokmål for the title, draft and final text.
-For the morning brief, Mira checks the weather in Spydeberg and uses
+For the morning brief, Mira checks the weather in Spydeberg. With the
+default [mail access](mira-agentmail.md#mail-access-per-schedule) she uses
 `mira_mail_counts` to get two numbers for the last 24 hours. They show how
 many eligible messages arrived and how many of those remain unread.
 The report flags incomplete checks. Mira and the specialists in this brief

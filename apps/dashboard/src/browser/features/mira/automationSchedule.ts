@@ -24,6 +24,38 @@ import {
 export type EventSchedule = Extract<MiraSchedule, { kind: "event" }>;
 export type Rule = NonNullable<EventSchedule["conditions"]>;
 
+type MailScope = MiraAutomation["mailScope"];
+export const mailLabels: Record<MailScope, string> = {
+    none: "No access",
+    counts: "Counts only",
+    message: "Triggering message",
+    thread: "Received thread",
+    inbox: "Inbox",
+};
+
+/** Limit the editor to the scopes supported by this schedule.
+ * @param kind Work assigned to the lead.
+ * @param schedule Current trigger, which determines whether there can be a source message.
+ * @returns Available scopes and the default for a new schedule.
+ */
+export function scheduleMail(kind: MiraAutomation["kind"], schedule: MiraSchedule) {
+    const incoming = schedule.kind === "event" && schedule.event === "agentmail";
+    const options: MailScope[] = ["none"];
+    let initial: MailScope = "none";
+    if (kind !== "improvement") {
+        options.push("counts");
+        if (kind === "brief") initial = "counts";
+        else {
+            if (incoming) {
+                options.push("message", "thread");
+                initial = "message";
+            }
+            options.push("inbox");
+        }
+    }
+    return { initial, options };
+}
+
 export const operationsEvents = {
     incident_opened: {
         label: "Incident opened",

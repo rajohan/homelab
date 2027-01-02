@@ -446,6 +446,7 @@ export type Delivery = "reports" | "changes" | "silent";
  */
 export type Fallbacks1 = string[];
 export type Kind1 = "brief" | "summary" | "improvement" | "memory" | "custom";
+export type MailScope = "none" | "counts" | "message" | "thread" | "inbox";
 export type Services =
     | "all"
     | {
@@ -565,6 +566,7 @@ export type Delivery1 = "reports" | "changes" | "silent";
  */
 export type Fallbacks2 = string[];
 export type Kind2 = "brief" | "summary" | "improvement" | "memory" | "custom";
+export type MailScope1 = "none" | "counts" | "message" | "thread" | "inbox";
 export type Services1 =
     | "all"
     | {
@@ -4952,6 +4954,10 @@ export interface Definition {
     flow?: Versioned1 | null;
     kind: Kind1;
     /**
+     * Omit on edit to preserve the schedule's current mail access.
+     */
+    mailScope?: MailScope | null;
+    /**
      * For timed custom work only. Open the window while the automation runs.
      */
     maintenance?: Scope2 | null;
@@ -5111,6 +5117,7 @@ export interface Schedules {
         } | null;
         id: string;
         kind: "brief" | "summary" | "improvement" | "memory" | "custom";
+        mailScope: "none" | "counts" | "message" | "thread" | "inbox";
         maintenance?: {
             /**
              * Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
@@ -5326,6 +5333,10 @@ export interface Update1 {
     flow?: Versioned3 | null;
     id: string;
     kind: Kind2;
+    /**
+     * Omit on edit to preserve the schedule's current mail access.
+     */
+    mailScope?: MailScope1 | null;
     /**
      * For timed custom work only. Open the window while the automation runs.
      */
@@ -8509,6 +8520,10 @@ export interface ById {
      * Continue at the nextOffset from the last response for this message.
      */
     offset?: number;
+    /**
+     * In a mail-triggered thread, reuse the list cursor that located this message on every read.
+     */
+    threadCursor?: string | null;
 }
 export interface MessageDetail {
     attachments: {

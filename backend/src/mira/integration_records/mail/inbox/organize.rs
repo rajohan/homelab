@@ -182,16 +182,24 @@ async fn claim_change(
     version: i32,
     op: &str,
 ) -> Result<bool, Error> {
-    let current = run.refresh_for(pool, op).await?;
-    if !current.allows(op)
-        || !current.may_label_mail(&p.inbox, &message.message_id)
-        || (op == MANAGE && current.mail_management() != run.mail_management())
-    {
+    let permits = |current: &authority::RunPrincipal| {
+        current.allows(op)
+            && current.mail_scope() == run.mail_scope()
+            && current.mail_reference() == run.mail_reference()
+            && current.may_label_mail(&p.inbox, &message.message_id)
+            && (op != MANAGE || current.mail_management() == run.mail_management())
+    };
+    if !permits(&run.refresh_for(pool, op).await?) {
         return Ok(false);
     }
     let receipt = active_receipt()?;
     let mut tx = pool.begin().await?;
     crate::mira::lock_controls(&mut tx, run.owner()).await?;
+    if !permits(
+        &authority::RunPrincipal::in_connection(&mut tx, run.id(), run.lease()).await?,
+    ) {
+        return Ok(false);
+    }
     if p.access(&mut tx).await? != version {
         return Err(paused());
     }

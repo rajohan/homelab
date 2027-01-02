@@ -22,6 +22,7 @@ import {
     Clock,
     History,
     ListChecks,
+    Mail,
     Pencil,
     Play,
     Wrench,
@@ -36,7 +37,7 @@ import { AgentLabel } from "./AgentLabel";
 import { AgentRunStatus } from "./AgentRunStatus";
 import { AutomationFlow } from "./AutomationFlow";
 import { AutomationPreview } from "./AutomationPreview";
-import type { ScheduleReading } from "./automationSchedule";
+import { mailLabels, type ScheduleReading } from "./automationSchedule";
 import { miraStatusTone } from "./statusTone";
 import { useAgentRuns } from "./useAgentRuns";
 import type { ScheduleActions } from "./useAutomationActions";
@@ -171,6 +172,11 @@ export function AutomationDetails({
                                     label: "Run limit",
                                     value: describeDuration(automation.budgetSeconds),
                                     icon: Clock,
+                                },
+                                {
+                                    label: "Mail access",
+                                    value: mailLabels[automation.mailScope],
+                                    icon: Mail,
                                 },
                                 {
                                     label: "Notifications",
