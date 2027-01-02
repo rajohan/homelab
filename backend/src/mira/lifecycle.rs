@@ -29,18 +29,45 @@ pub(super) async fn change(
 ) -> Result<Value, Error> {
     let q: Change = serde_json::from_value(input)?;
     let mut tx = pool.begin().await?;
-    lock_controls(&mut tx, owner).await?;
+    change_in(&mut tx, owner, q).await?;
+    tx.commit().await?;
+    Ok(Value::Null)
+}
+
+pub(super) async fn delete_in(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    target: Versioned,
+) -> Result<(), Error> {
+    change_in(
+        tx,
+        owner,
+        Change {
+            id: target.id,
+            version: target.version,
+            action: Action::Delete,
+        },
+    )
+    .await
+}
+
+async fn change_in(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    q: Change,
+) -> Result<(), Error> {
+    lock_controls(tx, owner).await?;
     if matches!(q.action, Action::Delete) {
-        lock_proposals(&mut tx, owner).await?;
+        lock_proposals(tx, owner).await?;
     }
     let conversation=sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE")
-        .bind(q.id).bind(owner).bind(q.version).fetch_optional(&mut *tx).await?;
+        .bind(q.id).bind(owner).bind(q.version).fetch_optional(&mut **tx).await?;
     if conversation.is_none() {
         return Err(Error::conflict(
             "The conversation changed. Refresh before continuing.",
         ));
     }
-    if let Some(message) = blocker(&mut tx, owner, q.id).await? {
+    if let Some(message) = blocker(tx, owner, q.id).await? {
         return Err(Error::conflict(&message));
     }
     if matches!(q.action, Action::Delete) {
@@ -62,18 +89,17 @@ pub(super) async fn change(
         )
         .bind(owner)
         .bind(q.id)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await?;
         for child in delegated {
-            if let Some(message) = blocker(&mut tx, owner, child).await? {
+            if let Some(message) = blocker(tx, owner, child).await? {
                 return Err(Error::conflict(&message));
             }
-            apply(&mut tx, owner, child, Action::Delete, &crate::actor(owner)).await?;
+            apply(tx, owner, child, Action::Delete, &crate::actor(owner)).await?;
         }
     }
-    apply(&mut tx, owner, q.id, q.action, &crate::actor(owner)).await?;
-    tx.commit().await?;
-    Ok(Value::Null)
+    apply(tx, owner, q.id, q.action, &crate::actor(owner)).await?;
+    Ok(())
 }
 
 /// The operator move holds the controls lock and the versioned conversation row.

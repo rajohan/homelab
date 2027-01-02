@@ -68,15 +68,12 @@ pub async fn call(
         "tasks.create"
         | "tasks.update"
         | "tasks.addProgress"
-        | "tasks.changeProgress" => {
+        | "tasks.changeProgress"
+        | "tasks.delete" => {
             let mut tx = pool.begin().await?;
             let result = write_in(&mut tx, owner, op, input).await?;
             tx.commit().await?;
             result
-        }
-        "tasks.delete" => {
-            write::delete(pool, owner, serde_json::from_value(input)?).await?;
-            Value::Null
         }
         "tasks.progress" => {
             json!(read::progress(pool, owner, serde_json::from_value(input)?).await?)
@@ -110,6 +107,10 @@ pub(crate) async fn write_in(
         }
         "tasks.addProgress" => {
             json!(write::add_progress(tx, owner, serde_json::from_value(input)?).await?)
+        }
+        "tasks.delete" => {
+            write::delete(tx, owner, serde_json::from_value(input)?).await?;
+            Value::Null
         }
         _ => return Err(Error::missing("Unknown task change.")),
     })

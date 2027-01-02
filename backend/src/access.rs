@@ -4,10 +4,17 @@ use sqlx::{PgPool, Row};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Service,
+    Personal,
+    MiraProfile,
+}
+
 #[derive(Clone)]
 pub struct Machine {
     pub subject: String,
-    personal_owner: bool,
+    source: Source,
     pub id: Uuid,
     pub credential: Uuid,
     capabilities: Vec<String>,
@@ -24,7 +31,7 @@ impl Machine {
     ) -> Self {
         Self {
             subject: owner.to_owned(),
-            personal_owner: false,
+            source: Source::MiraProfile,
             id,
             credential: generation,
             capabilities,
@@ -37,11 +44,20 @@ impl Machine {
         let capabilities: sqlx::types::Json<Vec<String>> = row.try_get("capabilities")?;
         Ok(Self {
             subject: owner.unwrap_or(account).to_string(),
-            personal_owner: owner.is_some(),
+            source: if owner.is_some() {
+                Source::Personal
+            } else {
+                Source::Service
+            },
             id: account,
             credential: row.try_get("id")?,
             capabilities: capabilities.0,
         })
+    }
+
+    /// Only explicit operator choices enable new run-only permissions.
+    pub(crate) fn is_mira_profile(&self) -> bool {
+        self.source == Source::MiraProfile
     }
 
     pub fn capabilities(&self) -> &[String] {
@@ -117,7 +133,7 @@ impl Machine {
                         | "ops_updates_batchRequest"
                 ) || self.has_grant("jobs:run"));
         }
-        if !self.personal_owner {
+        if self.source != Source::Personal {
             return false;
         }
         if let Some(actions) = self.actions(operation) {

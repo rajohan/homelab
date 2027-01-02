@@ -7,7 +7,7 @@ use super::{
 };
 use crate::mira::Fallbacks;
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
 
 type Tx<'a> = Transaction<'a, Postgres>;
@@ -573,33 +573,32 @@ pub(super) async fn change_progress(
 }
 
 pub(super) async fn delete(
-    pool: &PgPool,
+    tx: &mut Transaction<'_, Postgres>,
     owner: &str,
     input: Revision,
 ) -> Result<(), Error> {
     if input.version < 1 {
         return Err(Error::bad("Invalid task revision."));
     }
-    let mut tx = pool.begin().await?;
     for scope in ["controls", "proposals"] {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("mira:{scope}:{owner}"))
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
     }
     let id = input.id;
     let task = sqlx::query("SELECT id FROM mira_tasks WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE")
-        .bind(id).bind(owner).bind(input.version).fetch_optional(&mut *tx).await?;
+        .bind(id).bind(owner).bind(input.version).fetch_optional(&mut **tx).await?;
     if task.is_none() {
         return Err(Error::conflict(
             "The task changed. Refresh before deleting.",
         ));
     }
-    require_external_editable(&mut tx, owner, id).await?;
+    require_external_editable(tx, owner, id).await?;
     let (active_job,running):(bool,bool)=sqlx::query_as("SELECT
         EXISTS(SELECT 1 FROM mira_code_jobs WHERE task_id=$1 AND owner=$2 AND (state IN ('queued','running') OR cleanup='pending')),
         EXISTS(SELECT 1 FROM mira_runs WHERE task_id=$1 AND owner=$2 AND state IN ('queued','running'))")
-        .bind(id).bind(owner).fetch_one(&mut *tx).await?;
+        .bind(id).bind(owner).fetch_one(&mut **tx).await?;
     if active_job {
         return Err(Error::conflict(
             "Cancel or finish the code jobs before deleting this task.",
@@ -617,7 +616,7 @@ pub(super) async fn delete(
     )
     .bind(id)
     .bind(owner)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query(
         "UPDATE mira_tool_receipts t SET proposal=NULL,
@@ -629,22 +628,22 @@ pub(super) async fn delete(
     )
     .bind(owner)
     .bind(id.to_string())
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query(r#"UPDATE mira_code_jobs SET
         content='{"title":"Deleted job","command":"true","inputs":[],"outputs":[]}'::jsonb,
         content_hash='', stdout='', stderr='', output='', files='[]'::jsonb, message=NULL,
         state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END, version=version+1
         WHERE owner=$1 AND task_id=$2"#)
-        .bind(owner).bind(id).execute(&mut *tx).await?;
+        .bind(owner).bind(id).execute(&mut **tx).await?;
     sqlx::query("DELETE FROM mira_git_links WHERE owner=$1 AND task_id=$2")
         .bind(owner)
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     sqlx::query("DELETE FROM mira_progress WHERE task_id=$1")
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     sqlx::query(
         "UPDATE mira_tool_receipts t SET command_record=NULL FROM mira_runs r
@@ -655,9 +654,8 @@ pub(super) async fn delete(
     )
     .bind(owner)
     .bind(id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    crate::event(&mut tx, owner, "task.deleted", &id.to_string()).await?;
-    tx.commit().await?;
+    crate::event(tx, owner, "task.deleted", &id.to_string()).await?;
     Ok(())
 }

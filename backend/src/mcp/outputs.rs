@@ -48,6 +48,8 @@ pub(super) fn schema(op: &str) -> Option<Value> {
         | "mira_mail_cancel"
         | "mira_memory_delete"
         | "mira_reports_change"
+        | "mira_reports_delete"
+        | "mira_conversations_delete"
         | "mira_runs_cancel"
         | "mira_runtime_settings"
         | "mira_runtime_default" => Some(json!({"type":"null"})),

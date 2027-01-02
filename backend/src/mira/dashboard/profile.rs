@@ -183,6 +183,7 @@ fn available() -> Vec<String> {
     all.into_iter()
         .filter(|key| {
             operations.contains(&key.as_str())
+                || mira::record_delete::profile_only(key)
                 || matches!(
                     key.as_str(),
                     "mira:conversations:read"
@@ -231,7 +232,9 @@ async fn describe(db: &mut PgConnection, owner: &str) -> Result<DashboardProfile
             view.capabilities = view
                 .available
                 .iter()
-                .filter(|name| machine.has_grant(name))
+                .filter(|name| {
+                    !mira::record_delete::profile_only(name) && machine.has_grant(name)
+                })
                 .cloned()
                 .collect();
         }
