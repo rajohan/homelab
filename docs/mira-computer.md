@@ -311,7 +311,11 @@ An explicit operator request instead presents the requested scope and a
 window picker for one-window access. The operator can allow foreground
 control or background clicks on the selected window. Closing the prompt
 declines. The server sends UTC deadlines truncated to milliseconds. The
-supervisor and local controller each verify both deadlines.
+supervisor and local controller each verify both deadlines. The server allows
+59 seconds to accept an invitation and issues time-limited sessions one second
+inside the PC's maximum lifetime to tolerate small clock differences. A shorter
+run or pairing deadline still wins. An expired or out-of-range invitation is
+declined before opening the controller. The paired PC stays connected.
 
 Only visible, non-elevated windows in the current interactive session are offered.
 The selection pins the canonical local executable, PID, process creation time and

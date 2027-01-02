@@ -139,9 +139,11 @@ pub(super) async fn reserve(
         ));
     }
     let id = Uuid::now_v7();
+    // Issue bounded grants one second inside the PC's hard limits. The
+    // notification can reach a slightly slower clock almost immediately.
     let result=sqlx::query("WITH timing AS MATERIALIZED (SELECT clock_timestamp() AS at),
         run AS (SELECT r.lease_token, CASE WHEN $5 THEN $6::timestamptz ELSE least($6::timestamptz,
-          timing.at+CASE WHEN $11 THEN interval '8 hours' ELSE interval '5 minutes' END,
+          timing.at+CASE WHEN $11 THEN interval '8 hours' ELSE interval '5 minutes' END-interval '1 second',
           r.started_at+nullif(r.budget_seconds,0)*interval '1 second') END AS until,
           timing.at,jsonb_build_array(coalesce(u.version,1),a.version,s.version,CASE WHEN a.schedule->>'event'='agentmail' THEN i.version END) AS controls
           FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner CROSS JOIN timing
