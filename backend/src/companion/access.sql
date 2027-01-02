@@ -1,9 +1,9 @@
 SELECT g.id,g.owner,g.computer_id AS "computerId",g.run_id AS "runId",r.conversation_id AS "conversationId",g.keep_open AS "keepOpen",g.mode,g.scope,g.state,g.automatic,
             g.connection_id AS "connectionId",g.target_id AS "targetId",g.run_lease AS "runLease",g.expires_at AS "expiresAt",
-            least(g.expires_at,g.created_at+interval '1 minute') AS "consentExpiresAt",
-            (g.expires_at<=clock_timestamp() OR (g.state='pending' AND g.created_at<=clock_timestamp()-interval '1 minute')) AS expired,
+            invitation.deadline AS "consentExpiresAt",
+            (g.expires_at<=clock_timestamp() OR (g.state='pending' AND invitation.deadline<=clock_timestamp())) AS expired,
             (g.state IN ('pending','active') AND g.expires_at>clock_timestamp()
-             AND (g.state<>'pending' OR (g.created_at>clock_timestamp()-interval '1 minute'
+             AND (g.state<>'pending' OR (invitation.deadline>clock_timestamp()
                  AND r.state='running' AND NOT r.cancel_requested AND r.lease_token=g.run_lease
                  AND r.lease_expires_at>clock_timestamp() AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp())))
              AND c.state='paired' AND c.platform='win32' AND c.version=g.computer_version AND c.connection_id=g.connection_id
@@ -29,6 +29,8 @@ SELECT g.id,g.owner,g.computer_id AS "computerId",g.run_id AS "runId",r.conversa
             greatest(0,least(5000,floor(extract(epoch FROM (least(g.expires_at,c.expires_at,c.connection_expires_at,
                 CASE WHEN g.keep_open THEN g.expires_at ELSE least(r.lease_expires_at,r.started_at+nullif(r.budget_seconds,0)*interval '1 second') END)-clock_timestamp()))*1000)))::int AS "validForMs"
         FROM mira_computer_access g JOIN mira_computers c ON c.id=g.computer_id AND c.owner=g.owner
+        -- Keep the same clock margin as the session limit in operator::reserve.
+        CROSS JOIN LATERAL (SELECT least(g.expires_at,g.created_at+interval '59 seconds') AS deadline) invitation
         JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner
         JOIN mira_conversations v ON v.id=r.conversation_id AND v.owner=g.owner
         LEFT JOIN mira_switches u ON u.owner=g.owner AND u.key='autonomy'

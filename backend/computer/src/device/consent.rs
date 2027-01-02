@@ -253,7 +253,7 @@ async fn review(
     request: &Request,
     stop: &mut watch::Receiver<bool>,
 ) -> Result<()> {
-    let times = deadlines::verify(
+    let Ok(times) = deadlines::verify(
         request
             .consent_expires_at
             .as_deref()
@@ -261,8 +261,11 @@ async fn review(
         &request.expires_at,
         request.keep_open,
         request.automatic,
-    )
-    .map_err(|_| Failure::Rejected)?;
+    ) else {
+        // Nothing has been opened or dispatched. Retire just this invitation
+        // through the normal stop path and keep the paired worker connected.
+        return Ok(());
+    };
     let deadline = Instant::from_std(times.session);
     let mut surface = host::visible(device)?;
     let mut events = surface.events()?;
