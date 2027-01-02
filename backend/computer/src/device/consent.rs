@@ -251,11 +251,17 @@ impl Grant<'_> {
                 let mut receipt = self.binding();
                 receipt["commandId"] = json!(command.command_id);
                 receipt["result"] = result;
-                if self
+                let ack = self
                     .device
                     .post::<Value>("commands/finish", &receipt)
-                    .await?
-                    != json!({"commandId":command.command_id,"accepted":true})
+                    .await?;
+                // The server closes the grant for unknown results and expired
+                // commands. An exact negative reply is a valid acknowledgement.
+                let retired =
+                    ack == json!({"commandId":command.command_id,"accepted":false});
+                if !retired
+                    && (unknown
+                        || ack != json!({"commandId":command.command_id,"accepted":true}))
                 {
                     return Err(Failure::InvalidReceipt);
                 }
@@ -265,16 +271,20 @@ impl Grant<'_> {
                     dispatched = false;
                     return Err(error);
                 }
-                Ok(unknown)
+                Ok(retired)
             };
             match timeout_at(until, operation).await {
                 // A further read needs a new worker and all permit checks.
                 // Failed native cleanup remains fatal for this connection.
                 Ok(Ok(false)) if close_worker => driver.close().await?,
                 Ok(Ok(false)) => {}
-                // Never replay a delivery when an acknowledgement may have been lost.
-                Ok(Ok(true)) | Err(_) => return Err(Failure::InvalidReceipt),
-                Ok(Err(_)) if dispatched => return Err(Failure::InvalidReceipt),
+                Ok(Ok(true)) => return Ok(()),
+                // A broken transport retires this generation. Presence can
+                // reconnect after cleanup, but must never replay a delivery.
+                Err(_) => return Err(Failure::Unavailable),
+                Ok(Err(Failure::Rejected)) if dispatched => {
+                    return Err(Failure::Unavailable);
+                }
                 Ok(Err(error)) => return Err(error),
             }
         }
@@ -350,9 +360,8 @@ async fn review(
                 Some(event) if event.id.is_none() && event.method == "consent/stopped" && event.params == json!({}) => Ok(()),
                 _ => Err(Failure::InvalidReceipt),
             },
-            // A run may have just ended while a permit check was pending.
-            // A refusal ends the session. Unknown dispatch outcomes return
-            // InvalidReceipt and must retire the connection as well.
+            // A run may end while a permit check is pending. A refusal ends
+            // this grant. Malformed replies still stop the connection.
             result = timeout_at(deadline, active) => match result {
                 Ok(Err(Failure::Rejected)) | Err(_) => Ok(()),
                 Ok(outcome) => outcome,
