@@ -193,12 +193,12 @@ pub(crate) async fn serve(
 ) -> Result<(), Error> {
     let host = Arc::new(configuration()?);
     let engine = Engine::local(&host.socket_path).map_err(unavailable)?;
-    let mut lock = pool.acquire().await?.detach();
-    let exclusive:bool=sqlx::query_scalar("SELECT pg_try_advisory_lock(hashtextextended('homelab:mira:browser-host:'||$1,0))")
-        .bind(host.host_id.to_string()).fetch_one(&mut lock).await?;
-    if !exclusive {
-        return Err(Error::conflict("This browser host is already running."));
-    }
+    let mut lock = super::super::host_lock::HostLock::acquire(
+        pool,
+        &format!("homelab:mira:browser-host:{}", host.host_id),
+        "This browser host is already running.",
+    )
+    .await?;
     let (stop, stopped) = watch::channel(false);
     let displays = Displays::default();
     let devices = super::desktop::Devices::default();
@@ -211,7 +211,6 @@ pub(crate) async fn serve(
         loop {
             tick.tick().await;
             devices.expire();
-            sqlx::query("SELECT 1").execute(&mut lock).await?;
             if let Some(c) = Cleanup::claim(pool, host.host_id).await? {
                 // An uncertain creation retains its slot. Other independent sessions still proceed.
                 if let Err(e) = c.reconcile(pool, &engine).await {
@@ -253,7 +252,14 @@ pub(crate) async fn serve(
             }
         }
     };
-    let result = tokio::select! {res=run=>res,res=listener.serve(pool,host.host_id,&displays,&devices)=>res,res=super::device::serve(pool,host.host_id,downloads.clone(),devices.clone(),displays.clone())=>res,_=shutdown=>Ok(())};
+    let result = tokio::select! {
+        biased;
+        result = lock.monitor(Duration::from_millis(500)) => result,
+        _ = shutdown => Ok(()),
+        result = run => result,
+        result = listener.serve(pool, host.host_id, &displays, &devices) => result,
+        result = super::device::serve(pool, host.host_id, downloads.clone(), devices.clone(), displays.clone()) => result,
+    };
     stop.send_replace(true);
     while jobs.join_next().await.is_some() {}
     result

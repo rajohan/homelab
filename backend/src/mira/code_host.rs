@@ -295,16 +295,12 @@ pub(crate) async fn serve(
         .map_err(unavailable)?;
     let engine = Engine::local(&host.socket_path).map_err(unavailable)?;
     let hash = target.hash()?;
-    let mut lock = pool.acquire().await?.detach();
-    let exclusive = sqlx::query_scalar::<_, bool>(
-        "SELECT pg_try_advisory_lock(hashtextextended('homelab:mira:code-host:'||$1,0))",
+    let mut lock = super::host_lock::HostLock::acquire(
+        pool,
+        &format!("homelab:mira:code-host:{}", target.host_id),
+        "This Main code host is already running.",
     )
-    .bind(target.host_id.to_string())
-    .fetch_one(&mut lock)
     .await?;
-    if !exclusive {
-        return Err(Error::conflict("This Main code host is already running."));
-    }
     let target = Arc::new(target);
     let slot = Arc::new(tokio::sync::Semaphore::new(1));
     let broker = if once {
@@ -359,7 +355,6 @@ pub(crate) async fn serve(
         let keep = async {
             loop {
                 time::sleep(Duration::from_secs(5)).await;
-                sqlx::query("SELECT 1").execute(&mut lock).await?;
                 stamp = heartbeat(pool, &target, &hash).await?;
                 if let Some(pulse) = pulse {
                     pulse.send_replace(Some(std::time::Instant::now()));
@@ -368,6 +363,8 @@ pub(crate) async fn serve(
         };
         tokio::pin!(work, keep, workspace);
         let (result, work_finished, workspace_finished) = tokio::select! {
+            biased;
+            result = lock.monitor(Duration::from_secs(5)) => (result, false, false),
             result=&mut work=>(result,true,false),
             result=&mut keep=>(result,false,false),
             result=&mut workspace=>(result,false,true),
