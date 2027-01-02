@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.0.0-alpha.29](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.28...v2.0.0-alpha.29) (2027-01-02)
+
+
+### Features
+
+* **ops:** coordinate maintenance with dashboard and phone alerts ([#1050](https://github.com/rajohan/homelab/issues/1050)) ([a8e315d](https://github.com/rajohan/homelab/commit/a8e315d2ac39255a0b74b4f7a7f9f1e0710ef097))
+
+
+### Bug Fixes
+
+* **chat:** keep spoken replies intact through pauses and questions ([#1051](https://github.com/rajohan/homelab/issues/1051)) ([2567a82](https://github.com/rajohan/homelab/commit/2567a82efd0006d4dae82469c0b8f9399c99a28c))
+* **chat:** keep Windows connected after retiring computer input ([#1052](https://github.com/rajohan/homelab/issues/1052)) ([dff2e58](https://github.com/rajohan/homelab/commit/dff2e584fb8a4196ce252264ab351ae242b15eff))
+* **dashboard:** keep incident icons clear of labels and inspected actions readable ([#1055](https://github.com/rajohan/homelab/issues/1055)) ([bdfc10b](https://github.com/rajohan/homelab/commit/bdfc10b2dc88f303e582c93103e4a6a780986512))
+* **mira:** release silent browser host locks after a broken connection ([#1053](https://github.com/rajohan/homelab/issues/1053)) ([42f5288](https://github.com/rajohan/homelab/commit/42f5288aa9e9e492cec396d2b649fa9eb2a5334e))
+* **monitoring:** reconnect Home Assistant logs without local DNS ([#1054](https://github.com/rajohan/homelab/issues/1054)) ([12f8ccd](https://github.com/rajohan/homelab/commit/12f8ccdae94fca3eb831ff24c3f0a13aeff209a6))
+
 ## [2.0.0-alpha.28](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.27...v2.0.0-alpha.28) (2027-01-02)
 
 
