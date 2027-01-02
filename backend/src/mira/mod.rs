@@ -434,6 +434,9 @@ pub fn grant(op: &str) -> Option<&'static str> {
 /// Dashboard operations use the same human step-up boundary as their UI routes.
 /// An unclassified future command requires fresh verification.
 pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
+    if op == "mira_conversations_change" {
+        return !matches!(input["action"].as_str(), Some("archive" | "restore"));
+    }
     if op == "mira_proposals_decide" {
         return input.get("approve").and_then(Value::as_bool) != Some(false);
     }
@@ -487,7 +490,6 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_conversations_mark_unread"
             | "mira_conversations_read"
             | "mira_conversations_create"
-            | "mira_conversations_change"
             | "mira_conversations_rename"
             | "mira_conversations_file"
             | "mira_conversations_react"

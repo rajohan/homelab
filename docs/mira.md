@@ -196,9 +196,11 @@ and does not use production credentials.
 
 ## Product data and behavior
 
-- Conversations retain streaming messages, attachments, search, archive/delete and
-  links to tasks. Deleting a conversation, archived or not, is always a manual
-  choice. It removes the text of its messages, the activity and work notes of its
+- Conversations retain streaming messages, attachments, search and links to tasks.
+  Deleting an active or archived conversation from the dashboard requires valid
+  step-up verification when the request reaches the server. Archiving and restoring
+  a conversation do not require step-up. Automation clients use their assigned grants.
+  Deletion removes the text of its messages, the activity and work notes of its
   runs and any mail drafts that were never approved or sent to a provider.
   The conversation leaves history search. Its runs stay listed in
   **Jobs → Agent runs** without their activity or tool calls.
