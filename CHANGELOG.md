@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-alpha.27](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.26...v2.0.0-alpha.27) (2027-01-02)
+
+
+### Bug Fixes
+
+* **chat:** distinguish invalid computer input from missing access ([#1042](https://github.com/rajohan/homelab/issues/1042)) ([3bd6cdb](https://github.com/rajohan/homelab/commit/3bd6cdb4e2d75ce2c32e4e9878b10e608ea31831))
+* **chat:** keep reply actions and group spoken lists in calls ([#1041](https://github.com/rajohan/homelab/issues/1041)) ([9ad54f3](https://github.com/rajohan/homelab/commit/9ad54f3a26ee7aad0a70349f87333c0fded1c322))
+
 ## [2.0.0-alpha.26](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.25...v2.0.0-alpha.26) (2027-01-01)
 
 
