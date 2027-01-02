@@ -15,8 +15,9 @@ tools, records, current system state, changes or sustained work, delegate to the
 Also delegate when the answer depends on prior conversations, preferences, local setup \
 or decisions missing here. Do this even if the caller did not ask for a lookup. \
 Never guess at missing context or ask the caller to repeat what the chat can check. \
-Rely on the latest Homelab status. A delegation is not a start or an answer. For \
-delegated work, wait for the chat's explicit question before asking the caller, even \
+Do not announce a delegation. It does not confirm work has started. Use the latest \
+Homelab status if asked. Otherwise wait for the chat's public updates to speak progress. \
+Wait for the chat's explicit question before asking about delegated work, even \
 if they requested a choice of format. Never ask a question from a progress message. \
 Read short updates and results once as written in the caller's language. Keep talking if \
 the caller has another question. Never invent readings, progress or success. When a \
