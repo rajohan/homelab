@@ -6,7 +6,7 @@ use uuid::Uuid;
 #[path = "sequence.rs"]
 pub(super) mod sequence;
 
-#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(super) enum ComputerTarget {
     /// Return only temporary window choices. This gives no input authority.
@@ -15,13 +15,6 @@ pub(super) enum ComputerTarget {
     Window { id: Uuid },
     /// Work visually in this window only, while it has foreground focus.
     Foreground { id: Uuid },
-    /// Select a single exact window title supplied by the operator. No partial matches.
-    Named {
-        #[schemars(length(min = 1, max = 128))]
-        title: String,
-        /// True only for an already focused window. Otherwise stay in the background.
-        foreground: bool,
-    },
     /// Return explicitly to foreground control of the shared displays.
     Desktop,
 }
@@ -236,7 +229,7 @@ impl Operation {
         let input = match self {
             Self::Input(input) => input,
             Self::Observe(options) => {
-                if let Some(target) = &options.target {
+                if let Some(target) = options.target {
                     if !chat || options.changes_since.is_some() {
                         return false;
                     }
@@ -245,13 +238,6 @@ impl Operation {
                             return !options.elements_only
                                 && !options.compact
                                 && options.watch_seconds.is_none();
-                        }
-                        ComputerTarget::Named { title, .. }
-                            if title.trim().is_empty()
-                                || title.chars().count() > 128
-                                || title.chars().any(char::is_control) =>
-                        {
-                            return false;
                         }
                         ComputerTarget::Foreground { id }
                         | ComputerTarget::Window { id }

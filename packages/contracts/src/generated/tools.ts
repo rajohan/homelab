@@ -1048,17 +1048,6 @@ export type ComputerTarget =
           kind: "foreground";
       }
     /**
-     * Select a single exact window title supplied by the operator. No partial matches.
-     */
-    | {
-          /**
-           * True only for an already focused window. Otherwise stay in the background.
-           */
-          foreground: boolean;
-          kind: "named";
-          title: string;
-      }
-    /**
      * Return explicitly to foreground control of the shared displays.
      */
     | {

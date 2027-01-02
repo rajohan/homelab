@@ -70,8 +70,8 @@ The Windows computer worker loads the official CUA Driver DLL through its public
 
 ## Window authority and observations
 
-In direct chat Mira selects one window on the chosen PC. She can use an
-exact title you provide or get temporary window choices. She can work
+In direct chat Mira selects one window using a temporary ID from the
+chosen PC. She checks the application and window title together. She can work
 with controls in the background or visually in one focused window.
 Only an explicit desktop target captures all displays. A manual invitation
 uses the target and delivery mode the operator selected. Each window is bound
@@ -408,14 +408,11 @@ Storage is bounded to one outstanding command per access, eight per account and 
 
 Manual runs expose `mira_computer_observe` and `mira_computer_input` through the ordinary durable tool receipt router. Only trusted service context supplies the committed receipt ID, owner and run lease. The model cannot choose a different PC, enable control or accept a local prompt. Automated runs cannot use either tool.
 
-If the operator gives a window's exact title, use
-`target: {"kind":"named","title":"Example","foreground":false}` in direct chat.
-Use `true` for gestures only when the window already has focus. Windows
-requires a unique match and checks the window identity again. An ambiguous
-match or incomplete inventory returns `unavailable`.
-
-Otherwise `target: {"kind":"windows"}` returns up to 64 short window
-labels and random IDs valid for one minute. This list grants no input.
+In direct chat, `target: {"kind":"windows"}` returns up to 64 short labels
+and random IDs valid for one minute. Each label starts with the executable
+name after the optional focus marker. Match the application as well as the
+title before choosing an ID. A title alone cannot select a window. The list
+grants no input.
 Use `target: {"kind":"window","id":"…"}` for direct controls. If an
 app needs keyboard input or gestures, use `target: {"kind":"foreground","id":"…"}`
 with the window marked `[Foreground]`. This selection never raises a window.
@@ -818,6 +815,9 @@ In direct chat the selected model can send up to six steps in one
 `mira_computer_input` request. Windows handles the timing locally and
 can return a fresh frame at the end. Use separate requests when the next
 step depends on a new screen, a decision or confirmation.
+New operator guidance cancels a sequence still waiting for the PC,
+even when the model has already received that guidance. A cancelled
+sequence sends no input.
 
 For movement, a `hold` step keeps up to four letters, digits, arrow keys
 or Space down for 16 to 2000 ms. The whole sequence can last up to two

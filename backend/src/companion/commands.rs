@@ -243,6 +243,33 @@ pub(super) async fn reconcile(db: &mut PgConnection, owner: &str) -> Result<(), 
     Ok(())
 }
 
+/// The caller holds a write lock on the run until the new guidance is
+/// delivered. Enqueue and pickup both hold a share lock on that same run.
+/// Refuse pending sequences before the message stops counting as in flight,
+/// even if its transaction began before the command or clocks disagree.
+pub(crate) async fn supersede_sequences(
+    db: &mut PgConnection,
+    run: Uuid,
+    owner: &str,
+    lease: Uuid,
+) -> Result<(), Error> {
+    let ids = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE mira_computer_commands SET state='completed', payload=NULL,
+            result=jsonb_build_object('effect','refused','sentSteps',0), finished_at=clock_timestamp()
+         WHERE run_id=$1 AND owner=$2 AND run_lease=$3 AND state='queued' AND action='sequence'
+         RETURNING id",
+    )
+    .bind(run)
+    .bind(owner)
+    .bind(lease)
+    .fetch_all(&mut *db)
+    .await?;
+    for id in ids {
+        super::wake::signal(db, id).await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn claim(
     pool: &PgPool,
     token: &str,

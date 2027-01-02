@@ -88,6 +88,8 @@ impl Claim {
         if changed.rows_affected() != 1 {
             return Err(Error::conflict("The run no longer owns this message."));
         }
+        crate::companion::supersede_sequences(&mut tx, self.id, &self.owner, self.token)
+            .await?;
         sqlx::query(
             "UPDATE mira_chat_inputs SET state='delivered',lease_token=NULL WHERE id=$1",
         )

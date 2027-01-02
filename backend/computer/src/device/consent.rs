@@ -171,7 +171,7 @@ impl Grant<'_> {
                 }
                 let mut result = if let Operation::Observe(options) = &command.operation
                     && let Some(reply) = driver
-                        .select_target(surface, &mut selection, options.target.clone())
+                        .select_target(surface, &mut selection, options.target)
                         .await?
                 {
                     if options.changes_since.is_some() {

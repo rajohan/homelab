@@ -212,16 +212,6 @@ impl State {
         self.active = true;
         Ok(json!({"scope":"displays","layout":self.layout.id,"delivery":"foreground"}))
     }
-    fn pin(&mut self, w: Identity, foreground: bool) -> Result<Value> {
-        if foreground && crate::worker::layout::visible_window(w.hwnd as _).is_none() {
-            return Ok(json!({"unavailable":"window"}));
-        }
-        self.windows = vec![w];
-        self.selected = Some(0);
-        self.background = !foreground;
-        self.check()?;
-        Ok(window_target(&self.windows[0], self.background))
-    }
     pub fn chat_target(&mut self, params: &Value) -> Result<Value> {
         use crate::worker::protocol::keys;
         if self.chat_computer.is_none() || !self.active {
@@ -271,35 +261,16 @@ impl State {
                 else {
                     return Ok(json!({"unavailable":"window"}));
                 };
-                self.pin(w.clone(), params["kind"] == "foreground")
-            }
-            Some("named") => {
-                keys(params, &["kind", "title", "foreground"])?;
-                let Some(title) = params["title"].as_str().filter(|s| {
-                    !s.trim().is_empty()
-                        && s.chars().count() <= 128
-                        && !s.chars().any(char::is_control)
-                }) else {
-                    return Err("Invalid window title.".into());
-                };
-                let foreground = params["foreground"]
-                    .as_bool()
-                    .ok_or("Missing window delivery.")?;
-                let windows = identity::inventory()?;
-                // Never silently select the first match from a truncated list.
-                if windows.len() >= identity::MAX_WINDOWS {
-                    return Ok(json!({"unavailable":"window"}));
-                }
-                let mut matches = windows.into_iter().filter(|w| w.title == title);
-                let (Some(w), None) = (matches.next(), matches.next()) else {
-                    return Ok(json!({"unavailable":"window"}));
-                };
-                if !identity::get(w.hwnd as _)
-                    .is_ok_and(|now| w.same(&now) && now.title == title)
+                if params["kind"] == "foreground"
+                    && crate::worker::layout::visible_window(w.hwnd as _).is_none()
                 {
                     return Ok(json!({"unavailable":"window"}));
                 }
-                self.pin(w, foreground)
+                self.windows = vec![w.clone()];
+                self.selected = Some(0);
+                self.background = params["kind"] == "window";
+                self.check()?;
+                Ok(window_target(w, self.background))
             }
             Some("desktop") => {
                 keys(params, &["kind"])?;

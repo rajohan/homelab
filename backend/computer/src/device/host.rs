@@ -291,26 +291,20 @@ impl Driver {
                     return Ok(Some(resolved));
                 }
                 ComputerTarget::Desktop => target(resolved, "displays", "control")?,
-                ComputerTarget::Window { .. }
-                | ComputerTarget::Foreground { .. }
-                | ComputerTarget::Named { .. }
+                ComputerTarget::Window { .. } | ComputerTarget::Foreground { .. }
                     if resolved == json!(actions::Unavailable::Window) =>
                 {
                     Value::Null
                 }
                 ComputerTarget::Foreground { .. }
-                | ComputerTarget::Named {
-                    foreground: true, ..
-                } if resolved["delivery"] == "foreground" => {
+                    if resolved["delivery"] == "foreground" =>
+                {
                     let mut window = target(resolved, "window", "control")?;
                     window["scope"] = json!("window");
                     window["visualWindow"] = json!(true);
                     window
                 }
-                ComputerTarget::Window { .. }
-                | ComputerTarget::Named {
-                    foreground: false, ..
-                } if resolved["delivery"] == "background" => {
+                ComputerTarget::Window { .. } if resolved["delivery"] == "background" => {
                     let mut window = target(resolved, "window", "control")?;
                     window["editFields"] = json!(true);
                     window
