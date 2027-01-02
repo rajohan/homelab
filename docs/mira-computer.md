@@ -411,6 +411,10 @@ multiple windows. Omitting the target keeps the current selection. Switching
 invalidates previous controls, comparisons and observations. An unavailable
 window never redirects to the desktop.
 
+The stop button describes the scope allowed by the PC. A session with access
+to all displays can work in a single window. When a run finishes, **Ending
+access** keeps the stop button available until Chat sees the session close.
+
 For direct controls, `elementsOnly` prefers a complete accessibility tree.
 On an automatically enabled PC it also looks for writable Windows UI Automation
 edit fields. Use `type` with the current `text_field` token to replace a field's
@@ -418,6 +422,10 @@ whole value. The worker checks the same control, process, label, bounds and a
 local digest of the previous value immediately before writing. Password,
 disabled, read-only and offscreen fields are excluded. A field token never
 sends keyboard input. The worker verifies the result by reading back the value.
+Use `click_element` with a clickable control token. A `text_field` token is
+only for `type`. If validation rejects a reference before dispatch, observe
+the same window again and use its current controls. This requires no change
+to PC access.
 
 Both `point` and `highlight` consume a visual observation. They draw a
 click-through guide without moving the mouse, taking focus or sending input.

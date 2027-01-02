@@ -14,9 +14,9 @@ import { useOperation } from "../operations/useOperation";
  * @returns A short display name for status surfaces.
  */
 export function computerScopeLabel(scope?: MiraComputerScope) {
-    if (scope === "displays") return "All displays";
-    if (scope === "desktop") return "Primary display";
-    return "One window";
+    if (scope === "displays") return "Access to all displays";
+    if (scope === "desktop") return "Access to the primary display";
+    return "Access to one window";
 }
 
 /**
@@ -78,6 +78,9 @@ export function computerAccessLabel(
     if (access?.state === "expired") return "Expired";
     if (!fresh) return "Status unavailable";
     if (!access) return "Not shared";
+    // The run can finish before the access query observes the stop.
+    if (access.automatic && !access.keepOpen && run?.state === "completed")
+        return "Ending access";
     if (
         access.state === "unavailable" ||
         (!access.keepOpen && (run?.state !== "running" || run.cancelRequested))

@@ -79,7 +79,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool::<actions::Input>(
             "mira_computer_input",
-            "Use a fresh observation. Point or highlight on an image for guidance, even in view mode. In background windows use click_element for controls. Use type with elementToken from a text_field to replace its full value. Request elementsOnly to find fields. In foreground omit elementToken for typing. For a foreground window or shared displays use move, click, right_click, double_click, drag, scroll or press a key when supported. Check the returned observation before reporting the result. If interrupted, let the operator finish and observe again. Never replay an uncertain action. Leave MFA, passkeys and permission prompts to the operator.",
+            "Use a fresh observation. Point or highlight on an image for guidance, even in view mode. In background windows use click_element only for clickable controls. To replace a whole text field, request elementsOnly and use its exact text_field token as elementToken for type, never click_element. In foreground omit elementToken for typing. For a foreground window or shared displays use move, click, right_click, double_click, drag, scroll or press a key when supported. Check the returned observation before reporting the result. If interrupted, let the operator finish and observe again. Never replay an uncertain action. Leave MFA, passkeys and permission prompts to the operator.",
         ),
         tool::<model::Wait>(
             "mira_computer_wait",
