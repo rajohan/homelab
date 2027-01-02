@@ -186,9 +186,8 @@ Stopping assistance leaves the operator's sharing choice intact. Task-linked
 chats and automations keep their normal completion rules.
 
 Attachments arriving during assistance wait for a new turn. Unverified tool outcomes
-prevent further continuations and remain visible for review; interrupted work is
-not automatically replayed. Reply text, queued guidance and command counts remain
-bounded, including a rolling thirty-two-command limit per minute during assistance.
+prevent further continuations and remain visible for review. Interrupted work is
+never automatically replayed. The PC handles one command at a time per grant.
 
 The Windows app saves the local preference against the pairing ID. Only the
 desktop connection to the private computer origin advertises this preference.
@@ -402,7 +401,7 @@ The producer requires a live executor lease and a committed `running` receipt fo
 
 Commands expire after at most fifteen seconds from admission and at most ten seconds from claim. Expired queued work is refused; expired or revoked dispatched work becomes unknown. Both clear content and retire that access. Human/local stop, reconnect, device revocation and conversation deletion erase outstanding content immediately. Periodic resource cleanup handles expiry, worker loss and pauses even while the model provider is unavailable. Expiry also denies fresh PC permits before cleanup runs; the existing local permit and operation deadlines remain mandatory.
 
-Storage is bounded to one outstanding command per access, eight per account and thirty-two globally, with at most 32 actions per minute and 16,384 command receipts per grant. Each step in a sequence counts separately towards the per-minute limit. Both model runtimes allow up to 16,384 tool calls per turn. Run deadlines and stop controls still apply. Ordinary direct Chat has no elapsed-time limit. The server refuses excess work before dispatch, so the companion's non-evicting replay history cannot unexpectedly terminate a retained grant. If cleanup stops, admission fails at capacity. Replay tombstones contain no input or image payload. A consumed observation retains only its opaque observation ID, bound to the originating run and lease; retained grants reject input using another reply's observation before it reaches the PC. Observation results reuse the runtime image validation and dimension checks. No command data is copied to audit logs.
+The queue allows one outstanding command per access, eight per account and thirty-two globally. Each grant has space for 16,384 command receipts. A sequence consumes one receipt. A fresh command may start as soon as the previous result is consumed. Both model runtimes allow up to 16,384 tool calls per turn. Run deadlines and stop controls still apply. Ordinary direct Chat has no elapsed-time limit. The server refuses excess work before dispatch, so the companion's non-evicting replay history cannot unexpectedly terminate a retained grant. If cleanup stops, admission fails at capacity. Replay tombstones contain no input or image payload. A consumed observation retains only its opaque observation ID, bound to the originating run and lease; retained grants reject input using another reply's observation before it reaches the PC. Observation results reuse the runtime image validation and dimension checks. No command data is copied to audit logs.
 
 ## Executor visual tools
 
@@ -445,10 +444,12 @@ local accessibility bounds. These coordinates never enter the tool result.
 A covered target hides the pointer. Stopping the session removes it.
 
 After confirmed or unverified input, the companion checks permission again and
-can return the updated surface in the same result. Inspect the visible outcome.
-If the result is unclear, observe the same target again before reporting it. A new frame describes what was visible at that instant. A slow app
-may still be loading. A refused action needs a fresh observation. A partial or
-unknown delivery must never be replayed automatically.
+can return the updated surface in the same result. In direct chat, a selected
+window can also return a fresh view when its worker refused or only partly sent
+the input. This never changes the target. A refusal before dispatch produces no
+readback. Inspect any returned observation and use its fresh ID for the next
+decision. Observe the same target again if the result is missing or unclear.
+A slow app may still be loading. Never replay partial or unknown input automatically.
 
 The executor waits for at most fifteen seconds without holding a transaction open. Cancellation, uncertain delivery, lost consumption, invalid results or receipt-finalization failure stop the exact grant and erase outstanding command content. Final disclosure locks the same account controls and live run, checks the consumed command deadline and current access, and commits receipt success before releasing the result. A human stop that wins that fence discards the image. Repeated call IDs remain blocked across recreated tool routers.
 
@@ -755,9 +756,16 @@ executable, PID and HWND. Each capture rechecks that identity and the interactiv
 session, refuses minimized or closed targets, and uses only Windows Graphics
 Capture `CreateForWindow`. It has no desktop, screen-region or GDI fallback.
 Control mode reads the SDK's accessibility tree with SDK screenshots disabled.
-A full window read starts its fresh image and accessibility query together.
+A full background window read starts its fresh image and accessibility query together.
 View-only mode reads only the WGC image, so a game's slow or unavailable accessibility
 provider cannot block a screenshot.
+
+Windows retains the capture item for the same verified window and size.
+Each read starts a fresh capture session and closes it before returning.
+While a focused window is being encoded, the worker fingerprints small areas
+of its original pixels. Before clicking, it copies only the tiles around the
+target from a new frame and compares them. A drag checks both endpoints
+on the same frame. A mismatch prevents delivery.
 
 The helper crops invisible resize margins from known whole-window WGC surfaces
 to physical DWM frame bounds with a one-pixel inset, matching the existing window
@@ -772,7 +780,10 @@ missing helper fails package validation before pairing. The helper inherits the
 worker's Windows process job; Stop aborts a pending capture and cleanup waits for
 its exit. View-only policy and the adapter both refuse input.
 
-A failed observation retires the current grant. After confirmed native cleanup,
+A timed-out optional read after input leaves time to report the input result.
+The worker must exit cleanly before another read. Closing the selected window
+returns no image or control handles. A failed explicit observation retires
+the current grant. After confirmed native cleanup,
 the paired companion reconnects before accepting another run.
 The new connection invalidates the old grant even if its best-effort stop message
 was lost; it never resumes old consent or replays the failed read.

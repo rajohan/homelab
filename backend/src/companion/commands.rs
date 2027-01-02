@@ -100,7 +100,12 @@ pub(super) struct Effect<'a, T> {
 
 pub(super) type CompletedEffect<'a> = Effect<'a, Delivered>;
 
-fn result(action: &str, data: &Value, count: Option<i16>) -> Result<Option<Uuid>, Error> {
+fn result(
+    action: &str,
+    data: &Value,
+    count: Option<i16>,
+    automatic: bool,
+) -> Result<Option<Uuid>, Error> {
     let invalid = || Error::bad("Invalid companion command result.");
     let o = if action == "observe" {
         match ReadResult::deserialize(data)? {
@@ -156,9 +161,9 @@ fn result(action: &str, data: &Value, count: Option<i16>) -> Result<Option<Uuid>
         let Some(observation) = outcome.observation else {
             return Ok(None);
         };
-        if !matches!(outcome.effect, "confirmed" | "unverified")
-            || matches!(action, "point" | "highlight")
-        {
+        let fresh = matches!(outcome.effect, "confirmed" | "unverified")
+            || automatic && matches!(outcome.effect, "refused" | "partial");
+        if !fresh || matches!(action, "point" | "highlight") {
             return Err(invalid());
         }
         observation
@@ -195,9 +200,24 @@ pub(super) async fn withdraw(
     owner: &str,
     id: Uuid,
 ) -> Result<bool, Error> {
-    let retired=sqlx::query("UPDATE mira_computer_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,observation_id=NULL,finished_at=clock_timestamp()
-           WHERE owner=$1 AND access_id=$2 AND state IN ('queued','claimed','completed')").bind(owner).bind(id).execute(&mut *db).await?.rows_affected();
-    Ok(retired > 0)
+    // The active-command index permits only one receipt per grant. The
+    // executor waits on that receipt, while the PC waits on the grant ID.
+    let Some(receipt) = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE mira_computer_commands
+         SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,
+             payload=NULL,result=NULL,observation_id=NULL,finished_at=clock_timestamp()
+         WHERE owner=$1 AND access_id=$2 AND state IN ('queued','claimed','completed')
+         RETURNING id",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?
+    else {
+        return Ok(false);
+    };
+    super::wake::signal(db, receipt).await?;
+    Ok(true)
 }
 
 async fn retire(db: &mut PgConnection, owner: &str, id: Uuid) -> Result<(), Error> {
@@ -342,7 +362,7 @@ pub(super) async fn finish(
            (f.result.get("unavailable").is_some() && !grant.try_get::<bool,_>("automatic")? && grant.try_get::<&str,_>("scope")? != "window") {
             return Err(Error::bad("The result does not match the computer request."));
         }
-        let observed=result(&action,&f.result,count)?;
+        let observed=result(&action,&f.result,count,grant.try_get("automatic")?)?;
         if f.result["effect"]!="unknown"{accepted=sqlx::query("UPDATE mira_computer_commands SET state='completed',result=$1,observation_id=$2,finished_at=clock_timestamp() WHERE id=$3 AND state='claimed' AND expires_at>clock_timestamp()")
             .bind(&f.result).bind(observed).bind(f.command_id).execute(&mut *tx).await?.rows_affected()==1;}
         if !accepted{retire(&mut tx,&owner,b.access_id).await?;}

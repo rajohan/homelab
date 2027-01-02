@@ -250,17 +250,21 @@ impl Driver {
         for &limit in &LIMITS[start..] {
             let frame = self.layout.frame(limit);
             let (jpg, tiles) = capture(&self.layout, frame, None, |pixels| {
-                let jpg = crate::capture::image::encode(
-                    pixels,
-                    frame.0 as _,
-                    frame.1 as _,
-                    true,
-                    1_500_000,
-                )?
-                .unwrap_or_default();
-                let tiles = (before.is_some() && !jpg.is_empty())
-                    .then(|| Tiles::new(pixels, frame.0 as usize));
-                Ok((jpg, tiles))
+                let encode = || {
+                    crate::capture::image::encode(
+                        pixels,
+                        frame.0 as _,
+                        frame.1 as _,
+                        true,
+                        1_500_000,
+                    )
+                };
+                if before.is_none() {
+                    return Ok((encode()?.unwrap_or_default(), None));
+                }
+                let (image, tiles) =
+                    Tiles::with_encoding(pixels, frame.0 as usize, encode)?;
+                Ok((image.unwrap_or_default(), Some(tiles)))
             })?;
             if jpg.is_empty() {
                 continue;
