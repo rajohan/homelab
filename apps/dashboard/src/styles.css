@@ -59,7 +59,7 @@
 @utility arrow-link {
     @apply pe-5;
 
-    & > svg {
+    & > svg:where(:last-child) {
         @apply ms-1 -me-5 inline-block size-4;
         vertical-align: calc(0.5cap - 0.5rem);
     }

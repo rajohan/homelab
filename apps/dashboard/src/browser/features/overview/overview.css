@@ -162,7 +162,7 @@
         margin-inline-start: calc(22px + 0.75rem);
     }
 }
-.priority-lead > a:hover {
+.priority-lead > a:is(:hover, [data-inspected]) {
     color: #000;
     background: white;
 }
