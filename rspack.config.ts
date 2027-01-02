@@ -98,6 +98,11 @@ const compiler = rspack({
             },
             { test: /\.svg$/, type: "asset/source" },
             {
+                test: /\.worklet\.ts$/,
+                type: "asset/resource",
+                generator: { filename: preview ? "[name].js" : filename + ".js" },
+            },
+            {
                 test: /\.(wav|woff2)$/,
                 type: "asset/resource",
                 generator: { filename: preview ? "[name][ext]" : filename + "[ext]" },

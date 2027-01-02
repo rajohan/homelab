@@ -3,9 +3,12 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { api, dashboardErrorStatus, requiresStepUp } from "../../../api/client";
 import { chatMessageSource } from "../desktopClient";
+import { sameChoice } from "./callChoice";
 import { CallProgress } from "./callProgress";
 import { type CallCardState, type CallPrompt, CallReply } from "./callReply";
 import type { CallerTurn, Fragment } from "./callTranscript";
+
+type SpokenRequest = { offset: number; extended: number; started: number };
 
 type Update = "thinking" | "commentary" | "instructions";
 
@@ -35,16 +38,23 @@ export class CallWork {
     ) => string | undefined;
     private readonly report: (status: string, card?: CallCardState) => void;
     private readonly listening: () => boolean;
+    private readonly speaking: () => boolean;
     private current?:
         | { key: string; stop: AbortController; reply?: CallReply }
         | undefined;
     private through = 0;
+    private latestCaller = 0;
+    private capturedThrough = 0;
+    private collecting: SpokenRequest | undefined;
+    private firstCard: CallerTurn | undefined;
     private readonly capture: (offset: number) => Promise<CallerTurn | undefined>;
     private readonly seen = new Set<string>();
     private readonly pending: {
         id: string;
         request: Promise<CallerTurn | undefined>;
         at: number;
+        parent?: CallerTurn | undefined;
+        turn?: CallerTurn | undefined;
     }[] = [];
     private running = false;
 
@@ -56,6 +66,7 @@ export class CallWork {
      * @param append - Send an update to the original delegation.
      * @param report - Show progress and any pending card in the call.
      * @param listening - Check microphone and speaker readiness before accepting speech.
+     * @param speaking - Check for continuing caller audio before sealing the first request.
      */
     constructor(
         chat: string,
@@ -64,7 +75,8 @@ export class CallWork {
         capture: (offset: number) => Promise<CallerTurn | undefined>,
         append: (type: Update, id: string, content: string) => string | undefined,
         report: (status: string, card?: CallCardState) => void,
-        listening: () => boolean
+        listening: () => boolean,
+        speaking: () => boolean = () => false
     ) {
         this.chat = chat;
         this.queries = queries;
@@ -73,6 +85,7 @@ export class CallWork {
         this.append = append;
         this.report = report;
         this.listening = listening;
+        this.speaking = speaking;
     }
 
     /** Record transcript timing without giving the voice model a decision endpoint.
@@ -81,6 +94,14 @@ export class CallWork {
      */
     observe(caller: boolean, fragment: Fragment) {
         this.through = Math.max(this.through, fragment.end_ms);
+        const turn = this.collecting;
+        if (turn && /[\p{L}\p{N}]/u.test(fragment.delta)) {
+            if (!caller || fragment.start_ms - this.latestCaller > 2400)
+                this.collecting = undefined;
+            else if (fragment.end_ms > turn.offset) turn.extended = performance.now();
+        }
+        if (caller && fragment.delta.trim())
+            this.latestCaller = Math.max(this.latestCaller, fragment.end_ms);
         this.current?.reply?.observe(caller, fragment);
     }
 
@@ -93,7 +114,32 @@ export class CallWork {
 
     /** Clear the previous question on a change of microphone or speaker state. */
     audioChanged() {
+        this.firstCard = undefined;
+        this.collecting = undefined;
+        for (const pending of this.pending) pending.parent = undefined;
         this.current?.reply?.audio(this.listening());
+    }
+
+    // One uninterrupted request can produce several delegation events. Give
+    // the caller time to finish the next clause before sealing the first one.
+    // Only a new delegation can advance the boundary of a chat submission.
+    private async spokenRequest(offset: number) {
+        const turn = { offset, extended: 0, started: performance.now() };
+        if (!this.running && !this.current) this.collecting = turn;
+        await delay(850, this.signal);
+        if (this.collecting === turn && this.listening() && this.speaking())
+            turn.extended = performance.now();
+        while (this.collecting === turn && turn.extended && !this.signal.aborted) {
+            const now = performance.now();
+            const remaining = Math.min(turn.started + 12_000, turn.extended + 2400) - now;
+            if (remaining <= 0) break;
+            await delay(remaining, this.signal);
+        }
+        if (this.collecting === turn) this.collecting = undefined;
+        if (this.signal.aborted) return;
+        const line = await this.capture(turn.offset);
+        if (line) this.capturedThrough = Math.max(this.capturedThrough, line.end);
+        return line;
     }
 
     /** Accept an ordered provider event once. Give late transcript deltas time to arrive.
@@ -103,14 +149,33 @@ export class CallWork {
     delegate(id: string, offset: number) {
         if (this.signal.aborted || this.seen.has(id)) return;
         this.seen.add(id);
+        const turn = this.collecting;
+        if (
+            turn &&
+            !this.current &&
+            offset >= turn.offset &&
+            offset - this.latestCaller <= 2400 &&
+            performance.now() - turn.started < 12_000
+        ) {
+            turn.offset = offset;
+            this.append(
+                "thinking",
+                id,
+                "Still listening to the same request. Wait for the chat's response."
+            );
+            return;
+        }
+        this.collecting = undefined;
         // Suppress an automatic "I'll check" while we are still matching
         // microphone captions to a card or waiting for chat admission.
-        let status = "Checking the caller's words. No work has started yet.";
+        let status =
+            "Checking the caller's words. No work has started yet. Wait for a chat card before asking any question, even about format.";
         if (this.current)
             status =
                 "A response is still needed. No answer has been confirmed. Wait for the card result.";
         else if (this.running)
-            status = "This request is queued behind earlier work. It has not started.";
+            status =
+                "Wait for the chat to identify a new request. Do not announce or repeat previous work.";
         this.append("thinking", id, status);
         if (!this.current && this.pending.length >= 4) {
             this.append(
@@ -120,9 +185,7 @@ export class CallWork {
             );
             return;
         }
-        const request = delay(850, this.signal).then(() =>
-            this.signal.aborted ? undefined : this.capture(offset)
-        );
+        const request = this.spokenRequest(offset);
         // A question is part of the running job. Queueing its answer behind
         // the job would deadlock. Never turn a late answer into fresh work.
         if (this.current) {
@@ -136,7 +199,20 @@ export class CallWork {
                 );
             return;
         }
-        this.pending.push({ id, request, at: performance.now() });
+        const item: (typeof this.pending)[number] = {
+            id,
+            request,
+            at: performance.now(),
+            parent: this.listening() ? this.firstCard : undefined,
+        };
+        this.pending.push(item);
+        void request.then(
+            (turn) => {
+                item.turn = turn;
+                return turn;
+            },
+            () => {}
+        );
         if (!this.running) void this.drain();
     }
 
@@ -156,9 +232,17 @@ export class CallWork {
         const { signal } = this;
         while (this.pending.length > 0 && !signal.aborted) {
             const { id, request, at } = this.pending.shift()!;
-            this.report("Checking…");
             const line = await request;
             if (signal.aborted) return;
+            // Live can delegate the same short answer again after the card
+            // closed. With no new words there is nothing to repeat or submit.
+            if (
+                !line &&
+                this.capturedThrough &&
+                this.latestCaller <= this.capturedThrough
+            )
+                continue;
+            this.report("Checking…");
             if (!line || performance.now() - at > 60_000) {
                 this.report("Please repeat your request");
                 this.append(
@@ -187,8 +271,9 @@ export class CallWork {
                 this.append(
                     "thinking",
                     id,
-                    "The chat accepted this request. Wait for the actual work status."
+                    "The chat accepted this request. It owns all follow-up questions. Wait for status and ask only after a card arrives."
                 );
+                this.firstCard = line;
                 await this.follow(id, requestId);
             } catch (error) {
                 if (signal.aborted) return;
@@ -203,6 +288,8 @@ export class CallWork {
                     id,
                     issue + ". No result confirmed. Do not retry automatically."
                 );
+            } finally {
+                this.firstCard = undefined;
             }
         }
         this.running = false;
@@ -220,6 +307,8 @@ export class CallWork {
         const stop = new AbortController();
         const signal = AbortSignal.any([stop.signal, this.signal]);
         this.current = { key, stop };
+        const original = this.firstCard;
+        this.firstCard = undefined;
         this.changed();
         if (card) {
             const items = await api.mira.proposals.list.query(
@@ -250,7 +339,27 @@ export class CallWork {
                     }
                 );
                 this.current.reply = reply;
-                reply.start(this.through);
+                // Live can ask a format question while the worker is still
+                // creating its first card. Consume that exact delegated turn
+                // once instead of queueing it as a second chat task.
+                const next = this.pending[0];
+                if (
+                    original &&
+                    original.id === requestId &&
+                    next?.parent === original &&
+                    this.pending.length === 1 &&
+                    next.turn &&
+                    !card.showDetails &&
+                    next.turn.end >= this.latestCaller &&
+                    this.listening() &&
+                    performance.now() - next.at <= 30_000 &&
+                    sameChoice(proposal, original, next.turn)
+                ) {
+                    this.pending.shift();
+                    reply.start(this.through, next.turn);
+                } else {
+                    reply.start(this.through);
+                }
                 return;
             }
         }
