@@ -158,6 +158,10 @@ and removes its links.
 
 ### Who can plan maintenance
 
+Saving a maintenance window in Dashboard requires fresh verification because
+it can silence alerts. Ordinary appointments, removing the maintenance scope
+and deleting a window do not require this check.
+
 A writable chat or assignment can use the calendar to plan an interruption.
 For a new agent window, hosts and host-specific services must match the current
 infrastructure inventory. All definitions with the chosen rule name must

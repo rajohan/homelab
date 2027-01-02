@@ -115,9 +115,13 @@ impl Browser {
                     && !matches!(input["status"].as_str(), Some("done" | "blocked"))
             }
             "tasks.addProgress" | "tasks.changeProgress" => true,
+            // A saved maintenance scope silences alerts for the installation.
+            // Removing the scope or deleting the window releases the hold.
+            "calendar.create" | "calendar.update" => !input["maintenance"].is_null(),
             "tasks.list" | "tasks.read" | "tasks.delete" | "tasks.references"
-            | "tasks.progress" | "calendar.list" | "calendar.get" | "calendar.create"
-            | "calendar.update" | "calendar.delete" => false,
+            | "tasks.progress" | "calendar.list" | "calendar.get" | "calendar.delete" => {
+                false
+            }
             _ if op.starts_with("ops_") => crate::ops::requires_fresh(op),
             _ if op.starts_with("mira_") => crate::mira::requires_fresh(op, input),
             _ => true,
