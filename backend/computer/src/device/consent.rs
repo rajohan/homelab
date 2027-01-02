@@ -2,7 +2,7 @@ use super::{
     Device, Failure, Result,
     actions::{Input, Operation},
     cancelled,
-    host::{self, Driver},
+    host::{self, Driver, Reply},
     rpc::Rpc,
 };
 #[path = "../../../windows/src/consent/deadlines.rs"]
@@ -159,6 +159,7 @@ impl Grant<'_> {
                 return Err(Failure::Rejected);
             }
             let mut dispatched = false;
+            let mut close_worker = false;
             let operation = async {
                 let permit = self.check(surface).await?;
                 let observe = matches!(command.operation, Operation::Observe(_));
@@ -169,16 +170,19 @@ impl Grant<'_> {
                 ) {
                     return Err(Failure::Rejected);
                 }
-                let mut result = if let Operation::Observe(options) = &command.operation
+                let Reply {
+                    mut result,
+                    read_at,
+                } = if let Operation::Observe(options) = &command.operation
                     && let Some(reply) = driver
                         .select_target(surface, &mut selection, options.target)
                         .await?
                 {
-                    if options.changes_since.is_some() {
+                    Reply::single(if options.changes_since.is_some() {
                         json!({"comparison":"expired"})
                     } else {
                         reply
-                    }
+                    })
                 } else if matches!(
                     command.operation,
                     Operation::Input(Input::Sequence { .. })
@@ -189,7 +193,7 @@ impl Grant<'_> {
                 {
                     // The claim clock includes long polling. Leave room for
                     // a full hold, release and acknowledgement on the PC.
-                    json!({"effect":"refused","sentSteps":0})
+                    Reply::single(json!({"effect":"refused","sentSteps":0}))
                 } else {
                     if observe && driver.rotate_due() {
                         driver.close_worker().await?;
@@ -202,44 +206,45 @@ impl Grant<'_> {
                         .perform(&command.operation, surface, &selection)
                         .await?
                 };
-                let delivered = Instant::now();
                 // A revoked permit after a known native outcome ends this
                 // grant just like monitor(). Keep transport and receipt
                 // failures strict. Never resend an unacknowledged action.
                 let unknown = result["effect"] == "unknown";
                 dispatched = unknown;
                 self.check(surface).await?;
+                let mut read_error = None;
                 // Inspect on the PC, without another model turn. Never repeat an
                 // action on an uncertain result. Guide marks do not send input.
-                if let Operation::Input(input) = &command.operation
-                    && !input.guide()
-                    && matches!(
-                        result["effect"].as_str(),
-                        Some("confirmed" | "unverified")
-                    )
+                if let Some(read_at) = read_at
                     && !driver.rotate_due()
                     && until.saturating_duration_since(Instant::now())
                         >= Duration::from_secs(2)
                 {
-                    // Let the window process queued Windows input. Count the
-                    // permit round trip towards this short repaint interval.
-                    if result["effect"] == "unverified" {
-                        tokio::time::sleep_until(delivered + Duration::from_millis(32))
-                            .await;
+                    // Count pointer feedback and the permit round trip
+                    // towards the time allowed for a repaint.
+                    if read_at > Instant::now() {
+                        tokio::time::sleep_until(read_at).await;
                     }
-                    let after = driver
-                        .observe(
+                    // Keep time for the known input receipt even if the
+                    // optional read stalls. Never reuse a timed-out worker.
+                    let after = timeout_at(
+                        until - Duration::from_secs(1),
+                        driver.observe(
                             &selection,
                             host::Read::AfterInput {
                                 confirmed: result["effect"] == "confirmed",
                             },
-                        )
-                        .await?;
+                        ),
+                    )
+                    .await;
                     self.check(surface).await?;
-                    // A minimized or resizing target cannot provide a stable
-                    // readback. The reported input effect still matters.
-                    if after.get("unavailable").is_none() {
-                        result["observation"] = after;
+                    match after {
+                        Ok(Ok(frame)) if frame.get("unavailable").is_none() => {
+                            result["observation"] = frame;
+                        }
+                        Ok(Ok(_)) => {}
+                        Ok(Err(error)) => read_error = Some(error),
+                        Err(_) => close_worker = true,
                     }
                 }
                 dispatched = !observe;
@@ -254,9 +259,18 @@ impl Grant<'_> {
                 {
                     return Err(Failure::InvalidReceipt);
                 }
+                if let Some(error) = read_error {
+                    // A bad worker reply still ends access, even when the
+                    // preceding input receipt reached the server.
+                    dispatched = false;
+                    return Err(error);
+                }
                 Ok(unknown)
             };
             match timeout_at(until, operation).await {
+                // A further read needs a new worker and all permit checks.
+                // Failed native cleanup remains fatal for this connection.
+                Ok(Ok(false)) if close_worker => driver.close().await?,
                 Ok(Ok(false)) => {}
                 // Never replay a delivery when an acknowledgement may have been lost.
                 Ok(Ok(true)) | Err(_) => return Err(Failure::InvalidReceipt),

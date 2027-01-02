@@ -189,11 +189,42 @@ pub(super) enum Read {
     AfterInput { confirmed: bool },
 }
 
+pub(super) struct Reply {
+    pub result: Value,
+    pub read_at: Option<Instant>,
+}
+
+impl Reply {
+    pub fn single(result: Value) -> Self {
+        Self {
+            result,
+            read_at: None,
+        }
+    }
+
+    // Only an actual input reply from the selected worker can request a
+    // readback. A stale ID, a guide or a refusal before dispatch cannot.
+    fn after_input(result: Value, selection: &Value) -> Self {
+        let direct_window = selection["windowId"].is_string()
+            && (selection["visualWindow"] == true || selection["editFields"] == true);
+        let now = Instant::now();
+        let read_at = match result["effect"].as_str() {
+            Some("confirmed") => Some(now),
+            Some("refused") if direct_window => Some(now),
+            Some("unverified") => Some(now + Duration::from_millis(32)),
+            Some("partial") if direct_window => Some(now + Duration::from_millis(32)),
+            _ => None,
+        };
+        Self { result, read_at }
+    }
+}
+
 /// Kept in this grant only. Snapshot IDs and accessibility tokens change on
 /// every read, so compare the visible data rather than their wire encoding.
 struct Baseline {
     id: Uuid,
     read: Read,
+    image: bool,
     digest: [u8; 32],
 }
 
@@ -391,6 +422,7 @@ impl Driver {
         self.baseline = Some(Baseline {
             id: observation.id,
             read,
+            image: public["content"].is_array(),
             digest: digest(&public),
         });
         self.observation = Some(observation);
@@ -411,6 +443,11 @@ impl Driver {
             return Ok(json!(Comparison::Expired));
         }
         let current = self.baseline.take().ok_or(Failure::InvalidReceipt)?;
+        // A verification read can include pixels even when later reads
+        // need only a control tree. Those samples are not comparable.
+        if current.image != previous.image {
+            return Ok(json!(Comparison::Expired));
+        }
         Ok(if current.digest == previous.digest {
             self.baseline = Some(previous);
             json!(Comparison::Unchanged)
@@ -424,30 +461,26 @@ impl Driver {
         operation: &Operation,
         surface: &Rpc,
         selection: &Value,
-    ) -> Result<Value> {
+    ) -> Result<Reply> {
         let background = selection["delivery"] == "background";
         let input = match operation {
             Operation::Observe(options) => {
                 if let Some(id) = options.changes_since {
-                    return self.compare(selection, id).await;
+                    return self.compare(selection, id).await.map(Reply::single);
                 }
-                if options.compact {
-                    return self.observe(selection, Read::Compact).await;
-                }
-                if options.watch_seconds.is_some()
+                let read = if options.compact {
+                    Read::Compact
+                } else if options.watch_seconds.is_some()
                     && !options.elements_only
                     && selection["windowId"].is_string()
                 {
-                    return self.observe(selection, Read::WindowWatch).await;
-                }
-                return self
-                    .observe(
-                        selection,
-                        Read::Requested {
-                            elements_only: options.elements_only,
-                        },
-                    )
-                    .await;
+                    Read::WindowWatch
+                } else {
+                    Read::Requested {
+                        elements_only: options.elements_only,
+                    }
+                };
+                return self.observe(selection, read).await.map(Reply::single);
             }
             Operation::Input(input) => input,
         };
@@ -464,7 +497,7 @@ impl Driver {
                 && v.id == input.observation()
                 && input.fits(v.width, v.height)
         }) else {
-            return Ok(failed("refused"));
+            return Ok(Reply::single(failed("refused")));
         };
         let ok = match input {
             Input::Sequence { .. } => {
@@ -488,7 +521,7 @@ impl Driver {
             _ => o.coordinates && !background,
         };
         if !ok {
-            return Ok(failed("refused"));
+            return Ok(Reply::single(failed("refused")));
         }
         let method = operation.action();
         let mut params = json!(input);
@@ -509,18 +542,21 @@ impl Driver {
                 .await
         };
         match response {
+            Ok(v) if input.guide() && valid_response(input, &v) => Ok(Reply::single(v)),
             Ok(v) if valid_response(input, &v) => {
-                if !input.guide()
-                    && matches!(v["effect"].as_str(), Some("confirmed" | "unverified"))
-                    && let Some(marker) = o.feedback(&params)
+                let reply = Reply::after_input(v, selection);
+                if matches!(
+                    reply.result["effect"].as_str(),
+                    Some("confirmed" | "unverified")
+                ) && let Some(marker) = o.feedback(&params)
                 {
                     // A visual acknowledgement only. Never replay an action
                     // because the pointer could not be drawn.
                     surface.request("feedback", &marker).await?;
                 }
-                Ok(v)
+                Ok(reply)
             }
-            _ => Ok(failed("unknown")),
+            _ => Ok(Reply::single(failed("unknown"))),
         }
     }
 }

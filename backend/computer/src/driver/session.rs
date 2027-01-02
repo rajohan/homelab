@@ -272,7 +272,22 @@ impl Session {
                 Grant::Desktop(_) => self.desktop(stop)?,
                 Grant::Window(w) => {
                     let mut helper = self.capture.take();
-                    let before = self.shape(w)?;
+                    let unavailable = || {
+                        if !input_desktop() || stop.load(Ordering::Acquire) {
+                            return Err("Window-only capture is unavailable.");
+                        }
+                        Ok(json!({"unavailable":"window"}))
+                    };
+                    // A direct-chat window may close between the input
+                    // receipt and its readback. Never bind a reused handle.
+                    let before = match self.shape(w) {
+                        Ok(shape) => shape,
+                        Err(_) if w.edit_fields => {
+                            self.process = None;
+                            return unavailable();
+                        }
+                        Err(error) => return Err(error),
+                    };
                     let observed = if before.minimized {
                         Ok(None)
                     } else {
@@ -284,7 +299,14 @@ impl Session {
                             stop,
                         )
                     };
-                    let now = self.shape(w)?;
+                    let now = match self.shape(w) {
+                        Ok(shape) => shape,
+                        Err(_) if w.edit_fields => {
+                            self.process = None;
+                            return unavailable();
+                        }
+                        Err(error) => return Err(error),
+                    };
                     // A moving target never yields pixels or input handles.
                     // Keep only a clean helper for this exact process.
                     if observed.is_ok() && !now.minimized {
@@ -292,10 +314,7 @@ impl Session {
                     }
                     let observation = if now == before { observed? } else { None };
                     let Some(observation) = observation else {
-                        if !input_desktop() || stop.load(Ordering::Acquire) {
-                            return Err("Window-only capture is unavailable.");
-                        }
-                        return Ok(json!({"unavailable":"window"}));
+                        return unavailable();
                     };
                     observation
                 }

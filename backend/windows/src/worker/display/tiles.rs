@@ -1,7 +1,7 @@
 //! Fingerprints of small areas in one authorized control observation.
 //! Only these fingerprints survive encoding. Recheck the press and release
 //! areas without transferring pixels or retaining the desktop image.
-use super::Rect;
+use super::{Rect, Result};
 use std::hash::{DefaultHasher, Hasher};
 
 const SIDE: usize = 24;
@@ -43,7 +43,29 @@ pub(super) fn region((x, y): (i32, i32), frame: (i32, i32)) -> Option<Rect> {
 }
 
 impl Tiles {
-    pub(super) fn new(pixels: &[u8], width: usize) -> Self {
+    /// Both jobs borrow the same fresh frame. Keep WIC on the calling COM
+    /// thread and join before the backing buffer can be released or reused.
+    pub(super) fn with_encoding<T>(
+        pixels: &[u8],
+        width: usize,
+        encode: impl FnOnce() -> Result<T>,
+    ) -> Result<(T, Self)> {
+        let fingerprint = || Self::new(pixels, width);
+        if pixels.len() < 1024 * 1024 {
+            return Ok((encode()?, fingerprint()));
+        }
+        std::thread::scope(|scope| {
+            let Ok(job) = std::thread::Builder::new().spawn_scoped(scope, fingerprint)
+            else {
+                return Ok((encode()?, fingerprint()));
+            };
+            let output = encode();
+            let tiles = job.join().map_err(|_| "Frame comparison unavailable")?;
+            Ok((output?, tiles))
+        })
+    }
+
+    fn new(pixels: &[u8], width: usize) -> Self {
         let cols = width.div_ceil(SIDE);
         let rows = (pixels.len() / (width * 4)).div_ceil(SIDE);
         let mut hashes = Vec::with_capacity(cols * rows);

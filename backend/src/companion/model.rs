@@ -9,7 +9,7 @@ use crate::{Error, mira::authority::RunPrincipal};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, PgPool, Row, postgres::PgRow};
+use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use tokio::time::{Duration, Instant, sleep_until};
 use uuid::Uuid;
 
@@ -101,13 +101,22 @@ async fn access(db: &mut PgConnection, who: &RunPrincipal) -> Result<Access, Err
     Ok(Access::Waiting)
 }
 
-async fn status(pool: &PgPool, who: &RunPrincipal, start: bool) -> Result<Access, Error> {
+async fn status(pool: &PgPool, who: &RunPrincipal) -> Result<Access, Error> {
     let mut tx = pool.begin().await?;
-    if start {
-        device::lock_owner(&mut tx, who.owner()).await?;
-    }
     let target = current_run(&mut tx, who).await?;
-    let mut state = access(&mut tx, who).await?;
+    let state = selected(&mut tx, who, target, false).await?;
+    tx.commit().await?;
+    Ok(state)
+}
+
+// The caller holds the owner lock when a reservation is permitted.
+async fn selected(
+    tx: &mut Transaction<'_, Postgres>,
+    who: &RunPrincipal,
+    target: Option<String>,
+    start: bool,
+) -> Result<Access, Error> {
+    let mut state = access(tx, who).await?;
     if matches!(state, Access::Waiting) {
         let Some(id) = target.as_deref().and_then(|s| Uuid::try_parse(s).ok()) else {
             return Ok(if target.as_deref() == Some("off") {
@@ -119,7 +128,7 @@ async fn status(pool: &PgPool, who: &RunPrincipal, start: bool) -> Result<Access
         let pc=sqlx::query("SELECT version,platform,companion_version,chat_control,
             (connection_expires_at>clock_timestamp()) IS TRUE AS connected FROM mira_computers
             WHERE owner=$1 AND id=$2 AND state='paired' AND expires_at>clock_timestamp() AND platform='win32'")
-            .bind(who.owner()).bind(id).fetch_optional(&mut *tx).await?;
+            .bind(who.owner()).bind(id).fetch_optional(&mut **tx).await?;
         let Some(pc) = pc else {
             return Ok(Access::Choose);
         };
@@ -138,14 +147,14 @@ async fn status(pool: &PgPool, who: &RunPrincipal, start: bool) -> Result<Access
                 ));
             }
             let steering:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=$1 AND owner=$2 AND state IN ('pending','sending'))")
-                .bind(who.id()).bind(who.owner()).fetch_one(&mut *tx).await?;
+                .bind(who.id()).bind(who.owner()).fetch_one(&mut **tx).await?;
             if steering {
                 return Err(Error::conflict(
                     "Read the latest operator message before starting computer use.",
                 ));
             }
             let request = operator::reserve(
-                &mut tx,
+                tx,
                 who.owner(),
                 &format!("mira:{}", who.id()),
                 Request::chat(id, pc.get("version"), who.id()),
@@ -155,24 +164,26 @@ async fn status(pool: &PgPool, who: &RunPrincipal, start: bool) -> Result<Access
             state = Access::Pending(serde_json::from_value(request["id"].clone())?);
         }
     }
-    tx.commit().await?;
     Ok(state)
 }
 
 // Only the first fresh observation can start a session. Input, comparisons,
 // status polling and resumed watches never reopen a stopped session.
-async fn start_observation(pool: &PgPool, who: &RunPrincipal) -> Result<(), Error> {
+async fn await_selection(
+    pool: &PgPool,
+    who: &RunPrincipal,
+    wake: &mut super::wake::Wake,
+    mut state: Access,
+) -> Result<(), Error> {
     let until = Instant::now() + Duration::from_secs(12);
-    let mut state = status(pool, who, true).await?;
     if let Access::Pending(pending) = state {
-        let mut wake = super::wake::Wake::listen(pool).await;
         while matches!(state, Access::Pending(_)) && Instant::now() < until {
             wake.wait(
                 pending,
                 until.min(Instant::now() + Duration::from_millis(300)),
             )
             .await;
-            state = status(pool, who, false).await?;
+            state = status(pool, who).await?;
         }
         if matches!(state, Access::Pending(_)) {
             let mut tx = pool.begin().await?;
@@ -222,7 +233,7 @@ async fn wait(pool: &PgPool, who: &RunPrincipal, options: Wait) -> Result<Value,
         None
     };
     loop {
-        let access = status(pool, who, false).await?;
+        let access = status(pool, who).await?;
         if Instant::now() >= until {
             return Ok(json!(access.summary()?));
         }
@@ -244,25 +255,36 @@ async fn enqueue(
     who: &RunPrincipal,
     rid: Uuid,
     op: &Operation,
+    wake: &mut super::wake::Wake,
 ) -> Result<Uuid, Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:computer-command-capacity',0))").execute(&mut *tx).await?;
-    device::lock_owner(&mut tx, who.owner()).await?;
-    current_run(&mut tx, who).await?;
+    let mut start = matches!(op, Operation::Observe(o) if o.changes_since.is_none());
     let tool = if matches!(op, Operation::Observe(_)) {
         "mira_computer_observe"
     } else {
         "mira_computer_input"
     };
-    let receipt=sqlx::query("SELECT id FROM mira_tool_receipts WHERE id=$1 AND run_id=$2 AND state='running' AND tool=$3 FOR SHARE")
-        .bind(rid).bind(who.id()).bind(tool).fetch_optional(&mut *tx).await?;
-    if receipt.is_none() {
-        return Err(inactive());
-    }
-    commands::reconcile(&mut tx, who.owner()).await?;
-    let Access::Active(grant) = access(&mut tx, who).await? else {
+    let (mut tx, grant) = loop {
+        let mut tx = pool.begin().await?;
+        device::lock_owner(&mut tx, who.owner()).await?;
+        let target = current_run(&mut tx, who).await?;
+        let receipt=sqlx::query("SELECT id FROM mira_tool_receipts WHERE id=$1 AND run_id=$2 AND state='running' AND tool=$3 FOR SHARE")
+            .bind(rid).bind(who.id()).bind(tool).fetch_optional(&mut *tx).await?;
+        if receipt.is_none() {
+            return Err(inactive());
+        }
+        commands::reconcile(&mut tx, who.owner()).await?;
+        let state = selected(&mut tx, who, target, start).await?;
+        if let Access::Active(grant) = state {
+            break (tx, grant);
+        }
         tx.commit().await?;
-        return Err(inactive());
+        if !start {
+            return Err(inactive());
+        }
+        // Wait without holding any locks. Recheck the run, receipt and
+        // access after acceptance. A stopped invitation cannot reopen.
+        await_selection(pool, who, wake, state).await?;
+        start = false;
     };
     let id = grant.try_get::<Uuid, _>("id")?;
     let connection = grant.try_get::<Uuid, _>("connectionId")?;
@@ -310,13 +332,15 @@ async fn enqueue(
             ));
         }
     }
+    // Direct chat runs one command at a time per grant. The partial unique
+    // index serializes that work. Bound outstanding data and replay IDs,
+    // independently of how fast a PC completes observations or gestures.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:computer-command-capacity',0))").execute(&mut *tx).await?;
     let added=sqlx::query("WITH timing AS MATERIALIZED (SELECT clock_timestamp() AS at)
         INSERT INTO mira_computer_commands(id,owner,run_id,run_lease,access_id,connection_id,target_id,action,payload,step_count,created_at,expires_at)
         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,at,at+interval '15 seconds' FROM timing
         WHERE (SELECT count(*) FROM mira_computer_commands WHERE state IN ('queued','claimed','completed'))<32
         AND (SELECT count(*) FROM mira_computer_commands WHERE owner=$2 AND state IN ('queued','claimed','completed'))<8
-        AND (SELECT coalesce(sum(coalesce(step_count,1)),0) FROM mira_computer_commands
-             WHERE access_id=$5 AND created_at>at-interval '1 minute')+coalesce($10::smallint,1)<=32
         AND (SELECT count(*) FROM mira_computer_commands WHERE access_id=$5)<16384 ON CONFLICT DO NOTHING")
         .bind(rid).bind(who.owner()).bind(who.id()).bind(who.lease()).bind(id).bind(connection).bind(target).bind(op.action()).bind(serde_json::to_value(op)?).bind(step_count).execute(&mut *tx).await?;
     if added.rows_affected() != 1 {
@@ -429,19 +453,19 @@ async fn command(
     rid: Uuid,
     action: Operation,
 ) -> Result<Value, Error> {
-    if let Operation::Observe(options) = &action
-        && options.changes_since.is_none()
-    {
-        start_observation(pool, who).await?;
-    }
+    // Subscribe before reserving the PC or enqueueing. An active grant
+    // needs no second transaction just to check its status before enqueue.
     let mut wake = super::wake::Wake::listen(pool).await;
-    let grant = enqueue(pool, who, rid, &action).await?;
+    let grant = enqueue(pool, who, rid, &action, &mut wake).await?;
     loop {
+        // The result signal is committed with the receipt. Avoid racing
+        // the PC for the owner lock by polling an empty result on dispatch.
+        // A missed notification still falls back to the durable state.
+        wake.wait(rid, Instant::now() + Duration::from_millis(500))
+            .await;
         if let Some(result) = take(pool, who, rid, grant).await? {
             return Ok(result);
         }
-        wake.wait(rid, Instant::now() + Duration::from_millis(500))
-            .await;
     }
 }
 /// None ends a watch. A typed follow-up wakes the model without waiting for a
@@ -460,8 +484,7 @@ pub(crate) async fn watching(
             AND NOT EXISTS(SELECT FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id WHERE i.owner=r.owner AND i.conversation_id=r.conversation_id
                 AND i.state IN ('pending','sending') AND jsonb_array_length(m.attachment_ids)>0)")
         .bind(who.id()).bind(who.owner()).bind(who.lease()).fetch_optional(pool).await?;
-    if eligible.is_none() || !matches!(status(pool, who, false).await?, Access::Active(_))
-    {
+    if eligible.is_none() || !matches!(status(pool, who).await?, Access::Active(_)) {
         return Ok(None);
     }
     Ok(eligible)

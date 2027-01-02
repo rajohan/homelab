@@ -1,5 +1,6 @@
 pub mod fixture;
 pub(crate) mod image;
+use crate::worker::layout::Rect;
 use std::{
     fs::File,
     io::{self, Read, Write},
@@ -49,11 +50,15 @@ const REQUEST_BYTES: usize = 20;
 // Longer than the parent's reuse limit, so the parent never races this exit.
 const IDLE_LIMIT: Duration = Duration::from_secs(60);
 
+type WindowShape = ((i64, i64), (i64, i64));
+
 struct Target {
     pid: u32,
     window: HWND,
     started: u64,
     process: OwnedHandle,
+    // A WinRT identity for this HWND, never a session, pixel buffer or stream.
+    item: std::cell::Cell<Option<(WindowShape, GraphicsCaptureItem)>>,
 }
 impl Target {
     fn open(pid: u32, window: HWND, started: u64) -> Result<Self> {
@@ -66,6 +71,7 @@ impl Target {
             window,
             started,
             process: unsafe { OwnedHandle::from_raw_handle(raw) },
+            item: std::cell::Cell::new(None),
         };
         target.check()?;
         Ok(target)
@@ -207,27 +213,48 @@ impl WindowCapture {
             gpu: Gpu::new()?,
         })
     }
-    pub fn read(&self) -> Result<Option<Frame>> {
-        read_frame(&self.target, &self.gpu, || Ok(()))
+    pub fn read(
+        &self,
+        region: Option<Rect>,
+        active: impl Fn() -> bool,
+    ) -> Result<Option<Frame>> {
+        let frame = read_frame(&self.target, &self.gpu, region, || {
+            if active() {
+                Ok(())
+            } else {
+                Err("Window request cancelled".into())
+            }
+        });
+        // Submit deferred texture destruction before waiting for more input.
+        unsafe { self.gpu.context.Flush() };
+        frame
     }
 }
 
-// Only the device outlives a call. A new capture session always delivers an initial
-// frame, even for static content, and cannot return one queued before the request.
+// A new session and pool per request guarantee a fresh initial frame even for
+// static content. Only remember a successfully checked item on the same target.
 fn read_frame(
     target: &Target,
     gpu: &Gpu,
+    region: Option<Rect>,
     connected: impl Fn() -> Result<()>,
 ) -> Result<Option<Frame>> {
     target.check()?;
     if !GraphicsCaptureSession::IsSupported()? {
         return Err("Window capture unavailable".into());
     }
-    let factory: IGraphicsCaptureItemInterop = factory::<GraphicsCaptureItem, _>()?;
-    let item: GraphicsCaptureItem = unsafe { factory.CreateForWindow(target.window)? };
+    let (bounds, outer) = target.bounds()?;
+    let shape = (dimensions(&bounds), dimensions(&outer));
+    let item = match target.item.take() {
+        Some((saved, item)) if shape == saved => item,
+        _ => {
+            let factory: IGraphicsCaptureItemInterop =
+                factory::<GraphicsCaptureItem, _>()?;
+            unsafe { factory.CreateForWindow::<GraphicsCaptureItem>(target.window)? }
+        }
+    };
     let size = item.Size()?;
     checked_size(size.Width, size.Height)?;
-    let (bounds, outer) = target.bounds()?;
     let size_pair = (i64::from(size.Width), i64::from(size.Height));
     let (w, h) = dimensions(&bounds);
     let whole = dimensions(&outer) == size_pair;
@@ -252,7 +279,31 @@ fn read_frame(
     {
         return Err("Frame exceeds capture surface".into());
     }
-    let (width, height) = ((w - 2) as u32, (h - 2) as u32);
+    let area = region.unwrap_or(Rect {
+        x: 0,
+        y: 0,
+        w: (w - 2) as i32,
+        h: (h - 2) as i32,
+    });
+    if area.x < 0
+        || area.y < 0
+        || area.w <= 0
+        || area.h <= 0
+        || i64::from(area.x) + i64::from(area.w) > w - 2
+        || i64::from(area.y) + i64::from(area.h) > h - 2
+    {
+        return Err("Invalid capture region".into());
+    }
+    let left = x as u32 + area.x as u32;
+    let top = y as u32 + area.y as u32;
+    let source = D3D11_BOX {
+        left,
+        top,
+        front: 0,
+        right: left + area.w as u32,
+        bottom: top + area.h as u32,
+        back: 1,
+    };
     let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
         &gpu.interop,
         DirectXPixelFormat::B8G8R8A8UIntNormalized,
@@ -261,31 +312,75 @@ fn read_frame(
     )?;
     let session = pool.CreateCaptureSession(&item)?;
     session.SetIsCursorCaptureEnabled(false)?;
-    session.StartCapture()?;
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let frame = loop {
-        match pool.TryGetNextFrame() {
-            Ok(frame) => break frame,
-            Err(e) if e.code() == windows::core::Error::empty().code() => {}
-            Err(e) => return Err(e.into()),
-        }
+    let (wake, ready) = std::sync::mpsc::sync_channel(1);
+    let handler = windows::Foundation::TypedEventHandler::<
+        Direct3D11CaptureFramePool,
+        windows::core::IInspectable,
+    >::new(move |_, _| {
+        let _ = wake.try_send(());
+        Ok(())
+    });
+    let token = pool.FrameArrived(&handler)?;
+    let sample = (|| -> Result<Option<Vec<u8>>> {
         target.check()?;
         connected()?;
-        if Instant::now() >= deadline {
-            // A slow compositor can miss a single frame. Release this
-            // request without returning old pixels or extending its deadline.
-            session.Close()?;
-            pool.Close()?;
-            return Ok(None);
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    };
-    if frame.ContentSize()? != size {
+        session.StartCapture()?;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let frame = loop {
+            match pool.TryGetNextFrame() {
+                Ok(frame) => break frame,
+                Err(e) if e.code() == windows::core::Error::empty().code() => {}
+                Err(e) => return Err(e.into()),
+            }
+            target.check()?;
+            connected()?;
+            if Instant::now() >= deadline {
+                // A slow compositor can miss a single frame. Release this
+                // request without returning old pixels or extending its deadline.
+                return Ok(None);
+            }
+            // Wake immediately on a frame and still check Stop and identity when
+            // the compositor stalls. The callback never touches the window or GPU.
+            let _ = ready.recv_timeout(Duration::from_millis(5));
+        };
+
+        let pixels = if frame.ContentSize()? != size {
+            Ok(None)
+        } else {
+            connected().and_then(|()| copy_pixels(gpu, &frame, size, &source).map(Some))
+        };
         frame.Close()?;
-        session.Close()?;
-        pool.Close()?;
+        pixels
+    })();
+    let detached = pool.RemoveFrameArrived(token);
+    let closed = session.Close();
+    pool.Close()?;
+    closed?;
+    detached?;
+    let Some(pixels) = sample? else {
+        return Ok(None);
+    };
+    connected()?;
+    target.check()?;
+    if item.Size()? != size || target.bounds()? != (bounds, outer) {
         return Ok(None);
     }
+    target.item.set(Some((shape, item)));
+    Ok(Some(Frame {
+        pixels,
+        width: area.w as u32,
+        height: area.h as u32,
+        left: bounds.left + 1 + area.x,
+        top: bounds.top + 1 + area.y,
+    }))
+}
+// Keep the GPU-to-CPU transfer as small as the area that is actually checked.
+fn copy_pixels(
+    gpu: &Gpu,
+    frame: &Direct3D11CaptureFrame,
+    size: windows::Graphics::SizeInt32,
+    source: &D3D11_BOX,
+) -> Result<Vec<u8>> {
     let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
     let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
     let mut desc = D3D11_TEXTURE2D_DESC::default();
@@ -293,12 +388,22 @@ fn read_frame(
     checked_size(desc.Width.try_into()?, desc.Height.try_into()?)?;
     if desc.Width < size.Width as u32
         || desc.Height < size.Height as u32
+        || source.left >= source.right
+        || source.right > desc.Width
+        || source.top >= source.bottom
+        || source.bottom > desc.Height
+        || desc.SampleDesc.Count != 1
+        || desc.SampleDesc.Quality != 0
         || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM
         || desc.ArraySize != 1
         || desc.MipLevels != 1
     {
         return Err("Unexpected capture surface".into());
     }
+    let width = source.right - source.left;
+    let height = source.bottom - source.top;
+    desc.Width = width;
+    desc.Height = height;
     desc.Usage = D3D11_USAGE_STAGING;
     desc.BindFlags = 0;
     desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as _;
@@ -313,14 +418,24 @@ fn read_frame(
     let stride = width as usize * 4;
     let mut pixels = vec![0; stride * height as usize];
     unsafe {
-        gpu.context.CopyResource(&staging, &texture);
+        // The source box fits the validated single-sample texture. The
+        // staging texture has the same format and exactly the copied size.
+        gpu.context.CopySubresourceRegion(
+            &staging,
+            0,
+            0,
+            0,
+            0,
+            &texture,
+            0,
+            Some(source),
+        );
         gpu.context
             .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
-        let valid = !mapped.pData.is_null() && mapped.RowPitch >= size.Width as u32 * 4;
+        let valid = !mapped.pData.is_null() && mapped.RowPitch >= width * 4;
         if valid {
             for (row, dest) in pixels.chunks_exact_mut(stride).enumerate() {
-                let offset =
-                    (row + y as usize) * mapped.RowPitch as usize + x as usize * 4;
+                let offset = row * mapped.RowPitch as usize;
                 std::ptr::copy_nonoverlapping(
                     mapped.pData.cast::<u8>().add(offset),
                     dest.as_mut_ptr(),
@@ -333,20 +448,7 @@ fn read_frame(
             return Err("Invalid capture pitch".into());
         }
     }
-    frame.Close()?;
-    session.Close()?;
-    pool.Close()?;
-    target.check()?;
-    if item.Size()? != size || target.bounds()? != (bounds, outer) {
-        return Ok(None);
-    }
-    Ok(Some(Frame {
-        pixels,
-        width,
-        height,
-        left: bounds.left + 1,
-        top: bounds.top + 1,
-    }))
+    Ok(pixels)
 }
 fn capture(
     target: &Target,
@@ -354,7 +456,7 @@ fn capture(
     compact: bool,
     connected: impl Fn() -> Result<()>,
 ) -> Result<Option<Vec<u8>>> {
-    let Some(frame) = read_frame(target, gpu, connected)? else {
+    let Some(frame) = read_frame(target, gpu, None, connected)? else {
         return Ok(None);
     };
     image::encode_frame(
