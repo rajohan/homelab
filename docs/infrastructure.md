@@ -241,6 +241,13 @@ If the historical monitor is unavailable, saved daily observations remain readab
   Sentinel. `log-delivery` asks the local Loki on Monitor for the log canary of every
   host. On Linux, `homelab-log-canary.timer` starts a short-lived service every
   five minutes. It writes a fixed message to the journal under a dynamic user.
+  Home Assistant's Alloy app emits the same canary every five minutes. It sends
+  directly to Monitor at `10.77.20.3:443` with TLS server name and certificate
+  verification for `monitor.home.rajohan.no`. A cached negative DNS answer on
+  Home Assistant does not delay reconnection. Change the endpoint in
+  `deploy/home-assistant/alloy-app/config.alloy` if Monitor moves.
+  A live sender retries a transient failure up to 90 times, with at most 30
+  seconds between retries. The backlog is not a durable copy.
   Check delivery by the `log-canary` service label and host in Loki.
   `sentinel-watch` checks PVE and the monitoring services from Sentinel every
   minute, sends the incident and recovery notifications and its own heartbeat.
