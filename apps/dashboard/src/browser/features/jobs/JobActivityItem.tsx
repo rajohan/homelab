@@ -49,7 +49,7 @@ export function JobActivityItem({
             ? { icon: CircleAlert, color: "text-amber-400" }
             : presentation[run.state];
     return (
-        <div className="action-row items-center max-[23rem]:gap-1">
+        <div className="action-row items-center [--arrow-inset:0.75rem] max-[23rem]:gap-1">
             <button
                 type="button"
                 aria-label={`View ${run.label}`}
