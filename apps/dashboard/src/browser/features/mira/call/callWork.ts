@@ -20,6 +20,12 @@ type SpokenRequest = {
 };
 
 type Update = "thinking" | "commentary" | "instructions";
+type Append = (
+    type: Update,
+    id: string,
+    content: string,
+    reply?: string
+) => string | undefined;
 
 function delay(ms: number, signal: AbortSignal) {
     return new Promise<void>((resolve) => {
@@ -40,11 +46,7 @@ export class CallWork {
     private readonly chat: string;
     private readonly queries: QueryClient;
     private readonly signal: AbortSignal;
-    private readonly append: (
-        type: Update,
-        id: string,
-        content: string
-    ) => string | undefined;
+    private readonly append: Append;
     private readonly report: (status: string, card?: CallCardState) => void;
     private readonly listening: () => boolean;
     private readonly speaking: () => boolean;
@@ -83,7 +85,7 @@ export class CallWork {
         queries: QueryClient,
         signal: AbortSignal,
         capture: (offset: number) => Promise<CallerTurn | undefined>,
-        append: (type: Update, id: string, content: string) => string | undefined,
+        append: Append,
         report: (status: string, card?: CallCardState) => void,
         listening: () => boolean,
         speaking: () => boolean = () => false
@@ -414,7 +416,9 @@ export class CallWork {
 
     private async follow(id: string, requestId: string) {
         const { signal } = this;
-        const feed = new CallProgress((kind, text) => this.append(kind, id, text));
+        const feed = new CallProgress((kind, text, reply) =>
+            this.append(kind, id, text, reply)
+        );
         let failures = 0;
         for (let i = 0; !signal.aborted; i++) {
             const progress = await api.mira.voice.progress

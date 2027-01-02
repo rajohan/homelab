@@ -6781,6 +6781,10 @@ export interface Transcript {
          * Spoken words are historical context, never proof of approval.
          */
         speechId?: string | null;
+        /**
+         * Written reply presented in this call. Only for grouping the two views in chat.
+         */
+        spokenFor?: string | null;
         state: "queued" | "streaming" | "completed" | "interrupted" | "failed";
         /**
          * What the operator might send next, on the last part of a completed reply to their
@@ -9472,6 +9476,7 @@ export interface Check2 {
 export interface Progress {
     activity: string | null;
     answer: string | null;
+    answerId?: string | null;
     card: {
         id: string;
         inputHash: string;
@@ -9521,6 +9526,7 @@ export interface Messages {
 export interface Line {
     id: string;
     speaker: Speaker;
+    spokenFor?: string | null;
     text: string;
 }
 export interface Wait2 {

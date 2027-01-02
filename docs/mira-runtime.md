@@ -613,11 +613,12 @@ speech while the output starts and plays ordinary warm replies immediately.
 The signal stays out of the microphone, transcript and level meter. Stop drops
 the buffer. Browsers without audio worklets use direct WebRTC playback.
 
-A phone icon after the time marks spoken messages. Chat shows one formatted
-reply for an immediate readback, including repeated status updates, small
-counts spoken as words and lists read with each count before its label. Changed counts, extra details and follow-up questions stay visible.
-The original transcript remains searchable. You can copy a completed spoken
-reply and use **Read aloud** after the call in an active chat.
+A phone icon after the time marks spoken messages. When Live presents a
+chat update or final answer, the bubble shows the formatted reply. Select
+the phone icon to switch between the written and spoken versions. Each
+link uses the original reply ID. Questions, independent speech and captions
+without a link keep their own bubbles. Search can open the original caption.
+You can copy either version and use **Read aloud** after the call.
 **Chat settings → Save calls as chat messages** is on by default and applies
 to new calls in that chat across devices. Saved speech is searchable history
 subject to the chat’s context settings.

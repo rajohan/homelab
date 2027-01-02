@@ -170,7 +170,7 @@ pub(in crate::mira) struct Check {
 }
 
 #[derive(Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::mira) struct Progress {
     state: RunState,
     waiting: bool,
@@ -178,6 +178,8 @@ pub(in crate::mira) struct Progress {
     activity: Option<String>,
     updates: Vec<Notice>,
     answer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    answer_id: Option<Uuid>,
     card: Option<super::card::Card>,
 }
 
@@ -253,6 +255,9 @@ impl Check {
         .ok_or_else(|| {
             Error::missing("The request is no longer available in this chat.")
         })?;
+        let answer = row
+            .try_get::<Option<String>, _>("answer")?
+            .and_then(|answer| excerpt(&answer));
         Ok(Progress {
             state: serde_json::from_value(json!(row.try_get::<String, _>("state")?))?,
             waiting: row.try_get("waiting")?,
@@ -269,9 +274,12 @@ impl Check {
                     })
                 })
                 .collect(),
-            answer: row
-                .try_get::<Option<String>, _>("answer")?
-                .and_then(|answer| excerpt(&answer)),
+            answer_id: if answer.is_some() {
+                row.try_get("answer_id")?
+            } else {
+                None
+            },
+            answer,
             card: if let Some(id) = row.try_get::<Option<Uuid>, _>("id")? {
                 super::card::Card::new(
                     id,

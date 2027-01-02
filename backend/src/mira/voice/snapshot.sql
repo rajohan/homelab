@@ -5,6 +5,7 @@
 SELECT a.state,
     EXISTS (SELECT FROM attention) AS waiting,
     EXISTS (SELECT FROM attention WHERE proposal->>'oneUse'='true') AS confirming,
+    p.id AS answer_id,
     CASE WHEN a.current AND a.state='completed' AND m.state='completed'
         AND NOT coalesce((m.parts->-1->>'commentary')::boolean,false)
         THEN substring(m.content FROM p.offset+1) END AS answer,
