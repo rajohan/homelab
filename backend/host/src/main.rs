@@ -47,6 +47,8 @@ mod native;
 #[cfg(unix)]
 mod network_guard;
 mod nft;
+#[cfg(unix)]
+mod notification_policy;
 mod nut;
 mod publish;
 #[cfg(unix)]
@@ -365,6 +367,10 @@ async fn run() -> Result<()> {
         }
         [verb] if verb == "release-stop-mira" => {
             release::stop_executor(read_input()?).await?
+        }
+        #[cfg(unix)]
+        [verb] if verb == "notification-policy" => {
+            notification_policy::apply(read_bounded(262_144)?).await?
         }
         [verb] if verb == "backup-control" => backup::control::run(read_input()?).await?,
         [verb] if verb == "edge-security-status" => {

@@ -545,6 +545,7 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
     let state = Arc::new(crate::App { pool: pool.clone() });
     let _private_receiver = crate::companion::serve_if_configured(pool.clone()).await?;
     let mut background = tokio::task::JoinSet::new();
+    let unifi = crate::ops::unifi_hooks(pool.clone());
     let mail = agentmail::router(pool.clone())?;
     crate::mira::integrations::start_receivers(pool.clone(), &mut background)?;
     let files = files::router(state.clone(), identity.clone());
@@ -596,6 +597,7 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
         .merge(browsers)
         .merge(files)
         .merge(mail)
+        .merge(unifi)
         .nest_service(
             "/assets",
             Router::new()

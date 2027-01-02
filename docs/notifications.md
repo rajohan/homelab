@@ -1,7 +1,50 @@
 # Notifications
 
-The dashboard inbox is separate from Alertmanager, Pushover and the identity email outbox. It
-does not install a second push pipeline or change existing delivery. The header bell requests counts with `limit` set to zero. This skips the
+## Phone alerts
+
+**Settings → Connections → Phone alerts** controls all Homelab Pushover delivery
+for this installation. The default is on. Changing it requires a signed-in
+operator with `worker:control` and fresh verification. The switch shows the saved
+choice. **Waiting for Monitor** or **Waiting for Sentinel** means that sender
+has yet to confirm it. A pending sender can still use its last known policy.
+Reopen Settings after a conflicting edit.
+
+Monitor uses Alertmanager for normal alerts, synthetic tests and recoveries.
+Sentinel sends its own incidents, reminders and recoveries. Both keep working
+when Dashboard is unavailable. Turning the switch off leaves Dashboard, email
+and the independent health heartbeats running. When delivery resumes, a fault
+that is still active can alert.
+
+[Maintenance windows](monitoring-operations.md#maintenance-windows) also apply
+when phone delivery is on. The collectors retain the incident history. A new
+matching outage gets no inbox entry while covered, including when the phone
+is already off. If it clears while held, neither channel needs a recovery.
+A fresh observation of a continuing failure after the window releases the
+inbox notification. Monitor and Sentinel use their own evaluation intervals.
+
+### Delivery setup
+
+Run the web server, worker and both host tools from the same release. Configure
+the worker's existing pinned updater connections to `monitor` and `sentinel`
+and the shared calendar owner `HOMELAB_MIRA_DASHBOARD_OWNER`. Review the
+[guarded file procedure](host-recovery.md) and apply
+`homelab-host host-files --apply-guarded /etc/sudoers.d/homelab-notification-policy`
+as root on each of those two hosts. This grants the updater only the fixed
+`notification-policy` command. The Pushover credentials stay on their senders.
+
+The worker sends bounded targets, start and end times and the phone setting.
+Monitor reconciles its local Alertmanager silences with author
+`homelab:notifications:v1`. Leave that author reserved. Other authors' silences
+are independent. The phone-only silence excludes Watchdog. Sentinel keeps
+its owner-only policy in `/var/lib/sentinel-watch/notifications.json`. Each
+sender observes the end time locally. The worker checks for drift every
+three minutes and retries failed confirmations. Check that both sender
+warnings clear before relying on a change. During a network outage a new
+window can reach a sender late.
+
+## Inbox
+
+The header bell requests counts with `limit` set to zero. This skips the
 message query and returns an empty list with no next cursor. Opening the panel enables
 server-filtered read state and severity, virtualized
 cursor history, per-item read/unread/dismiss and bounded bulk actions.

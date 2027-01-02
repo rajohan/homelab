@@ -7,6 +7,7 @@
 //! reported as one of the fixed codes in this file.
 
 use crate::monitoring::{self, Output};
+use homelab_versions::notifications::Policy as Delivery;
 use reqwest_mcp::{
     Client, Method,
     header::{ACCEPT, CONNECTION, CONTENT_TYPE},
@@ -543,7 +544,25 @@ fn notification_due(state: &State, now: f64, repeat_reminders: bool) -> Option<K
     }
 }
 
-fn message_for(state: &State, kind: Kind) -> (&'static str, String) {
+/// Keep actual checks and incident metrics intact. Decide which failing
+/// probes can be announced before the PVE grouping hides the other names.
+fn reportable(state: &State, policy: &Delivery, now: f64) -> Vec<String> {
+    let at = chrono::DateTime::from_timestamp_millis((now * 1000.) as i64);
+    let mut probes = TARGETS
+        .iter()
+        .filter(|(name, _, _)| {
+            state.checks[*name].failures >= FAILURES
+                && !at.is_some_and(|t| policy.quiet_probe(t, name))
+        })
+        .map(|(name, _, _)| name.to_string())
+        .collect::<Vec<_>>();
+    if probes.first().is_some_and(|v| v == "pve") {
+        probes.truncate(1);
+    }
+    probes
+}
+
+fn message_for(affected: &[String], kind: Kind) -> (&'static str, String) {
     let title = match kind {
         Kind::Recovery => {
             return (
@@ -555,10 +574,6 @@ fn message_for(state: &State, kind: Kind) -> (&'static str, String) {
         Kind::Incident => "Homelab incident",
         Kind::Reminder => "Homelab still unhealthy",
     };
-    let affected = state
-        .incident
-        .as_ref()
-        .map_or(&[][..], |incident| incident.affected.as_slice());
     let detail = if affected == ["pve"] {
         "PVE HTTPS is unhealthy from Sentinel. Dependent monitor failures are grouped into this incident.".to_owned()
     } else {
@@ -574,8 +589,8 @@ fn message_for(state: &State, kind: Kind) -> (&'static str, String) {
     )
 }
 
-async fn send_notification(config: &Config, state: &State, kind: Kind) -> bool {
-    let (title, message) = message_for(state, kind);
+async fn send_notification(config: &Config, affected: &[String], kind: Kind) -> bool {
+    let (title, message) = message_for(affected, kind);
     let prefix = if config.silent_test { "TEST: " } else { "" };
     let payload = serde_json::json!({
         "token": config.pushover_token,
@@ -823,9 +838,9 @@ impl Effects<'_> {
             Effects::Offline(_) => Ok(()),
         }
     }
-    async fn notify(&mut self, state: &State, kind: Kind) -> bool {
+    async fn notify(&mut self, affected: &[String], kind: Kind) -> bool {
         match self {
-            Effects::Live(config) => send_notification(config, state, kind).await,
+            Effects::Live(config) => send_notification(config, affected, kind).await,
             Effects::Offline(notices) => {
                 notices.push(kind);
                 true
@@ -846,16 +861,23 @@ async fn run_cycle(
     results: &[Probe; 6],
     now: f64,
     boot: (&str, f64),
+    policy: &Delivery,
 ) -> Watch<()> {
     evaluate(state, results, now, boot.0, boot.1);
-    let kind = notification_due(state, now, effects.repeat_reminders());
+    let affected = reportable(state, policy, now);
+    if policy.phone_off && state.incident.is_none() {
+        state.delivered_incident = false;
+    }
+    let kind = notification_due(state, now, effects.repeat_reminders()).filter(|_| {
+        !policy.phone_off && (state.incident.is_none() || !affected.is_empty())
+    });
     if kind.is_some() {
         state.notice_retry_at = Num::Float(now + RETRY);
     }
     // The complete check batch and the intent to retry must be durable first.
     effects.save(state)?;
     if let Some(kind) = kind {
-        let notified = effects.notify(state, kind).await;
+        let notified = effects.notify(&affected, kind).await;
         record_notification(state, kind, notified, now);
         effects.save(state)?;
     }
@@ -890,7 +912,15 @@ async fn self_test() -> Watch<()> {
     ] {
         let mut effects = Effects::Offline(&mut notices);
         let boot = ("offline-boot", 1000.0);
-        run_cycle(&mut effects, &mut state, &results, now, boot).await?;
+        run_cycle(
+            &mut effects,
+            &mut state,
+            &results,
+            now,
+            boot,
+            &Delivery::default(),
+        )
+        .await?;
     }
     if notices != [Kind::Incident, Kind::Recovery] {
         return Err("offline-self-test-failed");
@@ -952,7 +982,20 @@ async fn live() -> Watch<()> {
     let results = check_batch().await;
     let mut effects = Effects::Live(&config);
     let boot = (boot_id.as_str(), uptime);
-    run_cycle(&mut effects, &mut state, &results, clock()?, boot).await?;
+    let path = Path::new(crate::notification_policy::FILE);
+    let policy = if path.try_exists().unwrap_or(true) {
+        read_root_file(path, true, 262_144)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Delivery>(&b).ok())
+            .filter(Delivery::valid)
+            .unwrap_or_else(|| {
+                tracing::warn!("Invalid phone policy, using normal alert delivery");
+                Delivery::default()
+            })
+    } else {
+        Delivery::default()
+    };
+    run_cycle(&mut effects, &mut state, &results, clock()?, boot, &policy).await?;
     println!(
         "Sentinel watcher cycle completed; incident={}; warnings={}",
         u8::from(state.incident.is_some()),

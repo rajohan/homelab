@@ -575,8 +575,9 @@ pub(crate) async fn run(
     let deploy = super::releases::coordinator::run(&pool, id, shutdown.clone(), once);
     let maintenance =
         super::maintenance::coordinator::run(&pool, shutdown.clone(), once, &entries);
+    let delivery = super::delivery::run(&pool, shutdown.clone(), once);
     let lanes = lanes(&pool, id, &entries, settings, shutdown, once, &health);
-    let result = tokio::try_join!(lanes, deploy, maintenance).map(|_| ());
+    let result = tokio::try_join!(lanes, deploy, maintenance, delivery).map(|_| ());
     let mut tx = pool.begin().await?;
     lock_queue(&mut tx).await?;
     sqlx::query("UPDATE workers SET draining=true,heartbeat_at=now() WHERE id=$1")

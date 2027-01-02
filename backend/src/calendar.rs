@@ -304,7 +304,9 @@ async fn save(
         let version: i32 = sqlx::query_scalar(
             "UPDATE mira_calendar_events SET
             title=$3, notes=$4, location=$5, all_day=$6, starts_at=$7, ends_at=$8,
-            time_zone=$9, version=version+1, maintenance_source=NULL,
+            time_zone=$9, version=version+1,
+            maintenance_source=CASE WHEN created_by='system' AND maintenance_source LIKE 'unifi:%'
+                AND maintenance=$13 AND starts_at=$7 AND ends_at>=$8 THEN maintenance_source END,
             operator_reminded_at=CASE WHEN operator_reminder_at=$10 THEN operator_reminded_at END,
             mira_reminder_run_id=CASE WHEN mira_reminder_at=$11 THEN mira_reminder_run_id END,
             operator_reminder_at=$10, mira_reminder_at=$11, mira_reminder_until=$12, maintenance=$13,

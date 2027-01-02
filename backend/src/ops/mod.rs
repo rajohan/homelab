@@ -39,6 +39,8 @@ mod host;
 pub(crate) mod http;
 mod impact;
 pub(crate) use impact::running_guests;
+mod delivery;
+pub(crate) use delivery::unifi_hooks;
 mod inbox;
 mod inventory;
 mod jobs;
@@ -516,6 +518,18 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "Request cancellation of a queued or running job.",
     ),
     (
+        "ops_notifications_phone",
+        "notifications:read",
+        Access::Read,
+        "Read the shared Pushover preference and confirmations from Monitor and Sentinel.",
+    ),
+    (
+        "ops_notifications_setPhone",
+        "worker:control",
+        Access::StepUp,
+        "Change Homelab phone delivery for all operators. Dashboard notifications stay on.",
+    ),
+    (
         "ops_notifications_list",
         "notifications:read",
         Access::Read,
@@ -578,6 +592,7 @@ pub(crate) fn human_control(op: &str) -> bool {
                 | "ops_workspace_views"
                 | "ops_workspace_saveViews"
         )
+        || matches!(op, "ops_notifications_phone" | "ops_notifications_setPhone")
         || op == "ops_backups_request"
         || matches!(op, "ops_security_control" | "ops_security_observe")
         || restart_control(op)

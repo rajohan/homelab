@@ -16,8 +16,8 @@ silences, changes routes or acknowledges upstream incidents.
 
 The independent `monitoring.alerts` job polls every minute. Active and suppressed
 alerts are included. A fingerprint plus its start time identifies an episode.
-New episodes and observed resolution create deduplicated notifications, atomically
-with incident state under the worker's live claim. Read/dismiss receipts affect
+Outside [maintenance windows](#maintenance-windows), new episodes and observed
+resolution create deduplicated notifications in the incident transaction. Read/dismiss receipts affect
 only that person's notification inbox, never the incident.
 Resolved history sorts by resolution time, with the incident ID breaking ties.
 Cursor timestamps preserve PostgreSQL microseconds, including across retention deletions.
@@ -118,30 +118,40 @@ window links the latest matching incidents, with active ones first. Their
 timelines link back to the appointment. A matching interval does not prove
 that the work caused the incident.
 
+Schedule the window before work starts. A matching interruption stays in
+Incidents without a new Dashboard notification or Homelab Pushover alert.
+This also applies to automatic maintenance. Both channels check the host
+and chosen services, including systemd unit names and mapped service probes.
+An **All services** window also covers the host's application availability.
+An outage that recovers entirely within the window stays quiet. A continuing
+failure can alert when coverage ends. Disk health, backup failures, power
+and Edge Security alerts remain independent. Job results still report the
+outcome of the work. See [phone delivery](notifications.md#phone-alerts)
+for sender setup and confirmation.
+
 In a planned window, investigations continue by default. To wait for a known
 interruption, select one or more rules under **Defer investigation** before
 the window starts. Each selected rule applies to the selected host and service
 pairs. A host added after selecting a rule needs an explicit service choice.
-The calendar matches exact, case-sensitive incident names and host labels.
+Investigation deferral matches exact, case-sensitive incident names and host labels.
 A service selection matches the incident's service label (or its component
 when there is no service label). Only **All services** includes an incident
 with neither. A check grouped by a component such as DNS does not establish
-a host. Incidents without a host never match.
+a host. Incidents without a host never qualify for investigation deferral.
 
 The picker excludes ignored rule names and known critical rules. The worker
 derives a candidate flag from rule configuration without storing raw labels.
 The incident severity at dispatch still decides eligibility. Only the owner's
 **Incident opened** triggers wait. The incident must start in the half-open interval from
 start to end and have warning or informational severity. This leaves critical
-incidents, earlier outages, other triggers, queued work, notifications and
-upstream alerting alone. The next fresh observation at or after the end must
+incidents, earlier outages, other triggers and queued work alone. The next fresh observation at or after the end must
 confirm the incident is still active before the normal delay, cooldown and
 access checks can admit work. A recovery during the window needs no late
 investigation.
 
 Remove a host, service or rule and save to release that part early. This also
 removes the corresponding calendar links. Narrowing **All services** to a list
-is allowed. Adding targets or rules to a running deferral requires a future
+is allowed. Adding targets or rules to a running window requires a future
 start. Changing the order has no effect. Set the end to now to finish early
 and retain links to earlier incidents. Deleting a window releases its hold
 and removes its links.
@@ -149,13 +159,12 @@ and removes its links.
 ### Who can plan maintenance
 
 A writable chat or assignment can use the calendar to plan an interruption.
-For a new deferral, hosts and host-specific services must match the current
+For a new agent window, hosts and host-specific services must match the current
 infrastructure inventory. All definitions with the chosen rule name must
 be healthy, eligible and noncritical. Snapshots expire after three minutes.
 An agent can narrow or finish its own window when monitoring is unavailable.
-Only the operator can change an operator's deferral or an automatic window.
-An external account with calendar write access can still plan informational
-windows only. Viewing linked incidents requires the operator dashboard.
+Only the operator can change an operator's window or an automatic window.
+External calendar writers can manage ordinary appointments only. Viewing linked incidents requires the operator dashboard.
 
 External calendar readers need `infrastructure:read` for automatic windows,
 including their separate `maintenance` event stream. This also applies after
@@ -165,7 +174,7 @@ can still read its own appointment until that reminder expires.
 
 **Automations** supports [maintenance on timed custom runs](mira.md#schedules-and-integrations).
 A window cannot authorize a restart, change an update policy or grant a
-deployment slot. Alerts and the dashboard's health checks stay on.
+deployment slot. The dashboard's health checks keep running.
 
 ### Automatic maintenance
 
@@ -208,6 +217,46 @@ A time limit bounds the window even after a lost connection. Editing a
 generated window in the dashboard transfers control to the operator.
 Untouched automatic entries expire with operational history. Manual
 appointments and edited entries are retained.
+
+### UniFi updates
+
+A confirmed start creates a bounded **Update UniFi** entry in the owner's
+maintenance calendar. Gateway and uplink switch windows last 25 minutes.
+They cover routed reachability probes, Monitor delivery, the Home Assistant
+log canary, Main's browser host and Bitmagnet, and Nextcloud's background job.
+A Network application update covers router management probes for ten minutes.
+An access point update is recorded for ten minutes with no hold on wired
+services. Hosts on Monitor's own subnet keep their exporter alerts during a
+gateway update. Shorten a window to release it early or delete it to cancel
+the hold.
+
+On the Main worker, set `HOMELAB_UNIFI_API_KEY` to a local Network API key
+with read access to the site. Set `HOMELAB_UNIFI_UPDATES` to a JSON object
+with `siteId` and a `devices` map from adopted device UUID to `gateway`,
+`switch` or `accessPoint`. Use `switch` only for an uplink carrying monitored
+traffic. Select up to 32 devices on a site with up to 100 adopted devices.
+Keep credentials in the worker's secret store.
+
+The worker reads the [adopted devices](https://developer.ui.com/network/v10.6.102/getadopteddeviceoverviewpage)
+from the local HTTPS endpoint on `router.home.rajohan.no`. Only `UPDATING` on
+a configured device starts a window. An available update, a missing device,
+a failed request, a change of firmware version or a CEF datagram cannot
+start one. A failed check appears under **Phone alerts**. Repeated starts for
+the same profile within 45 minutes leave the original deadline unchanged.
+Polling requires an intervening healthy observation to rearm.
+
+Some consoles stop reporting before they advertise an update. When the
+console supports an authenticated **update started** webhook, configure
+a separate random 64-character hexadecimal `HOMELAB_UNIFI_UPDATE_SECRET`
+on Dashboard and send the same value as the `X-Homelab-Update-Key` header.
+Use an HTTPS POST to `dashboard.home.rajohan.no` at
+`/api/unifi/gateway-update` for a gateway OS update or
+`/api/unifi/network-update` for the Network application. Edge restricts
+both routes to the gateway. The receiver ignores the body. Keep the key
+out of URLs. Leave these actions disabled if the trigger or header is
+unavailable. Without a confirmed start the senders keep alerting normally.
+Check the calendar and both sender confirmations during a supervised update
+before relying on automatic coverage.
 
 ## Backups
 
@@ -457,7 +506,7 @@ monitoring path. No live incident feed or backup metrics are supplied.
 
 Production qualification still needs scoped source accounts/tokens, collector
 timers, a read-only Alertmanager route and verified log selectors. Existing
-Pushover routing stays unchanged; dashboard notifications do not replace it.
+Pushover senders use [a shared delivery policy](notifications.md#delivery-setup).
 
 # Snapshot catalog and rule inventory
 

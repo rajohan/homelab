@@ -4,6 +4,7 @@ pub mod editor;
 pub mod editor_sync;
 pub mod exporter;
 pub mod github;
+pub mod notifications;
 pub mod preview;
 pub mod product;
 pub mod targets;

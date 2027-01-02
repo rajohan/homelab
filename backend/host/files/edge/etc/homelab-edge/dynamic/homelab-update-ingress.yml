@@ -1,5 +1,15 @@
 http:
   routers:
+    homelab-unifi-updates:
+      rule: Host(`dashboard.home.rajohan.no`) && (Path(`/api/unifi/gateway-update`) || Path(`/api/unifi/network-update`))
+      entryPoints:
+      - websecure
+      priority: 600
+      middlewares:
+      - homelab-router-only
+      - homelab-clear-untrusted
+      service: homelab-dashboard
+      tls: {}
     homelab-update-publish:
       rule: Host(`dashboard.home.rajohan.no`) && Path(`/api/automation/updates.publish`)
         && Method(`POST`)
@@ -12,6 +22,11 @@ http:
       service: homelab-dashboard
       tls: {}
   middlewares:
+    homelab-router-only:
+      ipAllowList:
+        sourceRange:
+        - 10.77.50.1/32
+        - fde7:3c56:e387:50::1/128
     homelab-update-sources:
       ipAllowList:
         sourceRange:

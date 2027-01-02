@@ -63,7 +63,7 @@ const TOOLS: &[(&str, &str)] = &[
     ("calendar.get", "Read one appointment by ID."),
     (
         "calendar.create",
-        "Create a calendar appointment or timed maintenance window. Use exact host and service names. Agent deferrals require current noncritical rule names and a future start. A window never authorizes the work.",
+        "Create a calendar appointment or timed maintenance window. Plan maintenance before it starts. It holds matching outage notifications for exact inventory hosts and services. To defer investigation too, choose current noncritical rules. A window never authorizes the work.",
     ),
     (
         "calendar.update",

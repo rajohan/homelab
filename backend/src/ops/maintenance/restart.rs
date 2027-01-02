@@ -126,6 +126,12 @@ impl Run<'_> {
             Work::Job(self.claim.id).start(&mut tx, impact).await?;
         }
         tx.commit().await?;
+        if submit && row.1 {
+            crate::ops::delivery::before_dispatch(self.pool).await;
+            if !self.claim.renew(self.pool).await? {
+                return Err(Error::conflict("Worker ownership changed."));
+            }
+        }
         Ok(row)
     }
     async fn execute(

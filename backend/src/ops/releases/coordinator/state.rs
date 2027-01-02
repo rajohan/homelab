@@ -147,6 +147,7 @@ impl Claim {
             .bind(self.id).bind(self.lease).bind(step.state).bind(step.phase).bind(step.message).bind(evidence).bind(step.finished).fetch_optional(&mut *tx).await?;
         let Some(changed) = row else { return Ok(false) };
         let deployment = Work::Deployment(self.id);
+        let interrupting = step.interruption.is_some();
         if let Some(impact) = step.interruption {
             deployment.start(&mut tx, impact).await?;
         } else if step.finished || step.phase == "auth_complete" {
@@ -183,6 +184,9 @@ impl Claim {
             }
         }
         tx.commit().await?;
+        if interrupting {
+            crate::ops::delivery::before_dispatch(pool).await;
+        }
         self.state = step.state.into();
         if let Some(r) = receipt {
             self.receipt = r.clone();

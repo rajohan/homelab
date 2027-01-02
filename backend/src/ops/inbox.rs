@@ -20,6 +20,10 @@ pub(super) fn schema(op: &str) -> Value {
     let severity = json!({"enum": SEVERITIES});
     let cursor = json!({"type":"string","pattern":"^[1-9][0-9]{0,18}$"});
     match op {
+        "ops_notifications_phone" => object(json!({}), &[]),
+        "ops_notifications_setPhone" => {
+            crate::mcp::input_schema::<super::delivery::Change>()
+        }
         "ops_notifications_list" => object(
             json!({"state":{"enum":["all","unread","read"]},"severity":severity,"before":cursor,"limit":{"type":"integer","description":"Use 0 to return counts without notification content.","minimum":0,"maximum":100,"default":30}}),
             &[],
@@ -359,6 +363,9 @@ pub(super) async fn call(
     input: Value,
 ) -> Result<Value, Error> {
     match op {
+        "ops_notifications_phone" | "ops_notifications_setPhone" => {
+            super::delivery::preference(pool, actor, op, input).await
+        }
         "ops_notifications_list" => {
             list(pool, actor, serde_json::from_value(input)?).await
         }
