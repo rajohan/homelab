@@ -4,6 +4,7 @@ import { type IdentityClient, IdentityError } from "@homelab/ui/identity/client"
 import * as v from "valibot";
 
 import { api, requiresStepUp } from "../../api/client";
+import { VoiceOutput } from "./call/voiceOutput";
 import { chatMessageSource } from "./desktopClient";
 
 const responseMetadata = v.object({ speechId: v.optional(v.string()) });
@@ -64,6 +65,7 @@ export class MiraVoiceConnection {
     private sender: RTCRtpSender | undefined;
     private stream: MediaStream | undefined;
     private audio = new Audio();
+    private output: VoiceOutput | undefined;
     private generation = 0;
     private sessionReady = false;
     private captureGeneration = 0;
@@ -251,6 +253,7 @@ export class MiraVoiceConnection {
         this.reconcile();
     }
     private cancelSpeech() {
+        this.output?.reset();
         this.speechQueue = [];
         this.audio.muted = true;
         if (this.responseId && !this.responseDone)
@@ -398,6 +401,16 @@ export class MiraVoiceConnection {
     }
     private reconcile() {
         if (this.destroyed) return;
+        if (!this.value.speech && !this.value.readingId) {
+            this.output?.close();
+            this.output = undefined;
+        } else if (!this.output && globalThis.AudioContext) {
+            try {
+                this.output = new VoiceOutput();
+            } catch {
+                // Keep the direct element on browsers without Web Audio.
+            }
+        }
         if (!this.value.microphone && !this.value.speech && !this.value.readingId) {
             this.closeConnection();
             this.update({ connection: "off" });
@@ -416,6 +429,8 @@ export class MiraVoiceConnection {
         clearTimeout(this.renewalTimer);
         clearTimeout(this.connectionTimer);
         this.cancelSpeech();
+        this.output?.close();
+        this.output = undefined;
         this.channel?.close();
         this.pc?.close();
         this.channel = undefined;
@@ -619,14 +634,17 @@ export class MiraVoiceConnection {
                 return;
             }
             this.responseId = event.response.id;
+            this.output?.accept();
         }
         if (
             event.type === "output_audio_buffer.started" &&
             this.responseId &&
             event.response_id === this.responseId &&
             (this.value.speech || this.value.readingId)
-        )
-            this.audio.muted = false;
+        ) {
+            if (this.output) this.output.play(this.audio);
+            else this.audio.muted = false;
+        }
         if (
             event.type === "output_audio_buffer.stopped" &&
             this.responseId &&
@@ -642,6 +660,8 @@ export class MiraVoiceConnection {
         ) {
             this.responseDone = true;
             if (event.response.status !== "completed") {
+                this.audio.muted = true;
+                this.output?.reset();
                 this.playbackDone = true;
                 if (event.response.status !== "cancelled")
                     this.update({
@@ -744,6 +764,9 @@ export class MiraVoiceConnection {
             return;
         const next = this.speechQueue.shift();
         if (!next) return;
+        this.audio.muted = true;
+        if (this.audio.srcObject && this.audio.srcObject instanceof MediaStream)
+            this.output?.prepareSpeaker(this.audio, this.audio.srcObject);
         this.speechRequestId = crypto.randomUUID();
         this.responseDone = false;
         this.playbackDone = false;
@@ -766,6 +789,11 @@ export class MiraVoiceConnection {
     }
     private finishSpeech() {
         if (!this.responseDone || !this.playbackDone) return;
+        if (this.output) this.output.drain(() => this.advanceSpeech());
+        else this.advanceSpeech();
+    }
+    private advanceSpeech() {
+        this.audio.muted = true;
         this.responseId = undefined;
         this.speechRequestId = undefined;
         this.update({ speaking: false, readingId: this.speechQueue[0]?.id ?? null });

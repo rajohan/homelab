@@ -1,3 +1,5 @@
+import { VoiceOutput } from "./voiceOutput";
+
 export type VideoSource = "camera" | "screen";
 export type Sharing = {
     readonly source: VideoSource;
@@ -155,21 +157,34 @@ export class CallVideo {
     }
 }
 
-/** Call audio resources. Only the local keep-alive reaches the output here. */
-export class CallMeter {
-    private readonly audio = new AudioContext();
+/** Audio for one call. The microphone connects only to the level meter. */
+export class CallMeter extends VoiceOutput {
     private readonly analyser = this.audio.createAnalyser();
     private readonly values = new Float32Array(512);
+    private readonly microphone = this.audio.createAnalyser();
+    private readonly recent = new Float32Array(16_384);
     private output?: OscillatorNode;
 
-    /** Start the meter during the user gesture that begins the call. */
+    /** Create a local meter without connecting the microphone to the output. */
     constructor() {
+        super();
         this.analyser.fftSize = this.values.length;
-        void this.audio.resume().catch(() => {});
+        this.microphone.fftSize = this.recent.length;
     }
-    /** Keep the headset awake across silent WebRTC intervals. Speech stays on
-     * the original audio element, with no extra buffer or microphone loopback.
+
+    /** Route Mira's audio immediately for a connected full-duplex call.
+     * @param player - Browser element bound to the peer connection.
+     * @param stream - Remote speech from that connection.
      */
+    speaker(player: HTMLAudioElement, stream: MediaStream) {
+        if (this.audio.state !== "closed")
+            this.audio.createMediaStreamSource(stream).connect(this.analyser);
+        this.prepareSpeaker(player, stream);
+        this.accept();
+        this.play(player);
+    }
+
+    /** Keep local output open while the call connects and between replies. */
     warmOutput() {
         if (this.audio.state === "closed") return;
         if (this.audio.state === "suspended") void this.audio.resume().catch(() => {});
@@ -188,12 +203,24 @@ export class CallMeter {
             // Optional on browsers with limited Web Audio support.
         }
     }
-    /** Sample a live audio track without affecting playback.
-     * @param stream - Local or remote audio.
+    /** Measure the microphone separately so playback cannot extend a caller turn.
+     * @param stream - The live call's existing local microphone stream.
      */
     listen(stream: MediaStream) {
-        if (this.audio.state !== "closed")
-            this.audio.createMediaStreamSource(stream).connect(this.analyser);
+        if (this.audio.state === "closed") return;
+        const input = this.audio.createMediaStreamSource(stream);
+        input.connect(this.analyser);
+        input.connect(this.microphone);
+    }
+
+    /** Allow one caption grace period when the microphone still has speech-level audio.
+     * @returns A timing hint only. The transcript remains the only source of words.
+     */
+    speaking() {
+        this.microphone.getFloatTimeDomainData(this.recent);
+        let power = 0;
+        for (const sample of this.recent) power += sample * sample;
+        return power / this.recent.length > 0.0001;
     }
     /** Measure the current combined volume.
      * @returns Normalized root mean square level for the waveform.
@@ -205,8 +232,8 @@ export class CallMeter {
         return Math.min(1, Math.sqrt(power / this.values.length) * 6);
     }
     /** Release all audio nodes when the call ends. */
-    close() {
+    override close() {
         this.output?.stop();
-        void this.audio.close().catch(() => {});
+        super.close();
     }
 }

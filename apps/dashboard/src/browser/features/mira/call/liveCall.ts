@@ -109,7 +109,8 @@ export class LiveCall {
                 this.state.phase === "live" &&
                 !this.state.muted &&
                 !this.state.audioBlocked &&
-                !this.media.signal.aborted
+                !this.media.signal.aborted,
+            () => this.meter?.speaking() ?? false
         );
     }
 
@@ -209,8 +210,8 @@ export class LiveCall {
                 if (output.kind !== "audio" || signal.aborted) return;
                 const stream = new MediaStream([output]);
                 this.audio.srcObject = stream;
+                this.meter?.speaker(this.audio, stream);
                 void this.play();
-                this.meter?.listen(stream);
             };
             peer.onconnectionstatechange = () => {
                 if (signal.aborted) return;
@@ -315,6 +316,7 @@ export class LiveCall {
     private append(kind: string, id: string | null, content: string) {
         if (this.media.signal.aborted || this.channel?.readyState !== "open") return;
         try {
+            if (kind === "commentary") this.meter?.prime();
             const event = crypto.randomUUID();
             this.channel.send(
                 JSON.stringify({
@@ -399,6 +401,7 @@ export class LiveCall {
                     const fragment = v.parse(caption, message);
                     if (!fragment.delta || fragment.start_ms > fragment.end_ms) return;
                     const caller = message.type === "session.input_transcript.delta";
+                    if (caller && fragment.delta.trim()) this.meter?.prime();
                     const speaker = caller ? "caller" : "mira";
                     this.words.append(speaker, fragment);
                     this.work.observe(caller, fragment);

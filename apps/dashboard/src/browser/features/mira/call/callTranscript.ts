@@ -15,7 +15,13 @@ export interface SpokenLine {
     readonly speaker: Speaker;
 }
 
-export type CallerTurn = SpokenLine & { readonly start: number; readonly end: number };
+type Prompt = { text: string; start: number; end: number };
+
+export type CallerTurn = SpokenLine & {
+    readonly start: number;
+    readonly end: number;
+    readonly prompt?: Prompt | undefined;
+};
 
 const gap = 2400;
 // Live sends independent streams. While it looks at a frame or waits for a
@@ -41,6 +47,20 @@ function groups(parts: Caption[]) {
     let previous: Group | undefined;
     for (const item of parts) {
         const last = latest[item.speaker];
+        // A final mark from one speaker can overlap the next speaker's
+        // first words. It belongs to the preceding sentence, not a new row.
+        if (
+            last &&
+            last !== previous &&
+            item.start_ms - last.end <= 600 &&
+            /^[.!?…,\s]+$/u.test(item.delta) &&
+            last.text.length + item.delta.length <= maxLength
+        ) {
+            last.parts.push(item);
+            last.text += item.delta;
+            last.end = Math.max(last.end, item.end_ms);
+            continue;
+        }
         // Each speaker can keep talking during a brief overlap. Keep the
         // short microphone boundary even when Mira's output is delayed.
         const adjacent =
@@ -51,9 +71,20 @@ function groups(parts: Caption[]) {
                         (item.speaker === "mira" ? outputGrace : gap) &&
                     (last === previous ||
                         (previous && previous.first.start_ms <= last.end))));
-        if (adjacent && last.text.length + item.delta.length <= maxLength) {
+        const space =
+            adjacent &&
+            item.speaker === "mira" &&
+            (/[.!?]$/u.test(last.text) ||
+                (item.start_ms - last.end >= 500 && /\p{Ll}$/u.test(last.text))) &&
+            /^\p{Lu}/u.test(item.delta)
+                ? " "
+                : "";
+        if (
+            adjacent &&
+            last.text.length + space.length + item.delta.length <= maxLength
+        ) {
             last.parts.push(item);
-            last.text += item.delta;
+            last.text += space + item.delta;
             last.end = Math.max(last.end, item.end_ms);
             previous = last;
         } else {
@@ -115,6 +146,7 @@ function settled(turns: Group[], now: number, offset?: number) {
 export class CallTranscript {
     private parts: Caption[] = [];
     private through = -1;
+    private question: Prompt | undefined;
     private latestAt = 0;
     private latestEnd = 0;
     private recent: MiraMessage[] = [];
@@ -162,12 +194,22 @@ export class CallTranscript {
     collect(save?: (line: SpokenLine) => void, offset?: number): CallerTurn | undefined {
         if (offset !== undefined && offset <= this.through) return;
         const now = this.latestEnd + performance.now() - this.latestAt;
+        // A short word and its final punctuation can arrive in separate
+        // deltas on either side of a delegation. Keep the question mark in
+        // "yes?" and never extend a captured turn into another word.
+        let tail = false;
         const available =
             offset === undefined
                 ? this.parts
-                : this.parts.filter(
-                      (part) => part.speaker === "mira" || part.start_ms <= offset
-                  );
+                : this.parts.filter((part) => {
+                      if (part.speaker === "mira") return true;
+                      tail =
+                          part.start_ms <= offset ||
+                          (tail &&
+                              part.end_ms <= offset + 600 &&
+                              /^[.!?…,\s]+$/u.test(part.delta));
+                      return tail;
+                  });
         const ready = settled(groups(available), now, offset);
         const sealed = new Set(ready.flatMap((turn) => turn.parts));
         this.parts = this.parts.filter((part) => !sealed.has(part));
@@ -182,13 +224,29 @@ export class CallTranscript {
             if (!line.text) continue;
             this.recent.push(bubble(group));
             save?.(line);
+            const question = this.question;
+            this.question =
+                first.speaker === "mira" && !group.clipped && line.text.endsWith("?")
+                    ? { text: line.text, start: first.start_ms, end: group.end }
+                    : undefined;
             if (first.speaker === "caller" && offset !== undefined)
                 request =
                     offset - group.end <= gap &&
+                    /[\p{L}\p{N}]/u.test(line.text) &&
                     first.start_ms > this.through &&
                     !group.clipped &&
                     line.text.length <= 8000
-                        ? { ...line, start: first.start_ms, end: group.end }
+                        ? {
+                              ...line,
+                              start: first.start_ms,
+                              end: group.end,
+                              prompt:
+                                  question &&
+                                  first.start_ms >= question.end &&
+                                  group.end - question.end <= 30_000
+                                      ? question
+                                      : undefined,
+                          }
                         : undefined;
         }
         if (offset !== undefined) this.through = offset;

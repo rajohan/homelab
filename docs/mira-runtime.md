@@ -573,8 +573,9 @@ as questions arise during work, without waiting for an explicit request to searc
 Searching other conversations requires
 history to be enabled on both sides. Memory and Knowledge follow the chat's context
 settings. A client delegation uses
-recent caller words from the input transcript. Live allows extra time for short
-pauses. If speech recognition joins terms in a status question, Mira can report
+recent caller words from the input transcript. When Live delegates parts of an
+uninterrupted sentence, Chat waits for the rest of that turn. Only a delegation
+can extend the submitted text. Live allows extra time for short pauses. If speech recognition joins terms in a status question, Mira can report
 separate totals from the same authorized observation or ask for clarification.
 It follows the chat's model, partner,
 fallback, specialist and permission settings. External actions such as sending mail
@@ -583,7 +584,10 @@ Mira asks one question at a time. Both tap and voice use the chat's pending
 request, argument hash, permissions and existing verification requirements.
 Only a single recent request from the current call's work is eligible for speech.
 The browser waits for the spoken question and a separate caller turn. It sends the
-caller's own words as answers. To decide a change, Mira's question must match the
+caller's own words as answers. If Live asks about an explicit choice of format
+just before the first matching card arrives, a recent answer can fill that one
+question. The two named formats must match in the request, prompt and card.
+Approvals always require a fresh answer. To decide a change, Mira's question must match the
 pending action. A clear yes or no in Norwegian or English within 30 seconds answers
 that question. If the wording is ambiguous, use the card. For commands and other
 private arguments, the standard **Review** dialog opens automatically. The relevant
@@ -602,14 +606,16 @@ If a question is missed or the answer is unclear, use the same card in Chat.
 No tool arguments, raw results or private reasoning are forwarded as progress.
 Hanging up leaves accepted work in Chat. Use **Stop** there to cancel it.
 
-The browser keeps audio output active during a call with a low-level local
-signal to reduce clipped opening words on headsets after silence. It plays
-speech directly from WebRTC. The signal is separate from the microphone,
-transcript and level meter and stops when the call ends.
+Live, **Read aloud** and automatic spoken replies prepare the speaker while
+a reply is being generated. After silence a quiet local signal gives the audio
+device time to wake up. The browser buffers up to 720 milliseconds of incoming
+speech while the output starts and plays ordinary warm replies immediately.
+The signal stays out of the microphone, transcript and level meter. Stop drops
+the buffer. Browsers without audio worklets use direct WebRTC playback.
 
 A phone icon after the time marks spoken messages. Chat shows one formatted
-reply for an immediate readback, including a list read with each count before
-its label. Changed counts, extra details and follow-up questions stay visible.
+reply for an immediate readback, including repeated status updates, small
+counts spoken as words and lists read with each count before its label. Changed counts, extra details and follow-up questions stay visible.
 The original transcript remains searchable. You can copy a completed spoken
 reply and use **Read aloud** after the call in an active chat.
 **Chat settings → Save calls as chat messages** is on by default and applies

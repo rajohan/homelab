@@ -6,6 +6,7 @@ import { markdownPreview } from "@homelab/markdown/preview";
 function wording(text: string) {
     return text
         .normalize()
+        .replace(/^I[’']m /u, "I am ")
         .replaceAll(/\s+/gu, " ")
         .trim()
         .replaceAll(/(?<=\p{L})[.,!:](?= |$)/gu, "")
@@ -69,6 +70,87 @@ function answerWords(answer: MiraMessage) {
     return words;
 }
 
+// Speech can repeat a shared predicate after each counted subject. Keep the
+// order, the exact predicate and each number next to its own subject.
+function countedSentence(text: string) {
+    if (text.length > 600 || /[?\n]/u.test(text)) return text;
+    const subjects = text.split(" og ");
+    if (subjects.length < 2 || subjects.length > 6) return text;
+    const predicate = / er [\p{L}]+$/u.exec(subjects.at(-1)!)?.[0];
+    if (!predicate) return text;
+    const names: string[] = [];
+    for (const subject of subjects) {
+        const name = subject.endsWith(predicate)
+            ? subject.slice(0, -predicate.length)
+            : subject;
+        if (!/^(?:[Aa]lle )?\d+(?: av \d+)? \p{L}+$/u.test(name)) return text;
+        // Both indefinite and definite plurals occur after "alle <count>".
+        names.push(name.replace(/^([Aa]lle \d+ \p{Ll}{4,})ene$/u, "$1er"));
+    }
+    return names.join(" og ") + predicate;
+}
+
+// A transcript can spell out a number even when the writer used digits.
+// Only replace a whole word when the corresponding number occurs in the reply.
+const spokenCounts = new Map<string, string>();
+for (const [units, decades, join] of [
+    [
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen",
+        "twenty thirty forty fifty sixty seventy eighty ninety",
+        "-",
+    ],
+    [
+        "null én to tre fire fem seks sju åtte ni ti elleve tolv tretten fjorten femten seksten sytten atten nitten",
+        "tjue tretti førti femti seksti sytti åtti nitti",
+        "",
+    ],
+] as const) {
+    const small = units.split(" ");
+    for (const [n, value] of small.entries()) spokenCounts.set(value, String(n));
+    for (const [i, value] of decades.split(" ").entries()) {
+        const tens = (i + 2) * 10;
+        spokenCounts.set(value, String(tens));
+        for (let n = 1; n <= 9; n++)
+            spokenCounts.set(
+                value + join + (n === 1 && join === "" ? "en" : small[n]!),
+                String(tens + n)
+            );
+    }
+}
+
+function spokenNumbers(original: string, caption: string) {
+    if (!/\d/u.test(original)) return caption;
+    const tokens = original.split(" ");
+    return caption
+        .split(" ")
+        .map((word, i) => {
+            const count = spokenCounts.get(word.toLowerCase());
+            return count !== undefined && tokens[i] === count ? count : word;
+        })
+        .join(" ");
+}
+
+function narration(text: string) {
+    if (text.startsWith("Jeg "))
+        return text.replace(/ nå og /u, " og ").replace(/ og gir deg /u, " og gir ");
+    return text.replace(/^I(?:[’']ve| have) started (?=\p{Ll}+ing )/u, "I am ");
+}
+
+function readback(answer: MiraMessage, caption: string) {
+    const readings = answerWords(answer);
+    if (readings.has(caption)) return true;
+    if (caption.length > 600 || /[?]/u.test(caption)) return false;
+    for (const original of readings) {
+        if (original.length > 600 || original.includes("?")) continue;
+        const reading = spokenNumbers(original, caption);
+        if (countedSentence(original) === countedSentence(reading)) return true;
+        // A spoken progress report can introduce the same action as just
+        // started. Every remaining word must agree, including the target.
+        if (narration(original) === narration(reading)) return true;
+    }
+    return false;
+}
+
 /** Show a completed chat answer and its immediate spoken rendition as one reply.
  * @param messages - Visible chat and live captions in display order.
  * @param reactions - Keep separately reacted-to captions addressable.
@@ -107,7 +189,7 @@ export function groupReadbacks(
         if (!(delay >= 0 && delay <= 120_000)) return true;
 
         const words = wording(line.content);
-        if (words.length < 20 || !answerWords(answer).has(words)) return true;
+        if (words.length < 20 || !readback(answer, words)) return true;
         spoken.add(answer.id);
         return false;
     });

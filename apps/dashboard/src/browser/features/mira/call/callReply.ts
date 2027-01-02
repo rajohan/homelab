@@ -80,10 +80,15 @@ export class CallReply {
 
     /** Start after the call's last observed fragment.
      * @param offset - High-water mark before the question was available.
+     * @param choice - Already spoken answer to this exact format choice, never an approval.
      */
-    start(offset: number) {
+    start(offset: number, choice?: CallerTurn) {
         this.first = offset;
         this.signal.addEventListener("abort", () => this.clearTimers(), { once: true });
+        if (choice && this.keys.length === 1 && !this.card.showDetails) {
+            void this.submit(choice, this.keys[0]);
+            return;
+        }
         this.ask();
         if (this.card.showDetails) {
             const reminder = setTimeout(() => {
@@ -320,6 +325,11 @@ export class CallReply {
             this.ask(true);
             return;
         }
+        await this.submit(turn, question, approve);
+    }
+
+    private async submit(turn: CallerTurn, question?: string, approve?: boolean) {
+        if (this.signal.aborted || (!question && approve === undefined)) return;
         const { id, inputHash } = this.card;
         const options = { signal: this.signal };
         this.prompt = undefined;
