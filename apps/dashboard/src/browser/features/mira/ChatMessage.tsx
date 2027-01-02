@@ -1,6 +1,7 @@
 import type { MiraAgent, MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import { Badge, CopyTextButton, formatDateTime, IconButton, Markdown } from "@homelab/ui";
 import { Bot, Phone, Square, Volume2 } from "lucide-react";
+import { useState } from "react";
 
 import { AGENT_COLORS, agentPicture, MIRA, OPERATOR } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
@@ -29,7 +30,7 @@ export function ChatMessage({
     today,
 }: {
     readonly message: MiraMessage;
-    readonly readBack: boolean;
+    readonly readBack: MiraMessage | undefined;
     readonly agents: ReadonlyMap<string, MiraAgent>;
     /** The emoji the message was given. */
     readonly reactions: readonly MiraReaction[];
@@ -40,6 +41,8 @@ export function ChatMessage({
     /** The present, which decides whether the message's time shows its day. */
     readonly today: Date;
 }) {
+    const [showSpeech, setShowSpeech] = useState(false);
+    const version = (showSpeech && readBack) || message;
     const user = message.role === "user";
     const attachmentWidth = user ? "w-184" : "w-full";
     // A message Mira or an agent wrote to another agent shows the writer's picture too.
@@ -78,7 +81,7 @@ export function ChatMessage({
                 <>
                     <CopyTextButton
                         iconOnly
-                        text={message.content}
+                        text={version.content}
                         label="Copy reply"
                         className={MESSAGE_ACTION}
                     />
@@ -86,7 +89,9 @@ export function ChatMessage({
                         <IconButton
                             icon={reading ? Square : Volume2}
                             label={reading ? "Stop reading this message" : "Read aloud"}
-                            onClick={() => onReadAloud(message)}
+                            onClick={() =>
+                                onReadAloud({ ...message, content: version.content })
+                            }
                             className={MESSAGE_ACTION}
                         />
                     )}
@@ -157,13 +162,30 @@ export function ChatMessage({
                                             "message"
                                         )}
                                     </time>
-                                    {(message.speechId || readBack) && (
-                                        <>
+                                    {readBack ? (
+                                        <button
+                                            type="button"
+                                            aria-label="Spoken version"
+                                            aria-pressed={showSpeech}
+                                            title={
+                                                showSpeech
+                                                    ? "Show written reply"
+                                                    : "Show spoken version"
+                                            }
+                                            onClick={() => setShowSpeech(!showSpeech)}
+                                            className="-my-1.5 inline-flex size-6 items-center justify-center rounded-md hover:bg-white/10 hover:text-white aria-pressed:bg-accent-400/15 aria-pressed:text-accent-200"
+                                        >
                                             <Phone size={13} aria-hidden="true" />
-                                            <span className="sr-only">
-                                                Spoken during a call
-                                            </span>
-                                        </>
+                                        </button>
+                                    ) : (
+                                        message.speechId && (
+                                            <>
+                                                <Phone size={13} aria-hidden="true" />
+                                                <span className="sr-only">
+                                                    Spoken during a call
+                                                </span>
+                                            </>
+                                        )
                                     )}
                                 </span>
                                 {message.delivery ? (
@@ -189,8 +211,8 @@ export function ChatMessage({
                 </div>
                 {message.followUp && <ReviewReference reference={message.followUp} />}
                 {message.delivery?.step && <StepReference step={message.delivery.step} />}
-                {message.speechId ? (
-                    <p className="wrap-anywhere whitespace-pre-wrap">{message.content}</p>
+                {version.speechId ? (
+                    <p className="wrap-anywhere whitespace-pre-wrap">{version.content}</p>
                 ) : (
                     message.content && (
                         <Markdown

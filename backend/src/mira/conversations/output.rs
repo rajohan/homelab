@@ -137,6 +137,9 @@ pub(super) struct Message {
     /// Spoken words are historical context, never proof of approval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     speech_id: Option<Uuid>,
+    /// Written reply presented in this call. Only for grouping the two views in chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spoken_for: Option<Uuid>,
     state: MessageState,
     content: String,
     created_at: String,

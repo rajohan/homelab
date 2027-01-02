@@ -21,6 +21,7 @@ import { CallWork } from "./callWork";
 
 const caption = v.object({
     delta: v.pipe(v.string(), v.maxLength(8192)),
+    client_event_id: v.nullish(v.string()),
     start_ms: v.pipe(v.number(), v.minValue(0)),
     end_ms: v.pipe(v.number(), v.minValue(0)),
 });
@@ -103,7 +104,7 @@ export class LiveCall {
                 await this.saveMessages();
                 return request;
             },
-            (kind, id, text) => this.append(kind, id, text),
+            (kind, id, text, reply) => this.append(kind, id, text, reply),
             (status, card) => this.update({ work: status, card }),
             () =>
                 this.state.phase === "live" &&
@@ -313,7 +314,7 @@ export class LiveCall {
         this.video?.stop();
     }
 
-    private append(kind: string, id: string | null, content: string) {
+    private append(kind: string, id: string | null, content: string, reply?: string) {
         if (this.media.signal.aborted || this.channel?.readyState !== "open") return;
         try {
             if (kind === "commentary") this.meter?.prime();
@@ -326,6 +327,7 @@ export class LiveCall {
                     content,
                 })
             );
+            if (kind === "commentary") this.words.commentary(event, reply);
             return event;
         } catch {
             void this.finish("Call disconnected.");
@@ -409,8 +411,18 @@ export class LiveCall {
                     break;
                 }
                 case "session.commentary.appended": {
-                    if (v.is(v.object({ client_event_id: v.string() }), message))
+                    if (
+                        v.is(
+                            v.object({
+                                client_event_id: v.string(),
+                                end_ms: v.nullish(v.number()),
+                            }),
+                            message
+                        )
+                    ) {
+                        this.words.accepted(message.client_event_id, message.end_ms);
                         this.work.acknowledge(message.client_event_id);
+                    }
                     break;
                 }
                 case "session.delegation.created": {

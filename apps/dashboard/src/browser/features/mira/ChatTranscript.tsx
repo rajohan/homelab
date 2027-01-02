@@ -367,7 +367,7 @@ export function ChatTranscript({
                             <ChatMessage
                                 agents={byName}
                                 message={message}
-                                readBack={spoken.has(message.id)}
+                                readBack={spoken.get(message.id)}
                                 reactions={reactions.get(message.id) ?? NO_REACTIONS}
                                 onReact={
                                     message.speechId && message.state === "streaming"

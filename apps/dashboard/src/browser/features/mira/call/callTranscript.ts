@@ -5,14 +5,24 @@ export interface Fragment {
     readonly start_ms: number;
     readonly end_ms: number;
     readonly delta: string;
+    readonly client_event_id?: string | null | undefined;
 }
 
 type Speaker = "caller" | "mira";
-type Caption = Fragment & { speaker: Speaker; id: string; createdAt: string };
+type Caption = Fragment & {
+    speaker: Speaker;
+    id: string;
+    createdAt: string;
+    // An ordinary prompt (null) starts a separate utterance, even if Live
+    // asks a question immediately after speaking a written update.
+    cue: string | null | undefined;
+};
+type Commentary = { event: string; reply: string | null; after?: number };
 export interface SpokenLine {
     readonly id: string;
     readonly text: string;
     readonly speaker: Speaker;
+    readonly spokenFor?: string;
 }
 
 type Prompt = { text: string; start: number; end: number };
@@ -35,6 +45,7 @@ type Group = {
     end: number;
     text: string;
     clipped: boolean;
+    spokenFor: string | undefined;
 };
 
 function unfinished(group: Group) {
@@ -65,6 +76,11 @@ function groups(parts: Caption[]) {
         // short microphone boundary even when Mira's output is delayed.
         const adjacent =
             last &&
+            (item.cue === undefined ||
+                (item.cue &&
+                    last === previous &&
+                    last.first.cue === undefined &&
+                    !last.spokenFor)) &&
             ((last === previous && item.start_ms - last.end <= gap) ||
                 (unfinished(last) &&
                     item.start_ms - last.end <=
@@ -85,6 +101,7 @@ function groups(parts: Caption[]) {
         ) {
             last.parts.push(item);
             last.text += space + item.delta;
+            last.spokenFor ??= item.cue ?? undefined;
             last.end = Math.max(last.end, item.end_ms);
             previous = last;
         } else {
@@ -94,6 +111,7 @@ function groups(parts: Caption[]) {
                 parts: [item],
                 end: item.end_ms,
                 text: item.delta,
+                spokenFor: item.cue ?? undefined,
                 clipped: Boolean(adjacent),
             };
             latest[item.speaker] = next;
@@ -104,10 +122,11 @@ function groups(parts: Caption[]) {
     return result;
 }
 
-function bubble({ first, text }: Group): MiraMessage {
+function bubble({ first, text, spokenFor }: Group): MiraMessage {
     return {
         id: first.id,
         speechId: first.id,
+        ...(spokenFor && { spokenFor }),
         createdAt: first.createdAt,
         content: text.trim(),
         state: "streaming",
@@ -151,11 +170,51 @@ export class CallTranscript {
     private latestEnd = 0;
     private recent: MiraMessage[] = [];
     private visible: MiraMessage[] = [];
+    private cue: Commentary | undefined;
 
     /** Read provisional messages for this chat only. A server receipt replaces each by ID.
      * @returns The same snapshot until a speaker's words change.
      */
     snapshot = () => this.visible;
+
+    /** Remember the purpose of the next spoken turn, locally to this call.
+     * @param event - Outbound commentary identifier, unique even on a retry.
+     * @param reply - The public reply being presented. Cards have no reply.
+     */
+    commentary(event: string, reply?: string) {
+        this.cue = { event, reply: reply ?? null };
+    }
+
+    /** Mark the earliest possible output for the current commentary.
+     * @param event - Provider receipt for the original command.
+     * @param end - Its position on the call clock when available.
+     */
+    accepted(event: string, end?: number | null) {
+        if (this.cue?.event === event) this.cue.after = end ?? this.latestEnd;
+    }
+
+    private takeCue(speaker: Speaker, fragment: Fragment) {
+        const cue = this.cue;
+        if (!cue || !/[\p{L}\p{N}]/u.test(fragment.delta)) return;
+        if (speaker === "caller") {
+            this.cue = undefined;
+            return;
+        }
+        // Live can echo the command ID directly or acknowledge it separately.
+        // A receipt alone is not a spoken message. Consume it only once, on
+        // actual output, and never cross a new prompt or caller interruption.
+        if (fragment.client_event_id !== cue.event) {
+            if (cue.after === undefined || fragment.start_ms < cue.after) return;
+            // When output has no ID, only the next utterance inside the
+            // existing caption grace period can belong to this receipt.
+            if (fragment.client_event_id || fragment.start_ms - cue.after > outputGrace) {
+                this.cue = undefined;
+                return;
+            }
+        }
+        this.cue = undefined;
+        return cue.reply;
+    }
 
     /** Insert a caption in order and update the ordinary chat bubbles.
      * @param speaker - Microphone or Mira.
@@ -168,6 +227,7 @@ export class CallTranscript {
         this.parts.splice(index + 1, 0, {
             ...fragment,
             speaker,
+            cue: this.takeCue(speaker, fragment),
             id: crypto.randomUUID(),
             createdAt: new Date().toISOString(),
         });
@@ -220,6 +280,7 @@ export class CallTranscript {
                 id: first.id,
                 speaker: first.speaker,
                 text: group.text.trim(),
+                ...(group.spokenFor && { spokenFor: group.spokenFor }),
             };
             if (!line.text) continue;
             this.recent.push(bubble(group));

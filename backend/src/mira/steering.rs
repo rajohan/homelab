@@ -690,6 +690,7 @@ async fn queue(
                 q.request_id,
                 "user",
                 text,
+                None,
             )
             .await?;
             turn.existing_message = Some(turns::ExistingMessage::Confirmed(message));

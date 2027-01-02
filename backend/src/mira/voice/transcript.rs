@@ -16,12 +16,13 @@ enum Speaker {
 }
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Line {
     id: Uuid,
     speaker: Speaker,
     #[schemars(length(min = 1, max = 32000))]
     text: String,
+    spoken_for: Option<Uuid>,
 }
 
 // Both callers hold the chat lock. Whichever arrives first, a background
@@ -32,15 +33,24 @@ pub(in crate::mira) async fn record(
     speech: Uuid,
     role: &str,
     text: &str,
+    spoken_for: Option<Uuid>,
 ) -> Result<(Uuid, bool), Error> {
     let text = text.trim();
     if text.is_empty() || text.contains('\0') || text.chars().count() > 32000 {
         return Err(Error::bad("Invalid spoken message."));
     }
     let id = Uuid::now_v7();
+    // A presentation hint can only point to a written assistant reply in this
+    // chat. Keep the caption's own identity and original text even on a retry.
     let added = sqlx::query(
-        "INSERT INTO mira_messages(id,conversation_id,role,content,state,speech_id)
-         VALUES ($1,$2,$3,$4,'completed',$5)
+        "INSERT INTO mira_messages(id,conversation_id,role,content,state,speech_id,parts)
+         VALUES ($1,$2,$3,$4,'completed',$5,coalesce((
+            SELECT jsonb_build_array(jsonb_build_object(
+                'id',$1::uuid,'offset',0,'createdAt',now(),'spokenFor',p.id))
+            FROM mira_message_replies p JOIN mira_messages m ON m.id=p.message_id
+            WHERE $3='assistant' AND p.id=$6 AND p.conversation_id=$2 AND m.conversation_id=$2
+                AND m.role='assistant' AND m.speech_id IS NULL AND (p.completed OR m.state='completed')
+         ),'[]'::jsonb))
          ON CONFLICT (conversation_id,speech_id) WHERE speech_id IS NOT NULL DO NOTHING",
     )
     .bind(id)
@@ -48,6 +58,7 @@ pub(in crate::mira) async fn record(
     .bind(role)
     .bind(text)
     .bind(speech)
+    .bind(spoken_for)
     .execute(&mut **tx)
     .await?;
     if added.rows_affected() == 1 {
@@ -103,7 +114,8 @@ pub(super) async fn save(
             Speaker::Caller => "user",
             Speaker::Mira => "assistant",
         };
-        let (_, added) = record(&mut tx, chat, line.id, role, &line.text).await?;
+        let (_, added) =
+            record(&mut tx, chat, line.id, role, &line.text, line.spoken_for).await?;
         changed |= added;
     }
     if changed {
