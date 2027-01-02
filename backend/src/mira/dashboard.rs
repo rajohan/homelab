@@ -1,6 +1,8 @@
 //! Operational chat actions use the connected automation account. Reports use its read-only subset.
 use crate::{Error, access::Machine, ops};
 use serde_json::Value;
+mod permit;
+pub(crate) use permit::Ticket;
 
 /// Report readers share one rule across delegation, provider hints and receipts.
 pub(super) fn report(op: &str) -> bool {
@@ -82,15 +84,12 @@ pub(crate) async fn call(
     input: Value,
 ) -> Result<Value, Error> {
     check_input(op, &input)?;
-    let client = run.endpoint()?;
+    let endpoint = run.endpoint()?;
     let decision = super::review::before(pool, run, op, &input).await?;
+    let current = run.refresh_for(pool, op).await?;
+    let ticket = permit::issue(pool, &current, op, &input, decision).await?;
+    let client = endpoint.bind(ticket).map_err(failure)?;
     client.connect().await.map_err(failure)?;
-    if !run.refresh_for(pool, op).await?.allows(op) {
-        return Err(Error::forbidden("Dashboard access was withdrawn."));
-    }
-    if let Some(decision) = decision {
-        decision.lock(&mut *pool.acquire().await?, run).await?;
-    }
     match client.call(op, input).await {
         Ok(value) => Ok(value),
         Err(err) => {

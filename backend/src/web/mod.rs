@@ -434,6 +434,19 @@ async fn machine_identity(
         .get(header::AUTHORIZATION)
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
+    if let Some(token) = authorization.strip_prefix("Bearer ")
+        && token.starts_with("hlr_")
+    {
+        return match crate::mira::dashboard::Ticket::authenticate(&app.pool, token).await
+        {
+            Ok(ticket) => {
+                request.headers_mut().remove(header::AUTHORIZATION);
+                request.extensions_mut().insert(ticket);
+                next.run(request).await
+            }
+            Err(status) => status.into_response(),
+        };
+    }
     match crate::access::authenticate(&app.pool, authorization).await {
         Ok(machine) => {
             request

@@ -196,7 +196,13 @@ async fn list(pool: &PgPool, owner: &str, p: Page) -> Result<Value, Error> {
     let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
     let creds:Vec<sqlx::types::Json<CredentialInfo>>=sqlx::query_scalar(r#"SELECT to_jsonb(c)-'position' FROM (
         SELECT id,account_id AS "accountId",prefix,created_at::text AS "createdAt",expires_at::text AS "expiresAt",revoked_at::text AS "revokedAt", last_used_at::text AS "lastUsedAt",
-        last_action AS "lastAction",
+        (last_action-'call') || coalesce((
+            SELECT jsonb_build_object('agentRun',r.id) FROM mira_dashboard_calls d
+            JOIN mira_tool_receipts t ON t.id=d.receipt_id
+            JOIN mira_runs r ON r.id=t.run_id AND r.owner=$2
+            JOIN mira_conversations chat ON chat.id=r.conversation_id AND chat.owner=r.owner AND chat.deleted_at IS NULL
+            WHERE d.id=(c.last_action->>'call')::uuid AND d.credential_id=c.id AND d.account_id=c.account_id
+        ),'{}'::jsonb) AS "lastAction",
         EXISTS (SELECT FROM mira_runtime_status r WHERE r.id=1
             AND r.heartbeat_at BETWEEN clock_timestamp()-interval '45 seconds' AND clock_timestamp()
             AND r.integrations @> jsonb_build_array(jsonb_build_object(

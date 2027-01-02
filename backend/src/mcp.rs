@@ -315,11 +315,18 @@ impl ServerHandler for Homelab {
     ) -> Result<CallToolResponse, ErrorData> {
         let op = operation(&r.name)
             .ok_or_else(|| ErrorData::invalid_params("Unknown Homelab tool.", None))?;
+        let input = Value::Object(r.arguments.unwrap_or_default());
+        if let Some(ticket) = context
+            .extensions
+            .get::<Parts>()
+            .and_then(|parts| parts.extensions.get::<crate::mira::dashboard::Ticket>())
+        {
+            return Ok(reply(ticket.invoke(&self.0, op, input).await, true));
+        }
         let caller = caller(&context)?;
         // The dashboard reads only the structured result. Other clients also get the
         // text copy MCP adds for clients that read only `content`.
         let browser = matches!(caller, Caller::Browser(_));
-        let input = Value::Object(r.arguments.unwrap_or_default());
         let usage = match &caller {
             Caller::Automation(machine) => {
                 Some((machine.clone(), caller.allows_input(op, &input)))
@@ -334,25 +341,30 @@ impl ServerHandler for Homelab {
                 op,
                 granted,
                 &result,
+                None,
             )
             .await;
         }
-        let (value, failed) = match result {
-            Ok(value) => {
-                let mut envelope = json!({});
-                envelope["result"] = value;
-                (envelope, false)
-            }
-            Err(e) => (json!({"status": e.0.as_u16(), "message": e.1}), true),
-        };
-        let result = match (browser, failed) {
-            (true, false) => structured_only(CallToolResult::success(Vec::new()), value),
-            (true, true) => structured_only(CallToolResult::error(Vec::new()), value),
-            (false, false) => CallToolResult::structured(value),
-            (false, true) => CallToolResult::structured_error(value),
-        };
-        Ok(result.into())
+        Ok(reply(result, browser))
     }
+}
+
+fn reply(result: Result<Value, crate::Error>, compact: bool) -> CallToolResponse {
+    let (value, failed) = match result {
+        Ok(value) => {
+            let mut envelope = json!({});
+            envelope["result"] = value;
+            (envelope, false)
+        }
+        Err(e) => (json!({"status": e.0.as_u16(), "message": e.1}), true),
+    };
+    let result = match (compact, failed) {
+        (true, false) => structured_only(CallToolResult::success(Vec::new()), value),
+        (true, true) => structured_only(CallToolResult::error(Vec::new()), value),
+        (false, false) => CallToolResult::structured(value),
+        (false, true) => CallToolResult::structured_error(value),
+    };
+    result.into()
 }
 
 fn structured_only(mut result: CallToolResult, value: Value) -> CallToolResult {

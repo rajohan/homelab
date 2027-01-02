@@ -3772,6 +3772,11 @@ export interface Accounts {
         expiresAt: string | null;
         id: string;
         lastAction: {
+            /**
+             * Resolved for the run owner at read time. The stored action only
+             * references a call, which expires with its receipt.
+             */
+            agentRun?: string | null;
             at: string;
             job: string | null;
             operation: string;
@@ -8955,6 +8960,16 @@ export interface Page15 {
     }[];
 }
 export interface Details {
+    /**
+     * Dashboard requests on this page, available only to the signed-in owner.
+     */
+    dashboard?: {
+        account: string;
+        jobs: string[];
+        operation: string;
+        receipt: string;
+        state: string;
+    }[];
     nextCursor: string | null;
     rows: {
         createdAt: string;
@@ -10526,6 +10541,7 @@ export interface OpsJobsDetailInput {
     };
 }
 export interface JobDetail {
+    agentRun?: string | null;
     events: {
         action: string;
         actor: string;
