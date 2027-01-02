@@ -89,6 +89,8 @@ Navigation invalidates observations. Input delivery remains `unverified`; it is 
 
 ## Trusted host lifecycle
 
+The browser service and optional Main code service each keep a dedicated PostgreSQL session with an exclusive lock for their host ID. Checks run independently of active jobs. If ownership cannot be confirmed within 15 seconds, the host stops serving and drains work. PostgreSQL expires a silent lock session after 90 seconds, including when a network break hides the disconnected client. A replacement must acquire the same lock before it can run. Ordinary database connections keep their own settings.
+
 `homelab-backend browser-host` runs as a separate host process. It needs the product database and a canonical local Docker Unix socket. The agent, dashboard and browser container receive no socket or general Docker API. The host fixes the installed immutable image and all resource settings. A loopback endpoint serves health checks. The local viewer and Windows bridge use private Unix sockets. The database holds the command queue.
 
 Stop and switching to the PC can interrupt a session poll. After cleanup the host checks for the matching request before treating that interruption as a normal close. Lost access, transport failures and failed cleanup still produce warnings.

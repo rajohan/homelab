@@ -250,6 +250,8 @@ mod health;
 mod history;
 #[cfg(unix)]
 pub(crate) mod host;
+#[cfg(unix)]
+mod host_lock;
 mod improvements;
 mod integration_records;
 mod knowledge;
