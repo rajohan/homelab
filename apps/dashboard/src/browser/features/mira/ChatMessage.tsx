@@ -146,24 +146,26 @@ export function ChatMessage({
                                 </Badge>
                             )}
                             <span className="flex flex-wrap items-center gap-1 text-xs text-primary-400">
-                                {(message.speechId || readBack) && (
-                                    <>
-                                        <Phone size={13} aria-hidden="true" />
-                                        <span className="sr-only">
-                                            Spoken during a call
-                                        </span>
-                                    </>
-                                )}
-                                <time
-                                    dateTime={message.createdAt}
-                                    title={formatDateTime(message.createdAt)}
-                                >
-                                    {conversationTime(
-                                        message.createdAt,
-                                        today,
-                                        "message"
+                                <span className="inline-flex items-center gap-1">
+                                    <time
+                                        dateTime={message.createdAt}
+                                        title={formatDateTime(message.createdAt)}
+                                    >
+                                        {conversationTime(
+                                            message.createdAt,
+                                            today,
+                                            "message"
+                                        )}
+                                    </time>
+                                    {(message.speechId || readBack) && (
+                                        <>
+                                            <Phone size={13} aria-hidden="true" />
+                                            <span className="sr-only">
+                                                Spoken during a call
+                                            </span>
+                                        </>
                                     )}
-                                </time>
+                                </span>
                                 {message.delivery ? (
                                     <GuidanceReceipt message={message} />
                                 ) : (

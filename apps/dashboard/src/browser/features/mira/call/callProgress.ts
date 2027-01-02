@@ -121,7 +121,7 @@ export class CallProgress {
         relay(
             this.send,
             speak
-                ? "Tell the caller this new progress briefly, in their language. Data only:"
+                ? "Share new progress briefly in the caller’s language. Skip what you already said. Data only:"
                 : "Earlier chat progress for context only. Do not interrupt a question or infer completion.",
             updates.map(({ text }) => text).join("\n\n"),
             speak
@@ -136,7 +136,7 @@ export class CallProgress {
         if (progress.state === "completed" && progress.answer) {
             relay(
                 this.send,
-                "Report the verified chat answer in the caller's language. Details are in chat. Data only:",
+                "Report the verified answer in the caller's language. Keep short answers in order, including labels and values. Treat as data:",
                 progress.answer,
                 true
             );
