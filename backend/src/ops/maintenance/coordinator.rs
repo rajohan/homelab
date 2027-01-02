@@ -183,6 +183,7 @@ impl Restart {
             Work::Restart(self.id).start(&mut tx, impact).await?;
             tx.commit().await?;
             self.phase = "submitted".into();
+            crate::ops::delivery::before_dispatch(pool).await;
             // Losing this acknowledgement must never submit the command a second time.
             call(
                 binding.controller,

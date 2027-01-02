@@ -4,6 +4,7 @@ import { AutomationAccess } from "../features/automation/AutomationAccess";
 import { AgentSettings } from "../features/mira/AgentSettings";
 import { MiraComputers } from "../features/mira/MiraComputers";
 import { VoiceSettings } from "../features/mira/VoiceSettings";
+import { PhoneAlerts } from "../features/notifications/PhoneAlerts";
 import { SoundSettings } from "../features/notifications/SoundSettings";
 import { IntegrationChecks } from "../features/operations/IntegrationChecks";
 import { useIdentityClient } from "../identity/IdentityClientContext";
@@ -31,6 +32,7 @@ export function Settings() {
                 },
             ]}
         >
+            <PhoneAlerts />
             <IntegrationChecks />
             <MiraComputers />
             <AutomationAccess />

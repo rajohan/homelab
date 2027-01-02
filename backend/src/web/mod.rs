@@ -115,9 +115,13 @@ impl Browser {
                     && !matches!(input["status"].as_str(), Some("done" | "blocked"))
             }
             "tasks.addProgress" | "tasks.changeProgress" => true,
+            // A saved maintenance scope silences alerts for the installation.
+            // Removing the scope or deleting the window releases the hold.
+            "calendar.create" | "calendar.update" => !input["maintenance"].is_null(),
             "tasks.list" | "tasks.read" | "tasks.delete" | "tasks.references"
-            | "tasks.progress" | "calendar.list" | "calendar.get" | "calendar.create"
-            | "calendar.update" | "calendar.delete" => false,
+            | "tasks.progress" | "calendar.list" | "calendar.get" | "calendar.delete" => {
+                false
+            }
             _ if op.starts_with("ops_") => crate::ops::requires_fresh(op),
             _ if op.starts_with("mira_") => crate::mira::requires_fresh(op, input),
             _ => true,
@@ -545,6 +549,7 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
     let state = Arc::new(crate::App { pool: pool.clone() });
     let _private_receiver = crate::companion::serve_if_configured(pool.clone()).await?;
     let mut background = tokio::task::JoinSet::new();
+    let unifi = crate::ops::unifi_hooks(pool.clone());
     let mail = agentmail::router(pool.clone())?;
     crate::mira::integrations::start_receivers(pool.clone(), &mut background)?;
     let files = files::router(state.clone(), identity.clone());
@@ -596,6 +601,7 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
         .merge(browsers)
         .merge(files)
         .merge(mail)
+        .merge(unifi)
         .nest_service(
             "/assets",
             Router::new()

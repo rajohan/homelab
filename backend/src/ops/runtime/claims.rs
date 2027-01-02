@@ -286,6 +286,11 @@ impl Claim {
         let mut tx = self.transaction(pool).await?;
         Work::Job(self.id).start(&mut tx, impact).await?;
         tx.commit().await?;
+        super::super::delivery::before_dispatch(pool).await;
+        // Cancellation or expiry during delivery must still prevent dispatch.
+        if !self.renew(pool).await? {
+            return Err(Error::conflict("Worker ownership changed."));
+        }
         Ok(())
     }
 

@@ -130,7 +130,7 @@ export function CalendarEditor({
         from === Date.parse(original.startsAt) &&
         coversScope(original.maintenance, scope);
     function requiresFutureStart(at: number) {
-        if (!windowMode || scope.deferRules.length === 0 || from >= at) return false;
+        if (!windowMode || from >= at) return false;
         if (!covered || !original) return true;
         const savedEnd = Date.parse(original.endsAt);
         return savedEnd <= at && until > savedEnd;
@@ -140,7 +140,7 @@ export function CalendarEditor({
         if (until - from > 43_200_000)
             invalidWindow = "Choose a window of 12 hours or less.";
         else if (requiresFutureStart(checkedAt))
-            invalidWindow = "Choose a future start to add or extend a deferral.";
+            invalidWindow = "Choose a future start for new maintenance.";
     }
     const valid =
         validInterval &&
@@ -385,7 +385,7 @@ export function CalendarEditor({
                     title={windowMode ? "Delete window?" : "Delete event?"}
                     description={
                         windowMode
-                            ? `Remove “${draft.title}” from the calendar and end any deferral for this window?`
+                            ? `Remove “${draft.title}” from the calendar and end this window?`
                             : `Remove “${draft.title}” from the shared calendar?`
                     }
                     confirmLabel={windowMode ? "Delete window" : "Delete event"}

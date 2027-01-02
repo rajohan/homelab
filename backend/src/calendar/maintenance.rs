@@ -1,7 +1,8 @@
-//! Planned outages remain visible to monitoring and notification delivery.
+//! Planned outages stay visible in incident history during quiet windows.
 //! New agent deferrals require exact targets and current, eligible rules.
 pub(crate) mod automatic;
 use super::*;
+use homelab_versions::notifications::{Services, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
@@ -17,30 +18,11 @@ const NAME_LIMIT: usize = 200;
 pub(crate) struct Scope {
     /// Choose the services separately on each host. A host may appear only once.
     #[schemars(length(min = 1, max = MAX_HOSTS))]
-    targets: Vec<Target>,
+    pub(crate) targets: Vec<Target>,
     /// Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
     #[serde(default)]
     #[schemars(length(max = MAX_NAMES), inner(length(min = 1, max = NAME_LIMIT)))]
     defer_rules: Vec<String>,
-}
-
-#[derive(Clone, Deserialize, Serialize, JsonSchema, PartialEq)]
-#[serde(deny_unknown_fields)]
-struct Target {
-    #[schemars(length(min = 1, max = NAME_LIMIT), extend("x-maxUtf16Length" = NAME_LIMIT))]
-    host: String,
-    /// Explicitly include all services on this host or supply a non-empty list of exact names.
-    services: Services,
-}
-
-#[derive(Clone, Deserialize, Serialize, JsonSchema, PartialEq)]
-#[serde(rename_all = "lowercase", deny_unknown_fields)]
-enum Services {
-    All,
-    Only(
-        #[schemars(length(min = 1, max = MAX_NAMES), inner(length(min = 1, max = NAME_LIMIT)))]
-         Vec<String>,
-    ),
 }
 
 fn exact(name: &str) -> bool {
@@ -175,13 +157,13 @@ pub(super) async fn check(
         .transpose()?
         .flatten();
     let previous = prior.as_deref();
-    let deferred = previous.is_some_and(Scope::defers) || next.is_some_and(Scope::defers);
+    let affects_delivery = previous.is_some() || next.is_some();
     let creator = old
         .map(|row| row.try_get::<&str, _>("created_by"))
         .transpose()?;
     if (proposed || crate::is_external())
         && (creator == Some("system")
-            || deferred
+            || affects_delivery
                 && (!proposed || crate::is_machine() || creator == Some("operator")))
     {
         return Err(Error::forbidden(
@@ -196,7 +178,7 @@ pub(super) async fn check(
             "Use a timed maintenance window of up to 12 hours.",
         ));
     }
-    if proposed && scope.defers() {
+    if proposed {
         // Keep an early release possible during an outage, even if the
         // inventory or the monitoring service has stopped responding.
         let narrowing = if let Some(row) = old {
@@ -212,10 +194,10 @@ pub(super) async fn check(
     }
     // Extending the scope or reactivating an expired window must never sweep up
     // an earlier incident. A live window may still be stopped or shortened.
-    if scope.defers() && event.starts_at < Utc::now() {
+    if event.starts_at < Utc::now() {
         let Some(old) = old else {
             return Err(Error::bad(
-                "Schedule deferred investigations before the window starts.",
+                "Choose a future start for a new maintenance window.",
             ));
         };
         let end = old.try_get::<DateTime<Utc>, _>("ends_at")?;
@@ -223,7 +205,9 @@ pub(super) async fn check(
             || old.try_get::<DateTime<Utc>, _>("starts_at")? != event.starts_at
             || (end <= Utc::now() && event.ends_at > end)
         {
-            return Err(Error::bad("Choose a future start for a new deferral."));
+            return Err(Error::bad(
+                "Choose a future start for a new maintenance scope.",
+            ));
         }
     }
     Ok(())

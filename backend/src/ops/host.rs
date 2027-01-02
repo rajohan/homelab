@@ -23,6 +23,7 @@ pub(super) async fn call(
             | "edge-security-control"
             | "edge-security-status"
             | "native-install"
+            | "notification-policy"
             | "maintenance-state"
             | "maintenance-inspect"
             | "ha-maintenance-inspect"

@@ -43,6 +43,8 @@ export const operations = {
         disable: mutation("automation_disable"),
     },
     notifications: {
+        phone: query("ops_notifications_phone"),
+        setPhone: mutation("ops_notifications_setPhone"),
         restartBatch: query("ops_notifications_restartBatch"),
         list: query("ops_notifications_list"),
         acknowledge: mutation("ops_notifications_acknowledge"),

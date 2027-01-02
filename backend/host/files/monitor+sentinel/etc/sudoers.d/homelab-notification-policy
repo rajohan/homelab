@@ -1,0 +1,2 @@
+# Receive bounded calendar scopes and the shared phone preference over standard input.
+homelab-updater ALL=(root) NOPASSWD: /usr/local/libexec/homelab-host notification-policy

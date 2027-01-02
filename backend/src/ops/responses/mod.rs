@@ -168,6 +168,9 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         "ops_schedules_preview" => shape::<work::SchedulePreview>(),
         "ops_worker_overview" => shape::<work::Workers>(),
         "ops_notifications_restartBatch" => shape::<Option<maintenance::RestartBatch>>(),
+        "ops_notifications_phone" | "ops_notifications_setPhone" => {
+            shape::<super::delivery::Phone>()
+        }
         "ops_notifications_list" => shape::<work::Inbox>(),
         "ops_releases_deployment_overview" => shape::<releases::Deployments>(),
         "ops_releases_dependencies" => shape::<releases::Dependencies>(),

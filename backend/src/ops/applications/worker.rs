@@ -72,11 +72,20 @@ async fn refresh(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
     bound(&mut inventory)?;
     let mut tx = claim.transaction(pool).await?;
     let (prior, _) = snapshot(&mut tx, &targets).await?;
+    let quiet = delivery::quiet_hosts(&mut tx).await?;
+    let mut pending =
+        delivery::Pending::load(&mut tx, "notifications.pending.applications").await?;
     for h in &inventory.hosts {
         let before = prior
             .as_ref()
             .and_then(|i| i.hosts.iter().find(|r| r.id == h.id));
-        if before.map(|r| r.available).unwrap_or(true) == h.available {
+        let was_up = before.is_none_or(|r| r.available);
+        let publish = if h.available {
+            pending.resolved(&h.id) && !was_up
+        } else {
+            pending.announce(&h.id, was_up, quiet.contains(&h.id))
+        };
+        if !publish {
             continue;
         }
         let (status, title, message, severity) = if h.available {
@@ -108,6 +117,7 @@ async fn refresh(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
         )
         .await?;
     }
+    pending.save(&mut tx).await?;
     sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES('applications.inventory',$1,statement_timestamp())
          ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,captured_at=EXCLUDED.captured_at").bind(json!(inventory)).execute(&mut *tx).await?;
     crate::events::append(

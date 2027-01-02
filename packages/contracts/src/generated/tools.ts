@@ -3314,6 +3314,11 @@ export interface ToolContracts {
         output: Inbox1 | Projected;
         unpagedOutput: Inbox1;
     };
+    ops_notifications_phone: {
+        input: OpsAlertsRecurringInput;
+        output: Phone | Projected;
+        unpagedOutput: Phone;
+    };
     ops_notifications_publish: {
         input: OpsNotificationsPublishInput;
         output: RecordId;
@@ -3322,6 +3327,10 @@ export interface ToolContracts {
         input: OpsNotificationsRestartBatchInput;
         output: Nullable_RestartBatch | Projected;
         unpagedOutput: Nullable_RestartBatch;
+    };
+    ops_notifications_setPhone: {
+        input: Change4;
+        output: Phone1;
     };
     ops_releases_dependencies: {
         input: OpsAlertsRecurringInput;
@@ -10754,6 +10763,14 @@ export interface Inbox1 {
     unreadCount: number;
     [k: string]: unknown;
 }
+export interface Phone {
+    enabled: boolean;
+    monitor: boolean;
+    sentinel: boolean;
+    unifi: boolean | null;
+    version: number;
+    [k: string]: unknown;
+}
 export interface OpsNotificationsPublishInput {
     destination?:
         | "alerts"
@@ -10780,6 +10797,18 @@ export interface OpsNotificationsRestartBatchInput {
          */
         path?: string[];
     };
+}
+export interface Change4 {
+    enabled: boolean;
+    version: number;
+}
+export interface Phone1 {
+    enabled: boolean;
+    monitor: boolean;
+    sentinel: boolean;
+    unifi: boolean | null;
+    version: number;
+    [k: string]: unknown;
 }
 export interface Dependencies {
     configured: boolean;

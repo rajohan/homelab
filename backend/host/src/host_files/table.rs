@@ -2252,6 +2252,18 @@ pub(super) const FILES: &[Entry] = &[
         },
     },
     Entry {
+        path: "/etc/sudoers.d/homelab-notification-policy",
+        mode: 0o440,
+        group: "root",
+        hosts: &["monitor", "sentinel"],
+        body: include_bytes!(
+            "../../files/monitor+sentinel/etc/sudoers.d/homelab-notification-policy"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/sbin/visudo", "-cf", "{}"],
+        },
+    },
+    Entry {
         path: "/etc/sudoers.d/homelab-updater",
         mode: 0o440,
         group: "root",

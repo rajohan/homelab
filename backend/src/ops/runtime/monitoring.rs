@@ -2,7 +2,7 @@ use super::Claim;
 use crate::{
     Error,
     ops::{
-        Publication,
+        Publication, delivery,
         http::{Endpoint, failed, hash_identity},
         publish_notification,
     },
@@ -156,6 +156,10 @@ struct Alert {
 #[derive(Deserialize)]
 struct Status {
     state: String,
+    #[serde(default, rename = "silencedBy")]
+    silences: Vec<String>,
+    #[serde(default, rename = "inhibitedBy")]
+    inhibitions: Vec<String>,
 }
 #[derive(Deserialize)]
 struct Labels {
@@ -164,13 +168,40 @@ struct Labels {
     service: Option<String>,
     component: Option<String>,
     severity: Option<String>,
+    check: Option<String>,
+    name: Option<String>,
+    job: Option<String>,
+    source_host: Option<String>,
+}
+impl Labels {
+    fn service(&self) -> Option<&String> {
+        match self.alertname.as_str() {
+            "CriticalServiceInactive" => self.name.as_ref(),
+            "MonitoringComponentUnavailable" => self.job.as_ref(),
+            _ => None,
+        }
+        .or(self.service.as_ref())
+        .or(self.component.as_ref())
+    }
+
+    fn get(&self, key: &str) -> &str {
+        match key {
+            "alertname" => &self.alertname,
+            "host" => self.host.as_deref().unwrap_or_default(),
+            "service" => self.service.as_deref().unwrap_or_default(),
+            "component" => self.component.as_deref().unwrap_or_default(),
+            "check" => self.check.as_deref().unwrap_or_default(),
+            "name" => self.name.as_deref().unwrap_or_default(),
+            "job" => self.job.as_deref().unwrap_or_default(),
+            "source_host" => self.source_host.as_deref().unwrap_or_default(),
+            _ => "",
+        }
+    }
 }
 struct Incident {
     key: String,
-    name: String,
-    host: Option<String>,
-    service: Option<String>,
-    state: &'static str,
+    labels: Labels,
+    status: Status,
     severity: &'static str,
     started: DateTime<Utc>,
 }
@@ -219,10 +250,19 @@ async fn read_alerts(source: &Endpoint) -> Result<Vec<Incident>, Error> {
                 .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
             || l.alertname.is_empty()
             || !bounded(&l.alertname, 200)
-            || [&l.host, &l.service, &l.component, &l.severity]
-                .into_iter()
-                .flatten()
-                .any(|s| !bounded(s, 200))
+            || [
+                &l.host,
+                &l.service,
+                &l.component,
+                &l.severity,
+                &l.name,
+                &l.job,
+                &l.check,
+                &l.source_host,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|s| !bounded(s, 200))
             || !matches!(
                 alert.status.state.as_str(),
                 "unprocessed" | "active" | "suppressed"
@@ -243,15 +283,9 @@ async fn read_alerts(source: &Endpoint) -> Result<Vec<Incident>, Error> {
         }
         alerts.push(Incident {
             key,
-            name: l.alertname,
-            host: l.host,
-            service: l.service.or(l.component),
             severity: severity(l.severity.as_deref()),
-            state: if alert.status.state == "suppressed" {
-                "suppressed"
-            } else {
-                "active"
-            },
+            labels: l,
+            status: alert.status,
             started,
         });
     }
@@ -267,8 +301,29 @@ pub(super) async fn sync(
     let mut tx = claim.transaction(pool).await?;
     // The snapshot:alerts lease serializes full observations. Validate the entire
     // response above before treating a missing episode as resolved.
+    let quiet = delivery::quiet_rules(&mut tx).await?;
+    let mut pending =
+        delivery::Pending::load(&mut tx, "notifications.pending.alerts").await?;
+    // A global phone mute must not turn incidents into suppressed ones on the dashboard.
+    let phone=sqlx::query_scalar::<_,Option<String>>("SELECT value->>'silence' FROM operation_snapshots WHERE key='notifications.monitor'")
+        .fetch_optional(&mut *tx).await?.flatten();
     let mut keys = Vec::with_capacity(alerts.len());
     for a in alerts {
+        let state = if a.status.state == "suppressed"
+            && !(a.status.inhibitions.is_empty()
+                && matches!(a.status.silences.as_slice(), [id] if Some(id)==phone.as_ref()))
+        {
+            "suppressed"
+        } else {
+            "active"
+        };
+        let l = &a.labels;
+        let covered = quiet.iter().any(|(start, rules)| {
+            *start <= a.started
+                && rules
+                    .iter()
+                    .any(|rule| rule.iter().all(|c| c.matches(|k| l.get(k))))
+        });
         let (id, inserted, changed): (Uuid, bool, bool) = sqlx::query_as(
             "INSERT INTO operational_incidents
                 (id,source_key,name,host,service,severity,state,started_at)
@@ -279,16 +334,16 @@ pub(super) async fn sync(
         )
         .bind(Uuid::now_v7())
         .bind(&a.key)
-        .bind(&a.name)
-        .bind(&a.host)
-        .bind(&a.service)
+        .bind(&l.alertname)
+        .bind(&l.host)
+        .bind(l.service())
         .bind(a.severity)
-        .bind(a.state)
+        .bind(state)
         .bind(a.started)
         .fetch_one(&mut *tx)
         .await?;
-        if inserted {
-            let host = a
+        if pending.announce(&a.key, inserted, covered) {
+            let host = l
                 .host
                 .as_ref()
                 .filter(|s| !s.is_empty())
@@ -299,8 +354,8 @@ pub(super) async fn sync(
                 "alerts",
                 &Publication {
                     key: format!("{}:opened", a.key),
-                    title: a.name.chars().take(160).collect(),
-                    message: format!("Monitoring reported {}{host}.", a.name),
+                    title: l.alertname.chars().take(160).collect(),
+                    message: format!("Monitoring reported {}{host}.", l.alertname),
                     severity: a.severity.into(),
                     destination: Some("alerts".into()),
                 },
@@ -312,7 +367,7 @@ pub(super) async fn sync(
             crate::events::append(
                 &mut tx,
                 "system:operations",
-                &format!("alerts.{}", a.state),
+                &format!("alerts.{state}"),
                 &id.to_string(),
             )
             .await?;
@@ -344,6 +399,9 @@ pub(super) async fn sync(
             &id.to_string(),
         )
         .await?;
+        if !pending.resolved(key) {
+            continue;
+        }
         publish_notification(
             &mut tx,
             "alerts",
@@ -358,6 +416,7 @@ pub(super) async fn sync(
         )
         .await?;
     }
+    pending.save(&mut tx).await?;
     sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES('alerts','{}',now()) ON CONFLICT(key) DO UPDATE SET value=excluded.value,captured_at=excluded.captured_at").execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
