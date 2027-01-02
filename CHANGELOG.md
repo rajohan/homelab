@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.0.0-alpha.31](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.30...v2.0.0-alpha.31) (2027-01-02)
+
+
+### Features
+
+* **access:** manage Mira dashboard permissions separately from API tokens ([#1065](https://github.com/rajohan/homelab/issues/1065)) ([d8aa947](https://github.com/rajohan/homelab/commit/d8aa9475678a5d008d7ce48054723f162e8e9d27))
+* **access:** scope dashboard calls to the active Mira run ([#1064](https://github.com/rajohan/homelab/issues/1064)) ([57bf1c2](https://github.com/rajohan/homelab/commit/57bf1c263182ef00839b1db89d380d0450763a4a))
+* **access:** separate deletion rights and show actual API use ([#1063](https://github.com/rajohan/homelab/issues/1063)) ([29af847](https://github.com/rajohan/homelab/commit/29af84757dbac57957bceef81276e3938ada9296))
+* **automations:** set mail access per Mira schedule ([#1066](https://github.com/rajohan/homelab/issues/1066)) ([dd3df9c](https://github.com/rajohan/homelab/commit/dd3df9c6df684d3c55020d96ec5058a8d89fd01c))
+
+
+### Bug Fixes
+
+* **chat:** use the written progress update for Live narration ([#1061](https://github.com/rajohan/homelab/issues/1061)) ([191671b](https://github.com/rajohan/homelab/commit/191671b300c6980e4212451e00fbbac7c61e843c))
+
 ## [2.0.0-alpha.30](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.29...v2.0.0-alpha.30) (2027-01-02)
 
 
