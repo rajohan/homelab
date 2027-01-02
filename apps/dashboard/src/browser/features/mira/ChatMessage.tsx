@@ -50,18 +50,13 @@ export function ChatMessage({
     // The writer's title, which Mira has as team lead as the sidebar shows it, in the
     // colour of the writer's picture.
     const personal = user && !writer;
-    const inlineHeader = personal || Boolean(message.speechId);
     const author = mira ? MIRA : undefined;
     const speaker = personal ? OPERATOR : author;
     const title = speaker?.title ?? agent?.title;
     const tint =
         speaker?.className ??
         (agent && AGENT_COLORS[agentPicture(agent).color].className);
-    const completed =
-        !user &&
-        !message.speechId &&
-        Boolean(message.content) &&
-        message.state === "completed";
+    const completed = !user && Boolean(message.content) && message.state === "completed";
     const buttons = completed || Boolean(onReact);
     const actions = buttons && (
         <fieldset
@@ -118,9 +113,9 @@ export function ChatMessage({
                 <div className="mb-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-1.5 gap-y-1 @min-[21rem]/message:flex @min-[21rem]/message:justify-between">
                     <div
                         className={
-                            inlineHeader
+                            personal
                                 ? "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-                                : "contents @min-[21rem]/message:flex @min-[21rem]/message:min-w-0 @min-[21rem]/message:flex-wrap @min-[21rem]/message:items-center @min-[21rem]/message:gap-x-2 @min-[21rem]/message:gap-y-1"
+                                : "contents @min-[21rem]/message:flex @min-[21rem]/message:min-w-0 @min-[21rem]/message:flex-wrap @min-[21rem]/message:items-center @min-[21rem]/message:gap-1 @min-[23rem]/message:gap-x-2"
                         }
                     >
                         <span className="flex min-w-0 items-start gap-1.5 text-sm font-semibold text-primary-100">
@@ -140,7 +135,7 @@ export function ChatMessage({
                         </span>
                         <span
                             className={
-                                inlineHeader
+                                personal
                                     ? "contents"
                                     : "col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @min-[21rem]/message:contents"
                             }
@@ -150,7 +145,7 @@ export function ChatMessage({
                                     {title}
                                 </Badge>
                             )}
-                            <span className="flex flex-wrap items-center gap-1.5 text-xs text-primary-400">
+                            <span className="flex flex-wrap items-center gap-1 text-xs text-primary-400">
                                 {(message.speechId || readBack) && (
                                     <>
                                         <Phone size={13} aria-hidden="true" />

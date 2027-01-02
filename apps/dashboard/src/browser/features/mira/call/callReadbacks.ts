@@ -1,14 +1,15 @@
 import type { MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import { markdownPreview } from "@homelab/markdown/preview";
 
-// Ignore prose pauses and emphasis. Keep questions, signs, decimal separators,
-// order, units and every word. A paraphrase can carry an important correction.
+// A list label can become a pause and its value can end a sentence when read
+// aloud. Keep questions, signs, numeric separators, units and every word.
 function wording(text: string) {
     return text
         .normalize()
         .replaceAll(/\s+/gu, " ")
         .trim()
-        .replaceAll(/(\p{L})[.,!](?= |$)/gu, "$1");
+        .replaceAll(/(?<=\p{L})[.,!:](?= |$)/gu, "")
+        .replaceAll(/(?<=\p{N})[.,!](?= \p{L}|$)/gu, "");
 }
 
 // One immutable reply can be compared on each incoming speech fragment.
