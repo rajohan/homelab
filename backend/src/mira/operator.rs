@@ -10,6 +10,7 @@ use sqlx::{PgConnection, PgPool};
 use std::time::Duration;
 use uuid::Uuid;
 mod plan;
+mod team;
 
 #[derive(serde::Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -40,6 +41,12 @@ pub(super) enum Controls {
 #[schemars(rename = "DashboardActionResult")]
 pub(super) enum Outcome {
     Saved,
+    RecordSaved {
+        id: Uuid,
+    },
+    RunRequested {
+        id: Uuid,
+    },
     DeploymentRequested {
         id: Uuid,
     },
@@ -73,7 +80,7 @@ struct Request {
 pub(super) const OPS: &[Operation] = &[
     Operation::operator::<Catalog>(
         ACTIONS,
-        "List the operator controls you can prepare, including deployments, policy changes, restarts, phone delivery and Edge security. Pass an action name for its schema. Check the current plan first.",
+        "List the operator controls you can prepare, including schedules, team setup, deployments, policy changes, restarts, phone delivery and Edge security. Pass an action name for its schema. Check the current plan first.",
     ),
     Operation::operator::<Request>(
         REQUEST,
@@ -98,6 +105,8 @@ struct Control {
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum ResultKind {
     Saved,
+    Record,
+    StartedRun,
     Deployment,
     Job,
     Restart,
@@ -121,7 +130,7 @@ const fn control(
 
 const DEPLOY: &[&str] = &["updates:read", "updates:apply", "jobs:run"];
 const PLANS: &str = "ops_releases_deployment_overview";
-const CONTROLS: &[Control] = &[
+const SERVICES: &[Control] = &[
     control(
         "ops_releases_deployment_request",
         "mira:deployments:manage",
@@ -215,12 +224,26 @@ const CONTROLS: &[Control] = &[
     ),
 ];
 
+fn controls() -> impl Iterator<Item = &'static Control> {
+    SERVICES.iter().chain(team::CONTROLS)
+}
+
+pub(super) fn read_grant(op: &str) -> Option<&'static str> {
+    team::READS
+        .iter()
+        .find_map(|(name, grant)| (*name == op).then_some(*grant))
+}
+
 pub(super) fn permissions() -> impl Iterator<Item = &'static str> {
     static KEYS: std::sync::LazyLock<Vec<&str>> = std::sync::LazyLock::new(|| {
         let mut keys = vec!["mira:jobs:submit", "updates:configure"];
-        for c in CONTROLS {
-            if !keys.contains(&c.grant) {
-                keys.push(c.grant);
+        for key in team::READS
+            .iter()
+            .map(|entry| entry.1)
+            .chain(controls().map(|c| c.grant))
+        {
+            if !keys.contains(&key) {
+                keys.push(key);
             }
         }
         keys
@@ -229,7 +252,7 @@ pub(super) fn permissions() -> impl Iterator<Item = &'static str> {
 }
 
 fn choices(account: &Machine) -> impl Iterator<Item = &'static Control> {
-    CONTROLS.iter().filter(move |c| {
+    controls().filter(move |c| {
         account.is_mira_profile()
             && account.has_grant(c.grant)
             && c.requires.iter().all(|g| account.has_grant(g))
@@ -259,11 +282,38 @@ impl Control {
             .ok_or_else(denied)
     }
 
+    fn description(&self) -> Result<&'static str, Error> {
+        match self.name {
+            "mira_controls_set" => Ok(
+                "Pause or resume a schedule. Use its automation:<id> key and switch version from mira_controls_list.",
+            ),
+            "mira_automations_create" | "mira_automations_update" => Ok(
+                "Save the schedule with its explicit mailScope. Preserve flow and maintenance fields when keeping them. New schedules start paused.",
+            ),
+            "mira_agents_save" => Ok(
+                "Create a specialist without edit access or update one and preserve its Changes and Code edits settings.",
+            ),
+            _ => self.tool()?.description.as_deref().ok_or_else(denied),
+        }
+    }
+
+    fn prompt(&self, args: &Value) -> Result<&'static str, Error> {
+        match self.name {
+            "mira_controls_set" if args["enabled"] == true => Ok("Resume this schedule?"),
+            "mira_controls_set" => Ok("Pause this schedule?"),
+            "mira_automations_run" => Ok("Run this schedule once?"),
+            "mira_automations_update" => Ok("Save changes to this schedule?"),
+            "mira_automations_create" => Ok("Add this paused schedule?"),
+            "mira_agents_save" if args["id"].is_null() => Ok("Add this specialist?"),
+            "mira_agents_save" => Ok("Update this specialist?"),
+            _ => self.description(),
+        }
+    }
+
     fn describe(&self) -> Result<Description, Error> {
-        let tool = self.tool()?;
         Ok(Description {
             action: self.name,
-            description: tool.description.as_deref().ok_or_else(denied)?.to_owned(),
+            description: self.description()?.to_owned(),
             inspect: self.inspect,
         })
     }
@@ -348,15 +398,9 @@ pub(super) async fn call(
     control.check(&request.arguments)?;
     let mut evidence = json!({"binding":binding(run)?,"arguments":input});
     plan::describe(pool, run, control, &mut evidence).await?;
+    let prompt = control.prompt(&evidence["arguments"]["arguments"])?;
     let (hash, expires) = intent
-        .present(
-            pool,
-            run,
-            receipt,
-            REQUEST,
-            &mut evidence,
-            control.tool()?.description.as_deref().ok_or_else(denied)?,
-        )
+        .present(pool, run, receipt, REQUEST, &mut evidence, prompt)
         .await?;
     wait(pool, run, receipt, &hash, expires).await
 }
@@ -429,6 +473,7 @@ pub(super) struct Dispatch {
     receipt: Uuid,
     control: &'static Control,
     arguments: Value,
+    schedule_version: Option<i32>,
 }
 
 impl Dispatch {
@@ -477,6 +522,9 @@ impl Dispatch {
             receipt,
             control,
             arguments: Value::Object(request.arguments),
+            schedule_version: serde_json::from_value(
+                payload["target"]["scheduleVersion"].clone(),
+            )?,
         })
     }
 
@@ -484,7 +532,11 @@ impl Dispatch {
     // Do not hold the proposal locks over another handler's transaction.
     pub(super) async fn execute(self, pool: &PgPool, owner: &str) -> Result<(), Error> {
         let name = self.control.name;
-        let response = crate::ops::call(pool, owner, name, self.arguments).await;
+        let response = if name.starts_with("ops_") {
+            crate::ops::call(pool, owner, name, self.arguments).await
+        } else {
+            team::execute(pool, owner, name, self.arguments, self.schedule_version).await
+        };
         let mut jobs = vec![];
         let mut follow = None;
         let (state, result, message) = match response {
@@ -492,6 +544,18 @@ impl Dispatch {
                 let mut result = Outcome::Saved;
                 let message = match self.control.result {
                     ResultKind::Saved => "The dashboard confirmed the change.",
+                    ResultKind::Record => {
+                        result = Outcome::RecordSaved {
+                            id: serde_json::from_value(value["id"].clone())?,
+                        };
+                        "The dashboard saved the record."
+                    }
+                    ResultKind::StartedRun => {
+                        result = Outcome::RunRequested {
+                            id: serde_json::from_value(value["id"].clone())?,
+                        };
+                        "Run requested. Check its status in Run history."
+                    }
                     ResultKind::Deployment => {
                         result = Outcome::DeploymentRequested {
                             id: serde_json::from_value(value["id"].clone())?,

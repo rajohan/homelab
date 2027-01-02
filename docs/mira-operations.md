@@ -218,6 +218,19 @@ from the current chat. Its delegated threads go with it. Active work and pending
 code cleanup block deletion of the affected task or conversation. A report
 keeps its references and run history.
 
+**Read schedules** gives the direct chat lead access to schedule definitions
+and test previews. **Read team setup** includes specialist instructions, review
+briefs and channel members. It does not read the conversations in a channel.
+Edits, pauses, one-off runs and removals have separate choices. Each uses the
+owner's approval card. New schedules start paused. **Run now** leaves the
+schedule's pause in place. For a pause or resume, use the `automation:<id>`
+key and current version from `mira_controls_list`. Both the switch and the
+schedule version are checked at the decision. Specialist edits preserve
+**Changes** and **Code edits**. Set those rights in the specialist editor.
+Schedule edits include an explicit mail scope. Run and resume requests show
+the saved instructions and mail access before you decide. A schedule with
+maintenance targets needs infrastructure access for those operations.
+
 **Run other registered jobs** lets the lead in a direct chat use ordinary
 Jobs actions. Each submission needs **Run jobs** and the action's own
 permission. Preparing a release needs `updates:refresh`. Use

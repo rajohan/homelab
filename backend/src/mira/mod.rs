@@ -636,7 +636,11 @@ pub async fn call(
     if run_only(op) {
         return history::call(pool, op, input).await;
     }
-    if crate::is_external() && grant(op).is_none() {
+    if crate::is_external()
+        && grant(op).is_none()
+        && !(operator::read_grant(op).is_some()
+            && active_run().is_ok_and(|run| run.allows(op)))
+    {
         return Err(Error::forbidden(
             "Only the dashboard operator can perform this action.",
         ));

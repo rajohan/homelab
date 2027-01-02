@@ -1,5 +1,8 @@
 import type { MiraProposal } from "@homelab/contracts/mira";
+import { describeSchedule } from "@homelab/contracts/operations";
 import { ChevronDown } from "lucide-react";
+
+import { mailLabels } from "./automationSchedule";
 
 function fields(value: unknown): Record<string, unknown> | undefined {
     if (value && typeof value === "object" && !Array.isArray(value))
@@ -16,7 +19,44 @@ const labels: Record<string, string> = {
     revision: "Revision",
     operation: "Operation",
     allowDigest: "Allow digest changes",
+    budgetSeconds: "Time limit (seconds)",
+    currentMailAccess: "Current mail access",
+    mailScope: "Mail access",
+    scheduleVersion: "Schedule revision",
 };
+
+// Only summarize exact, known shapes. Keep unrecognized values and complex
+// trigger conditions fully visible to the operator.
+function displayField(key: string, value: unknown) {
+    if (
+        (key === "currentMailAccess" || key === "mailScope") &&
+        typeof value === "string"
+    ) {
+        return Object.entries(mailLabels).find(([code]) => code === value)?.[1] ?? value;
+    }
+    if (key !== "schedule" && key !== "trigger") return value;
+    const data = fields(value);
+    if (!data || Object.keys(data).length !== 2) return value;
+    if (
+        data.kind === "daily" &&
+        typeof data.time === "string" &&
+        /^([01]\d|2[0-3]):[0-5]\d$/.test(data.time)
+    ) {
+        return describeSchedule({ kind: "daily", time: data.time });
+    }
+    if (
+        data.kind === "interval" &&
+        typeof data.intervalSeconds === "number" &&
+        Number.isSafeInteger(data.intervalSeconds) &&
+        data.intervalSeconds > 0
+    ) {
+        return describeSchedule({
+            kind: "interval",
+            intervalSeconds: data.intervalSeconds,
+        });
+    }
+    return value;
+}
 
 function label(key: string): string {
     const words = key.replaceAll(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
@@ -40,21 +80,40 @@ export function DashboardActionDetails({
     const target = fields(input.target);
     const entries: [string, unknown][] = [];
     const identifiers: [string, unknown][] = [["operation", request?.action]];
+    const scheduleSwitch =
+        request?.action === "mira_controls_set" && typeof target?.schedule === "string";
+    if (scheduleSwitch) entries.push(["schedule", target?.schedule]);
     for (const [key, value] of Object.entries(target ?? {})) {
+        if (scheduleSwitch && key === "schedule") continue;
+        if (scheduleSwitch && key === "scheduleVersion" && Number.isSafeInteger(value)) {
+            identifiers.push([key, value]);
+            continue;
+        }
         if (key === "tools") {
             if (value !== null && value !== undefined)
                 entries.push(...Object.entries(fields(value) ?? { tools: value }));
+        } else if (
+            key === "scheduleVersion" &&
+            value === args?.version &&
+            request?.action !== "mira_controls_set"
+        ) {
+            continue;
         } else if (key !== "version" || value !== args?.prerelease) {
             entries.push([key, value]);
         }
     }
     if (input.impact) entries.push(["impact", input.impact]);
     for (const [key, value] of Object.entries(args ?? {})) {
-        // Only opaque correlation IDs and plan digests are secondary. A
-        // target, an action and every editable parameter stay in view.
-        if (
+        // The schedule switch uses the server-resolved name above. Keep
+        // the exact key, correlation IDs and plan digests available as well.
+        if (scheduleSwitch && key === "version" && Number.isSafeInteger(value)) {
+            identifiers.push(["switchRevision", value]);
+        } else if (
             typeof value === "string" &&
-            ((key === "requestId" && /^[0-9a-f-]{36}$/i.test(value)) ||
+            ((key === "key" &&
+                scheduleSwitch &&
+                /^automation:[0-9a-f-]{36}$/.test(value)) ||
+                (key === "requestId" && /^[0-9a-f-]{36}$/i.test(value)) ||
                 (key === "revision" && /^[0-9a-f]{64}$/i.test(value)))
         ) {
             identifiers.push([key, value]);
@@ -93,7 +152,7 @@ export function DashboardActionDetails({
                                 <bdi>
                                     {names
                                         ? value.map((item) => valueText(item)).join(", ")
-                                        : valueText(value)}
+                                        : valueText(displayField(key, value))}
                                 </bdi>
                             </dd>
                         </div>

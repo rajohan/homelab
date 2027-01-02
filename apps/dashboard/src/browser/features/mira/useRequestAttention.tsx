@@ -1,6 +1,6 @@
 import { checkProposalQuestionsInput } from "@homelab/contracts/generated/httpValidators";
 import type { MiraActionCursor, MiraAgent, MiraProposal } from "@homelab/contracts/mira";
-import { formatDateTime, Timestamp } from "@homelab/ui";
+import { formatDateTime, LoadingState, Modal, Timestamp } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
     AlertCircle,
@@ -13,7 +13,7 @@ import {
     ShieldCheck,
     X,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, Suspense, useState } from "react";
 
 import { api } from "../../api/client";
 import { type ActionRequest, ActionReview } from "./ActionReview";
@@ -155,17 +155,22 @@ export function useProposalAttention({
     const voice = current && voiceFor(current);
     if (review && review.fromCall !== !!voice)
         setReview(voice ? { ...review, fromCall: true } : undefined);
+    const closeReview = () => {
+        voice?.dismissReview();
+        setReview(undefined);
+        refresh?.();
+    };
     const dialog = current && (
-        <ProposalReview
+        <Suspense
             key={current.id}
-            proposal={current}
-            spoken={voice}
-            onClose={() => {
-                voice?.dismissReview();
-                setReview(undefined);
-                refresh?.();
-            }}
-        />
+            fallback={
+                <Modal title="Review proposed change" onClose={closeReview}>
+                    <LoadingState label="Opening review…" />
+                </Modal>
+            }
+        >
+            <ProposalReview proposal={current} spoken={voice} onClose={closeReview} />
+        </Suspense>
     );
     return { items, dialog };
 }

@@ -3,6 +3,70 @@ import { capabilityDetails } from "@homelab/contracts/permissions";
 // The same grant can protect a narrower operation when used inside a run.
 export const dashboardPermissions = {
     ...capabilityDetails,
+    "schedules:read": {
+        ...capabilityDetails["schedules:read"],
+        group: "Job schedules",
+        label: "View job schedules",
+    },
+    "schedules:write": {
+        ...capabilityDetails["schedules:write"],
+        group: "Job schedules",
+        label: "Manage job schedules",
+    },
+    "mira:schedules:read": {
+        group: "Mira schedules",
+        label: "Read schedules",
+        description:
+            "View prompts and triggers, inspect mail scope and preview test events.",
+    },
+    "mira:schedules:edit": {
+        group: "Mira schedules",
+        label: "Edit schedules",
+        description: "Ask to add a paused schedule or change an existing one.",
+    },
+    "mira:schedules:switch": {
+        group: "Mira schedules",
+        label: "Pause and resume schedules",
+        description:
+            "Ask to change a schedule’s status without changing integration access.",
+    },
+    "mira:schedules:run": {
+        group: "Mira schedules",
+        label: "Run schedules",
+        description: "Ask to run a saved version once, including while paused.",
+    },
+    "mira:schedules:delete": {
+        group: "Mira schedules",
+        label: "Delete schedules",
+        description: "Ask to retire a schedule and interrupt queued work.",
+    },
+    "mira:team:read": {
+        group: "Team",
+        label: "Read team setup",
+        description: "View specialist instructions, flow steps and channel membership.",
+    },
+    "mira:team:profiles": {
+        group: "Team",
+        label: "Edit specialists",
+        description:
+            "Ask to create or edit profiles while keeping their existing permissions.",
+    },
+    "mira:team:flows": {
+        group: "Team",
+        label: "Edit flows",
+        description: "Ask to create or edit saved work and review steps.",
+    },
+    "mira:team:channels": {
+        group: "Team",
+        label: "Edit channels",
+        description: "Ask to change a channel’s purpose, leader or members.",
+    },
+    "mira:team:delete": {
+        group: "Team",
+        label: "Remove team items",
+        description:
+            "Ask to delete a specialist, flow or channel. Channel threads stay in Chat.",
+    },
     "mira:jobs:submit": {
         group: "Jobs",
         label: "Run other registered jobs",

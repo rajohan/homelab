@@ -269,6 +269,14 @@ impl RunPrincipal {
                 _ => false,
             };
         }
+        if let Some(grant) = super::operator::read_grant(operation) {
+            return self.direct_chat
+                && self.partner().is_none()
+                && self
+                    .dashboard
+                    .as_ref()
+                    .is_some_and(|m| m.is_mira_profile() && m.has_grant(grant));
+        }
         if super::operator::handles(operation) {
             return self.direct_chat
                 && self.partner().is_none()
@@ -512,6 +520,7 @@ impl RunPrincipal {
         // names, automatic windows or infrastructure targets on schedules.
         let dashboard = super::dashboard::operation(operation)
             || super::operator::handles(operation)
+            || super::operator::read_grant(operation).is_some()
             || super::record_delete::action(operation).is_some()
             || operation == "mira_history_titles"
             || matches!(
