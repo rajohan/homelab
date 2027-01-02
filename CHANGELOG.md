@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.0-alpha.30](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.29...v2.0.0-alpha.30) (2027-01-02)
+
+
+### Bug Fixes
+
+* **chat:** link spoken updates to the reply presented during a call ([#1057](https://github.com/rajohan/homelab/issues/1057)) ([a2b2bf6](https://github.com/rajohan/homelab/commit/a2b2bf64f9ae493517ec62e0eff7bff8e70a8ee6))
+* **chat:** require fresh step-up before deleting a conversation ([#1058](https://github.com/rajohan/homelab/issues/1058)) ([289251d](https://github.com/rajohan/homelab/commit/289251d3c1548faec5e9667262b581c73dd34bb3))
+* **dashboard:** give Worker activity arrows more space ([#1059](https://github.com/rajohan/homelab/issues/1059)) ([0aa10da](https://github.com/rajohan/homelab/commit/0aa10da49bc1ed515bdffacdd595dc9970a09052))
+
 ## [2.0.0-alpha.29](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.28...v2.0.0-alpha.29) (2027-01-02)
 
 
