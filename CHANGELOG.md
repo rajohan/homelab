@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.0.0-alpha.28](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.27...v2.0.0-alpha.28) (2027-01-02)
+
+
+### Features
+
+* **chat:** speed up Computer Use and hold keys in focused windows ([#1048](https://github.com/rajohan/homelab/issues/1048)) ([4ac7e53](https://github.com/rajohan/homelab/commit/4ac7e53c8eab4ad55727bd34857b851b31f06e49))
+
+
+### Bug Fixes
+
+* **chat:** bound memory used by conversation excerpts ([#1044](https://github.com/rajohan/homelab/issues/1044)) ([5228318](https://github.com/rajohan/homelab/commit/52283188141a223df2cae214515f0b41c3049ed6))
+* **chat:** keep call audio awake and group spoken counts ([#1046](https://github.com/rajohan/homelab/issues/1046)) ([9185637](https://github.com/rajohan/homelab/commit/9185637be96e1166067cc745000e81f2b67f35e7))
+* **chat:** keep Windows connected across small clock differences ([#1045](https://github.com/rajohan/homelab/issues/1045)) ([31d2031](https://github.com/rajohan/homelab/commit/31d203131bc4c0f7c2d51fee351bd5581a0e2c1f))
+
+
+### Performance Improvements
+
+* **chat:** speed up Computer Use window checks and feedback ([#1049](https://github.com/rajohan/homelab/issues/1049)) ([48f1c63](https://github.com/rajohan/homelab/commit/48f1c63fa52b713e642d43fa52986eafdb6cbea5))
+
 ## [2.0.0-alpha.27](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.26...v2.0.0-alpha.27) (2027-01-02)
 
 
