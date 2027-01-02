@@ -26,10 +26,10 @@ pub(super) fn allows(machine: &Machine, op: &str, manual: bool) -> bool {
             | "ops_jobs_cancel"
             | "ops_schedules_setEnabled"
             | "ops_schedules_update"
-            | "ops_worker_setPaused" => true,
-            "ops_updates_check" | "ops_updates_request" | "ops_updates_batchRequest" => {
-                machine.has_grant("jobs:run")
-            }
+            | "ops_worker_setPaused"
+            | "ops_updates_check"
+            | "ops_updates_request"
+            | "ops_updates_batchRequest" => true,
             "ops_jobs_run" => [
                 "infrastructure:refresh",
                 "alerts:refresh",

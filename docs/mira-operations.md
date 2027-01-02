@@ -197,6 +197,10 @@ The optional `inspections` list accepts `filesystem_usage` and `directory_usage`
 
 ## Dashboard operations in chat
 
+Before queuing an approved service restart or PBS action, the dashboard checks
+that the original run and its exact connection still permit that proposal.
+If the connection has changed, request a new proposal.
+
 In a manual chat or operator-started task, use the dashboard tools offered to the current run. The executor filters them by run permissions and the connected account's grants. The dashboard checks the machine credential and current grants on each request to `/mcp`. `mira_dashboard_state` reports stored observations. It cannot confirm permission to make a live request.
 
 To connect a deployment, create a dedicated automation account in [Settings → Connections → API access](operations.md#automation-access). Supply its token as `HOMELAB_MIRA_DASHBOARD_TOKEN` only to the Mira executor. Set `HOMELAB_MIRA_DASHBOARD_OWNER` to the intended Homelab operator ID and `HOMELAB_MIRA_DASHBOARD_ORIGIN` to the canonical HTTPS dashboard origin. Enabling a view takes the corresponding read permission. For example, checking available updates requires both `updates:refresh` and `jobs:run`; it does not require `updates:apply`. Rotate or revoke this credential in Settings.

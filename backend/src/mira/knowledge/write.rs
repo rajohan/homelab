@@ -156,6 +156,7 @@ pub(super) async fn save(
         }
     }
 
+    let mut shared = !meta.private;
     let version = if let Some(current) = current {
         if matches!(actor, Editor::Contributor(..)) {
             sqlx::query_scalar::<_,Uuid>(
@@ -229,6 +230,7 @@ pub(super) async fn save(
             .bind(id).bind(&q.title).bind(&q.content).bind(json!(meta)).bind(editor)
             .bind(run).bind(q.reconcile).bind(detach).execute(&mut **tx).await?;
         if meta.private && !before.private {
+            shared = true;
             // A withdrawn page must have no searchable vectors, including reused passages.
             sqlx::query("DELETE FROM mira_memory_chunks WHERE memory_id=$1")
                 .bind(id)
@@ -251,14 +253,26 @@ pub(super) async fn save(
         tx,
         owner,
         if current.is_none() {
-            "memory.created"
+            "knowledge.created"
         } else {
-            "memory.updated"
+            "knowledge.updated"
         },
         &id.to_string(),
     )
     .await?;
+    if shared {
+        shared_changed(tx, owner).await?;
+    }
     Ok(json!(Record { id }))
+}
+
+/// Clients refresh the shared library without learning the ID or revision of a
+/// withdrawn page. Private edits never advance the shared cursor.
+pub(super) async fn shared_changed(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+) -> Result<(), Error> {
+    crate::events::append(tx, owner, "shared_knowledge.changed", "library").await
 }
 
 // Only an active run can coalesce its own team's identical findings. A
@@ -566,11 +580,11 @@ pub(super) async fn archive(
     }
     // Preserve authorship across archival and reopening. The audit below
     // records who changed visibility without treating it as an operator edit.
-    let row=sqlx::query_as::<_,(String,String)>(
+    let row=sqlx::query_as::<_,(String,String,bool)>(
         "UPDATE mira_memory SET deleted_at=CASE WHEN $4 THEN now() ELSE NULL END,
           version=version+1,updated_at=now()
          WHERE owner=$1 AND id=$2 AND version=$3 AND knowledge IS NOT NULL AND upstream IS NULL
-           AND (deleted_at IS NULL)=$4 RETURNING title,content")
+           AND (deleted_at IS NULL)=$4 RETURNING title,content,knowledge->>'private'='false'")
         .bind(owner).bind(id).bind(version).bind(q.archived).fetch_optional(&mut **tx).await?
         .ok_or_else(||Error::conflict("The page changed or is managed by a release."))?;
     if q.archived {
@@ -581,6 +595,9 @@ pub(super) async fn archive(
     } else {
         memory::chunks::store(tx, id, owner, version + 1, &row.0, &row.1).await?;
     }
-    crate::event(tx, owner, "memory.updated", &id.to_string()).await?;
+    crate::event(tx, owner, "knowledge.updated", &id.to_string()).await?;
+    if row.2 {
+        shared_changed(tx, owner).await?;
+    }
     Ok(json!(Record { id }))
 }

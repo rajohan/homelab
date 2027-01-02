@@ -132,12 +132,12 @@ macro_rules! agent_name {
 }
 pub(crate) use agent_name;
 macro_rules! project {
-    () => {
+    ($read:literal) => {
         concat!(
             columns!(),
             ",",
             agent_name!(),
-            ",COALESCE(c.title,'Deleted conversation') AS title "
+            ",CASE WHEN ", $read, " THEN COALESCE(c.title,'Deleted conversation') ELSE 'Conversation' END AS title "
         )
     };
 }
@@ -146,10 +146,10 @@ macro_rules! joins {
         LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner AND t.deleted_at IS NULL
         LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL WHERE r.owner="};
 }
-/// The conversation titles a runs list shows: all of them to the operator, and to a Mira
-/// run only those of the conversations it may read.
+/// Run status alone does not confer access to conversation titles.
 enum Titles {
     All,
+    Hidden,
     Readable {
         /// The run's own conversation.
         chat: Uuid,
@@ -159,24 +159,24 @@ enum Titles {
     },
 }
 impl Titles {
-    /// The caller's titles. The principal of a Mira run's call was read again for this
-    /// call, its dashboard grants included, so a grant or history withdrawn since the run
-    /// started already counts. Any other caller, the operator's dashboard or an
-    /// automation client, reads every title as before.
+    /// The caller's current grants also constrain search and sorting.
     fn of_caller() -> Self {
         match super::active_run() {
             Ok(run) => Self::Readable {
                 chat: run.chat(),
-                history: run.has_grant("mira:conversations:read")
-                    && run.allows("mira_history_search"),
+                history: run.reads_other_titles(),
             },
-            Err(_) => Self::All,
+            Err(_) if crate::has_grant("mira:conversations:read") => Self::All,
+            Err(_) => Self::Hidden,
         }
     }
     /// The title column: `Conversation` in place of a title the caller may not read, so
     /// neither the search nor the sort by conversation reaches it.
     fn push(&self, query: &mut QueryBuilder<Postgres>) {
         match *self {
+            Self::Hidden => {
+                query.push("'Conversation'::text");
+            }
             Self::All => {
                 query.push("COALESCE(c.title,'Deleted conversation')");
             }
@@ -222,11 +222,11 @@ async fn list(
         .push(",");
     query
         .push(match titles {
-            Titles::All => agent_name!(),
+            Titles::All | Titles::Hidden => agent_name!(),
             Titles::Readable { .. } => "NULL::text AS agent",
         })
         .push(",");
-    if req.active_only && matches!(titles, Titles::All) {
+    if req.active_only && matches!(titles, Titles::All) && !crate::is_machine() {
         query.push(r#"CASE WHEN c.id IS NOT NULL AND r.state='running' AND NOT r.cancel_requested
             THEN coalesce((SELECT concat(f.details->'trace'->>'name',' · ',
                 f.details->'trace'->'steps'->((f.details->'trace'->>'current')::integer)->>'agent',
@@ -265,8 +265,8 @@ pub(super) async fn task_page(
     task: Uuid,
     before: Option<Uuid>,
 ) -> Result<output::Page<Summary>, Error> {
-    let rows=sqlx::query_scalar::<_,sqlx::types::Json<Summary>>(concat!("SELECT to_jsonb(s) FROM (SELECT ",project!(),joins!(),"$1 AND r.task_id=$2 AND ($3::uuid IS NULL OR r.id<$3) ORDER BY r.id DESC LIMIT 31) s"))
-        .bind(owner).bind(task).bind(before).fetch_all(&mut **tx).await?;
+    let rows=sqlx::query_scalar::<_,sqlx::types::Json<Summary>>(concat!("SELECT to_jsonb(s) FROM (SELECT ",project!("$4"),joins!(),"$1 AND r.task_id=$2 AND ($3::uuid IS NULL OR r.id<$3) ORDER BY r.id DESC LIMIT 31) s"))
+        .bind(owner).bind(task).bind(before).bind(crate::has_grant("mira:conversations:read")).fetch_all(&mut **tx).await?;
     Ok(output::Page::with_cursor(rows, 30, |row| row.id))
 }
 
@@ -291,22 +291,24 @@ pub(super) async fn call(
             let q: Read = serde_json::from_value(input)?;
             let run = sqlx::query_scalar::<_, sqlx::types::Json<RunDetails>>(concat!(
                 // A deleted conversation's run stays listed without what it did.
-                "SELECT to_jsonb(s) FROM (SELECT CASE WHEN c.id IS NOT NULL THEN r.activity END AS activity,
+                "SELECT to_jsonb(s) FROM (SELECT CASE WHEN c.id IS NOT NULL AND $4 THEN r.activity END AS activity,
                     r.effective_settings->>'model' AS model,
                     coalesce(r.effective_settings->'unavailable','[]'::jsonb) AS unavailable,",
-                project!(),
+                project!("$3"),
                 joins!(),
                 "$1 AND r.id=$2) s"
             ))
             .bind(owner)
             .bind(q.id)
+            .bind(crate::has_grant("mira:conversations:read"))
+            .bind(crate::has_grant("mira:activity:read") && crate::has_grant("mira:conversations:read"))
             .fetch_optional(pool)
             .await?
             .ok_or_else(|| Error::missing("Run not found."))?;
             let rows = sqlx::query_scalar::<_, sqlx::types::Json<Receipt>>(concat!(
                 include_str!("receipts.sql"),
                 r#" SELECT to_jsonb(x) FROM (
-                SELECT id, tool, state, message, job_status AS "jobStatus",
+                SELECT id, tool, state, CASE WHEN $4 THEN message END AS message, job_status AS "jobStatus",
                     created_at::text AS "createdAt",finished_at::text AS "finishedAt"
                 FROM receipts WHERE run_id=$2 AND ($3::uuid IS NULL OR id<$3)
                 ORDER BY id DESC LIMIT 33) x"#
@@ -314,6 +316,7 @@ pub(super) async fn call(
             .bind(owner)
             .bind(q.id)
             .bind(q.before)
+            .bind(crate::has_grant("mira:activity:read") && crate::has_grant("mira:conversations:read"))
             .fetch_all(pool)
             .await?;
             Ok(json!(Details {

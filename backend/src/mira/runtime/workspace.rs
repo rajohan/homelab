@@ -178,9 +178,10 @@ async fn holders(
     }
     let runs = holders.iter().map(|h| h.run).collect::<Vec<_>>();
     // Read the grants again: the run may have lost them since it started.
-    let titles = p.refresh(pool, true).await.is_ok_and(|now| {
-        now.has_grant("mira:conversations:read") && now.allows("mira_history_search")
-    });
+    let titles = p
+        .refresh(pool, true)
+        .await
+        .is_ok_and(|now| now.reads_other_titles());
     // Without the names, the refusal still says how long each workspace has been held.
     let rows = sqlx::query_as::<_, (Uuid, Option<String>, Option<String>, bool)>(
         "SELECT r.id,(SELECT a.name FROM mira_agents a WHERE a.owner=r.owner AND a.id::text=r.settings->>'agent'),c.title,

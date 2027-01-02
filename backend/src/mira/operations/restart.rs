@@ -24,6 +24,7 @@ struct Reviewed {
     unit: Option<String>,
     impact: String,
     permission_epoch: Option<String>,
+    origin: (Uuid, Uuid, String),
 }
 
 impl Reviewed {
@@ -82,10 +83,12 @@ pub(super) async fn propose(
         unit: serde_json::from_value(plan["unit"].clone())?,
         impact: serde_json::from_value(plan["impact"].clone())?,
         permission_epoch: bound,
+        origin: who
+            .refresh_for(pool, PROPOSE)
+            .await?
+            .origin(PROPOSE)
+            .ok_or_else(unavailable)?,
     };
-    if !who.refresh_for(pool, PROPOSE).await?.allows(PROPOSE) {
-        return Err(unavailable());
-    }
     let observed = plan["capturedAt"].as_str().ok_or_else(|| {
         Error::conflict("Refresh the service status before proposing this restart.")
     })?;
@@ -105,10 +108,12 @@ pub(in crate::mira) async fn queue_restart(
     tx: &mut Transaction<'_, Postgres>,
     owner: &str,
     request: Uuid,
+    run_id: Uuid,
     payload: &Value,
     hash: &str,
 ) -> Result<(Uuid, bool), Error> {
     let reviewed = Reviewed::from_receipt(payload, hash)?;
+    crate::mira::authority::check_proposal(tx, run_id, reviewed.origin, PROPOSE).await?;
     crate::ops::maintenance::reviewed_service(
         tx,
         &crate::actor(owner),

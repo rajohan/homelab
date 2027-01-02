@@ -3559,7 +3559,7 @@ export interface Access {
 export interface Create {
     /**
      * @minItems 1
-     * @maxItems 51
+     * @maxItems 56
      */
     capabilities: [
         (
@@ -3574,17 +3574,22 @@ export interface Create {
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
+            | "mira:conversations:delete"
             | "mira:knowledge:read"
             | "mira:knowledge:write"
             | "mira:memory:read"
             | "mira:memory:write"
+            | "mira:memory:delete"
             | "mira:reports:read"
             | "mira:reports:write"
+            | "mira:reports:delete"
             | "mira:files:read"
             | "tasks:read"
             | "tasks:write"
+            | "tasks:delete"
             | "calendar:read"
             | "calendar:write"
+            | "calendar:delete"
             | "maintenance:restart"
             | "updates:apply"
             | "updates:configure"
@@ -3627,17 +3632,22 @@ export interface Create {
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
+            | "mira:conversations:delete"
             | "mira:knowledge:read"
             | "mira:knowledge:write"
             | "mira:memory:read"
             | "mira:memory:write"
+            | "mira:memory:delete"
             | "mira:reports:read"
             | "mira:reports:write"
+            | "mira:reports:delete"
             | "mira:files:read"
             | "tasks:read"
             | "tasks:write"
+            | "tasks:delete"
             | "calendar:read"
             | "calendar:write"
+            | "calendar:delete"
             | "maintenance:restart"
             | "updates:apply"
             | "updates:configure"
@@ -3695,6 +3705,7 @@ export interface Accounts {
         disabledAt: string | null;
         id: string;
         label: string;
+        publisher: string | null;
         version: number;
     }[];
     availableCapabilities: (
@@ -3709,17 +3720,22 @@ export interface Accounts {
         | "mira:activity:read"
         | "mira:conversations:read"
         | "mira:conversations:write"
+        | "mira:conversations:delete"
         | "mira:knowledge:read"
         | "mira:knowledge:write"
         | "mira:memory:read"
         | "mira:memory:write"
+        | "mira:memory:delete"
         | "mira:reports:read"
         | "mira:reports:write"
+        | "mira:reports:delete"
         | "mira:files:read"
         | "tasks:read"
         | "tasks:write"
+        | "tasks:delete"
         | "calendar:read"
         | "calendar:write"
+        | "calendar:delete"
         | "maintenance:restart"
         | "updates:apply"
         | "updates:configure"
@@ -3755,7 +3771,14 @@ export interface Accounts {
         createdAt: string;
         expiresAt: string | null;
         id: string;
+        lastAction: {
+            at: string;
+            job: string | null;
+            operation: string;
+            result: "completed" | "missingPermission" | "restricted" | "failed";
+        } | null;
         lastUsedAt: string | null;
+        mira: boolean;
         prefix: string;
         revokedAt: string | null;
     }[];
@@ -3764,7 +3787,7 @@ export interface Accounts {
 export interface Permissions {
     /**
      * @minItems 1
-     * @maxItems 51
+     * @maxItems 56
      */
     capabilities: [
         (
@@ -3779,17 +3802,22 @@ export interface Permissions {
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
+            | "mira:conversations:delete"
             | "mira:knowledge:read"
             | "mira:knowledge:write"
             | "mira:memory:read"
             | "mira:memory:write"
+            | "mira:memory:delete"
             | "mira:reports:read"
             | "mira:reports:write"
+            | "mira:reports:delete"
             | "mira:files:read"
             | "tasks:read"
             | "tasks:write"
+            | "tasks:delete"
             | "calendar:read"
             | "calendar:write"
+            | "calendar:delete"
             | "maintenance:restart"
             | "updates:apply"
             | "updates:configure"
@@ -3832,17 +3860,22 @@ export interface Permissions {
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
+            | "mira:conversations:delete"
             | "mira:knowledge:read"
             | "mira:knowledge:write"
             | "mira:memory:read"
             | "mira:memory:write"
+            | "mira:memory:delete"
             | "mira:reports:read"
             | "mira:reports:write"
+            | "mira:reports:delete"
             | "mira:files:read"
             | "tasks:read"
             | "tasks:write"
+            | "tasks:delete"
             | "calendar:read"
             | "calendar:write"
+            | "calendar:delete"
             | "maintenance:restart"
             | "updates:apply"
             | "updates:configure"
@@ -7025,6 +7058,7 @@ export interface DashboardState {
             stale: boolean;
             target: string;
         }[];
+        restricted?: boolean | null;
         truncated: boolean;
     };
     hosts: Inventory1 | null;
@@ -7037,6 +7071,7 @@ export interface DashboardState {
             severity: string;
             state: string;
         }[];
+        restricted?: boolean | null;
         truncated: boolean;
     };
     installedHomelabContainers: {
@@ -7048,6 +7083,7 @@ export interface DashboardState {
             stale: boolean;
             version: string | null;
         }[];
+        restricted?: boolean | null;
         truncated: boolean;
     };
     jobs: {
@@ -7058,6 +7094,7 @@ export interface DashboardState {
             label: string;
             state: string;
         }[];
+        restricted?: boolean | null;
         truncated: boolean;
     };
     lastSuccessfulSnapshotCheck: {
@@ -7065,12 +7102,17 @@ export interface DashboardState {
         jobId: string;
         snapshotCreatedAt: string;
     } | null;
+    /**
+     * Required grants for fields omitted from this summary.
+     */
+    missingPermissions?: string[];
     observedAt: string;
     snapshots: {
         items: {
             captured_at: string;
             key: string;
         }[];
+        restricted?: boolean | null;
         truncated: boolean;
     };
 }

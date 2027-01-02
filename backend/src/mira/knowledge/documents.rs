@@ -223,10 +223,11 @@ pub(in crate::mira) async fn prepare(pool: &PgPool, owner: &str) -> Result<(), E
             &mut tx,
             owner,
             "system:knowledge",
-            "memory.updated",
+            "knowledge.updated",
             &id.to_string(),
         )
         .await?;
+        super::write::shared_changed(&mut tx, owner).await?;
     }
     tx.commit().await?;
     Ok(())

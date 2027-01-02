@@ -395,6 +395,7 @@ pub(super) async fn decide(
                         &mut tx,
                         owner,
                         decision.id,
+                        receipt.try_get("run_id")?,
                         &payload,
                         &hash,
                     )

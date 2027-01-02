@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::{collections::HashSet, sync::LazyLock};
 use uuid::Uuid;
+pub(crate) mod usage;
 
 static GRANTS: LazyLock<IndexMap<String, serde::de::IgnoredAny>> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
@@ -83,6 +84,7 @@ struct Account {
     version: i32,
     disabled_at: Option<String>,
     created_at: String,
+    publisher: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -95,6 +97,8 @@ struct CredentialInfo {
     expires_at: Option<String>,
     revoked_at: Option<String>,
     last_used_at: Option<String>,
+    last_action: Option<usage::Action>,
+    mira: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -172,7 +176,7 @@ pub(super) fn catalog() -> Vec<Tool> {
     ]
 }
 
-async fn list(pool: &PgPool, p: Page) -> Result<Value, Error> {
+async fn list(pool: &PgPool, owner: &str, p: Page) -> Result<Value, Error> {
     let limit = p.limit.unwrap_or(30);
     if !(1..=100).contains(&limit) {
         return Err(Error::bad("Invalid page size."));
@@ -185,11 +189,20 @@ async fn list(pool: &PgPool, p: Page) -> Result<Value, Error> {
         .bind(p.before).bind(i64::from(limit)+1).fetch_all(&mut *tx).await?;
     let has_more = rows.len() > limit as usize;
     rows.truncate(limit as usize);
+    let mut publishers = crate::ops::publishers();
+    for row in &mut rows {
+        row.publisher = publishers.remove(&row.id);
+    }
     let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
     let creds:Vec<sqlx::types::Json<CredentialInfo>>=sqlx::query_scalar(r#"SELECT to_jsonb(c)-'position' FROM (
         SELECT id,account_id AS "accountId",prefix,created_at::text AS "createdAt",expires_at::text AS "expiresAt",revoked_at::text AS "revokedAt", last_used_at::text AS "lastUsedAt",
+        last_action AS "lastAction",
+        EXISTS (SELECT FROM mira_runtime_status r WHERE r.id=1
+            AND r.heartbeat_at BETWEEN clock_timestamp()-interval '45 seconds' AND clock_timestamp()
+            AND r.integrations @> jsonb_build_array(jsonb_build_object(
+                'key','dashboard','owner',$2::text,'account',c.account_id,'credential',c.id))) AS mira,
         row_number() OVER(PARTITION BY account_id ORDER BY (revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())) DESC,id DESC) AS position
-        FROM automation_credentials WHERE account_id=ANY($1)) c WHERE position<=10 ORDER BY "accountId",id DESC"#).bind(&ids).fetch_all(&mut *tx).await?;
+        FROM automation_credentials c WHERE account_id=ANY($1)) c WHERE position<=10 ORDER BY "accountId",id DESC"#).bind(&ids).bind(owner).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     let next = if has_more { ids.last().copied() } else { None };
     Ok(json!(Accounts {
@@ -318,7 +331,7 @@ pub(super) async fn call(
         return Err(Error::forbidden("A signed-in operator is required."));
     }
     if op == "automation_list" {
-        return list(pool, serde_json::from_value(input)?).await;
+        return list(pool, owner, serde_json::from_value(input)?).await;
     }
     let owner = Uuid::parse_str(owner)
         .map_err(|_| Error::forbidden("A verified operator is required."))?;

@@ -284,7 +284,21 @@ impl ServerHandler for Homelab {
             catalog()
                 .iter()
                 .filter(|(op, _)| caller.allows(op))
-                .map(|(_, tool)| tool.clone())
+                .map(|(op, tool)| {
+                    let mut tool = tool.clone();
+                    if let Caller::Automation(machine) = &caller
+                        && let Some(actions) = machine.actions(op)
+                    {
+                        Arc::make_mut(&mut tool.input_schema)
+                            .get_mut("properties")
+                            .expect("lifecycle input properties")["action"] =
+                            json!({"type": "string", "enum": actions});
+                        tool.description = Some(
+                            "Apply a permitted action to the selected version.".into(),
+                        );
+                    }
+                    tool
+                })
                 .collect(),
         ))
     }
@@ -306,7 +320,24 @@ impl ServerHandler for Homelab {
         // text copy MCP adds for clients that read only `content`.
         let browser = matches!(caller, Caller::Browser(_));
         let input = Value::Object(r.arguments.unwrap_or_default());
-        let (value, failed) = match self.0.call(caller, op, input).await {
+        let usage = match &caller {
+            Caller::Automation(machine) => {
+                Some((machine.clone(), caller.allows_input(op, &input)))
+            }
+            _ => None,
+        };
+        let result = self.0.call(caller, op, input).await;
+        if let Some((machine, granted)) = usage {
+            crate::automation::usage::record(
+                &self.0.pool,
+                &machine,
+                op,
+                granted,
+                &result,
+            )
+            .await;
+        }
+        let (value, failed) = match result {
             Ok(value) => {
                 let mut envelope = json!({});
                 envelope["result"] = value;

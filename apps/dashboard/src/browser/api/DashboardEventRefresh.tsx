@@ -44,7 +44,7 @@ const miraViews: Readonly<Partial<Record<string, Stream>>> = {
     reports: "report",
     report: "report",
     memory: "memory",
-    knowledge: "memory",
+    knowledge: "knowledge",
     agents: "agent",
     files: "file",
     "chat-files": "file",
@@ -92,6 +92,8 @@ export function DashboardEventRefresh() {
             )
         );
         if (changed.has("maintenance")) changed.add("calendar");
+        // The operator's library can also display personal memories.
+        if (changed.has("memory")) changed.add("knowledge");
         // The automation list also displays each definition's current switch state.
         if (changed.has("presets") || changed.has("control")) changed.add("automation");
         // Deleting an agent also changes channel membership, leadership and

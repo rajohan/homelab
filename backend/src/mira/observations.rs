@@ -5,7 +5,7 @@ use sqlx::Row;
 
 pub(super) const OPS: &[Operation] = &[Operation::new::<Empty>(
     "mira_dashboard_state",
-    "Read recorded incidents, recent jobs, per-host restarts, installed Homelab container versions and backup tasks with timestamps and stale flags. The pbs-verification task covers the scheduled PBS job. lastSuccessfulSnapshotCheck covers one dashboard-requested copy. Neither proves a restore.",
+    "Read stored health and freshness. API clients need each area's read permission for named observations. A restricted section is unknown, not healthy. The pbs-verification task covers the scheduled PBS job. lastSuccessfulSnapshotCheck covers one dashboard-requested copy. Neither proves a restore.",
     "mira:observations:read",
 )];
 const HOST_FIELDS: &[&str] = &["name", "kind", "node", "state"];
@@ -55,6 +55,29 @@ fn backups_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 struct Limited<T> {
     items: Vec<T>,
     truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restricted: Option<bool>,
+}
+
+// A run's internal observation tool has its own bounded projection. An API
+// client's summary permission alone never opens named records from other areas.
+fn named(grant: &str) -> bool {
+    !crate::is_machine() || crate::has_grant(grant)
+}
+
+async fn visible<T>(
+    allowed: bool,
+    query: impl Future<Output = Result<Limited<T>, Error>>,
+) -> Result<Limited<T>, Error> {
+    if allowed {
+        query.await
+    } else {
+        Ok(Limited {
+            items: Vec::new(),
+            truncated: false,
+            restricted: Some(true),
+        })
+    }
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -128,6 +151,9 @@ struct SnapshotCheck {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DashboardState {
     observed_at: String,
+    /// Required grants for fields omitted from this summary.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    missing_permissions: Vec<&'static str>,
     incidents: Limited<Incident>,
     jobs: Limited<Job>,
     snapshots: Limited<Snapshot>,
@@ -216,7 +242,11 @@ async fn restart_checks(pool: &PgPool) -> Result<Limited<RestartCheck>, Error> {
             services_truncated: cut,
         });
     }
-    Ok(Limited { items, truncated })
+    Ok(Limited {
+        items,
+        truncated,
+        restricted: None,
+    })
 }
 async fn snapshot_check(pool: &PgPool) -> Result<Option<SnapshotCheck>, Error> {
     let row = sqlx::query(
@@ -237,34 +267,79 @@ async fn snapshot_check(pool: &PgPool) -> Result<Option<SnapshotCheck>, Error> {
 
 pub(super) async fn read(pool: &PgPool, input: Value) -> Result<Value, Error> {
     let _: Empty = serde_json::from_value(input)?;
+    let hosts = named("infrastructure:read");
+    let backups = named("backups:read");
+    let jobs = named("jobs:read");
+    let updates = named("updates:read");
+    let alerts = named("alerts:read");
+    let missing_permissions = [
+        (hosts, "infrastructure:read"),
+        (backups, "backups:read"),
+        (jobs, "jobs:read"),
+        (updates, "updates:read"),
+        (alerts, "alerts:read"),
+    ]
+    .into_iter()
+    .filter_map(|(ok, name)| (!ok).then_some(name))
+    .collect();
     let (hosts, backups, check, restarts, containers, incidents, jobs, snapshots) = tokio::try_join!(
-        inventory(pool, "infrastructure.inventory", "hosts", HOST_FIELDS),
-        inventory(pool, "backups", "backups", BACKUP_FIELDS),
-        snapshot_check(pool),
-        restart_checks(pool),
-        rows(pool, include_str!("observation_containers.sql"), 100),
-        rows(
+        inventory(
             pool,
-            concat!(
-                "SELECT to_jsonb(i) FROM (SELECT name,host,service,severity,state,observed_at FROM operational_incidents WHERE state='active' ORDER BY ",
-                include_str!("../ops/incident_priority.sql"),
-                " DESC,id DESC LIMIT $1) i"
-            ),
-            30
+            "infrastructure.inventory",
+            "hosts",
+            if hosts { HOST_FIELDS } else { &["state"] }
         ),
-        rows(
+        inventory(
             pool,
-            "SELECT to_jsonb(j) FROM (SELECT id,label,state,created_at,finished_at FROM job_runs ORDER BY id DESC LIMIT $1) j",
-            30
+            "backups",
+            "backups",
+            if backups { BACKUP_FIELDS } else { &["state"] }
         ),
-        rows(
-            pool,
-            "SELECT to_jsonb(s) FROM (SELECT key,captured_at FROM operation_snapshots ORDER BY key LIMIT $1) s",
-            50
+        async {
+            if backups && jobs {
+                snapshot_check(pool).await
+            } else {
+                Ok(None)
+            }
+        },
+        visible(updates, restart_checks(pool)),
+        visible(
+            updates,
+            rows(pool, include_str!("observation_containers.sql"), 100)
+        ),
+        visible(
+            alerts,
+            rows(
+                pool,
+                concat!(
+                    "SELECT to_jsonb(i) FROM (SELECT name,host,service,severity,state,observed_at FROM operational_incidents WHERE state='active' ORDER BY ",
+                    include_str!("../ops/incident_priority.sql"),
+                    " DESC,id DESC LIMIT $1) i"
+                ),
+                30
+            )
+        ),
+        visible(
+            jobs,
+            rows(
+                pool,
+                "SELECT to_jsonb(j) FROM (SELECT id,label,state,created_at,finished_at FROM job_runs ORDER BY id DESC LIMIT $1) j",
+                30
+            )
+        ),
+        // Snapshot keys can contain IDs from unrelated operations.
+        visible(
+            !crate::is_machine(),
+            rows(
+                pool,
+                "SELECT to_jsonb(s) FROM (SELECT key,captured_at FROM operation_snapshots ORDER BY key LIMIT $1) s",
+                50
+            )
         )
     )?;
     Ok(json!(DashboardState {
         observed_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+        missing_permissions,
         incidents,
         jobs,
         snapshots,
@@ -286,6 +361,7 @@ async fn rows<T: serde::de::DeserializeOwned + Unpin + Send + 'static>(
         .await?;
     let limit = limit as usize;
     Ok(Limited {
+        restricted: None,
         truncated: records.len() > limit,
         items: records.into_iter().take(limit).map(|row| row.0).collect(),
     })
