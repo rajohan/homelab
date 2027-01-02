@@ -9,12 +9,18 @@ import {
     Timestamp,
 } from "@homelab/ui";
 import { Check, CircleX } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import type { CallCardState } from "./call/callReply";
-import { DashboardActionDetails } from "./DashboardActionDetails";
+
+// Only dashboard proposals need the schedule and deployment field formatters.
+// Suspend the entire review until the operator can see the decision's target.
+const DashboardActionDetails = lazy(async () => {
+    const module = await import("./DashboardActionDetails");
+    return { default: module.DashboardActionDetails };
+});
 
 const labels: Record<string, string> = {
     inboxId: "Mailbox",

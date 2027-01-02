@@ -1184,6 +1184,14 @@ export type DashboardActionResult =
       }
     | {
           id: string;
+          status: "record_saved";
+      }
+    | {
+          id: string;
+          status: "run_requested";
+      }
+    | {
+          id: string;
           status: "deployment_requested";
       }
     | {

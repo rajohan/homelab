@@ -41,7 +41,7 @@ pub(super) async fn describe(
                 json!({"host":item["host"]["label"],"label":item["label"]});
             evidence["impact"] = item["impact"].clone();
         }
-        _ => {}
+        _ => super::team::describe(pool, run, control.name, evidence).await?,
     }
     Ok(())
 }

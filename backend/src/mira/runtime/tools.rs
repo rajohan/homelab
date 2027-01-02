@@ -150,6 +150,7 @@ fn policy(op: &str) -> Policy {
         };
     }
     match op {
+        _ if crate::mira::operator::read_grant(op).is_some() => Policy::Read,
         crate::mira::operator::ACTIONS => Policy::Read,
         crate::mira::operator::REQUEST => Policy::Transaction,
         "mira_computer_observe" => Policy::ScreenObservation,

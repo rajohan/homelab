@@ -143,7 +143,29 @@ async fn pause(tx: &mut Tx<'_>, owner: &str, key: &str) -> Result<(), Error> {
     sqlx::query("UPDATE mira_event_deliveries d SET state='skipped' FROM mira_automations a WHERE d.automation_id=a.id AND a.owner=$1 AND d.state='pending' AND ($2::text IS NULL OR a.id::text=$2) AND ($3::text IS NULL OR a.schedule->>'event'=$3)").bind(owner).bind(automation).bind(event).execute(&mut **tx).await?;
     Ok(())
 }
-async fn set(pool: &PgPool, owner: &str, q: Change) -> Result<Value, Error> {
+pub(in crate::mira) fn schedule_key(key: &str) -> Result<Uuid, Error> {
+    key.strip_prefix("automation:")
+        .and_then(|s| Uuid::parse_str(s).ok().filter(|id| id.to_string() == s))
+        .ok_or_else(|| Error::bad("Choose a schedule from mira_controls_list."))
+}
+
+/// A switch and its automation have separate revisions. Check both inside
+/// the ordinary scheduler lock, so an edit cannot change what resumes.
+pub(in crate::mira) async fn reviewed_schedule(
+    pool: &PgPool,
+    owner: &str,
+    input: Value,
+    version: i32,
+) -> Result<Value, Error> {
+    set(pool, owner, serde_json::from_value(input)?, Some(version)).await
+}
+
+async fn set(
+    pool: &PgPool,
+    owner: &str,
+    q: Change,
+    reviewed: Option<i32>,
+) -> Result<Value, Error> {
     if q.version < 1
         || q.enabled && (q.reason.is_some() || q.until.is_some())
         || !q.enabled
@@ -157,6 +179,14 @@ async fn set(pool: &PgPool, owner: &str, q: Change) -> Result<Value, Error> {
     }
     let mut tx = pool.begin().await?;
     super::controls(&mut tx, owner).await?;
+    if let Some(version) = reviewed {
+        let id = schedule_key(&q.key)?;
+        if q.inbox_id.is_some() || !sqlx::query_scalar::<_,bool>(
+            "SELECT EXISTS(SELECT FROM mira_automations WHERE owner=$1 AND id=$2 AND version=$3 AND deleted_at IS NULL)")
+            .bind(owner).bind(id).bind(version).fetch_one(&mut *tx).await? {
+            return Err(Error::conflict("The schedule changed before approval."));
+        }
+    }
     change(&mut tx, owner, q).await?;
     tx.commit().await?;
     Ok(Value::Null)
@@ -197,11 +227,8 @@ async fn change(tx: &mut Tx<'_>, owner: &str, q: Change) -> Result<(), Error> {
     if q.until.is_some_and(|time| time <= now) {
         return Err(Error::bad("Choose a future resume time."));
     }
-    if let Some(id) = q.key.strip_prefix("automation:") {
-        let id = Uuid::parse_str(id)
-            .ok()
-            .filter(|parsed| parsed.to_string() == id)
-            .ok_or_else(|| Error::bad("Unknown control."))?;
+    if q.key.starts_with("automation:") {
+        let id = schedule_key(&q.key)?;
         if !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_automations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL)").bind(owner).bind(id).fetch_one(&mut **tx).await?{return Err(Error::missing("Automation not found."))}
     } else if !known()?.contains(&q.key) {
         return Err(Error::bad("Unknown control."));
@@ -309,7 +336,7 @@ pub(in crate::mira) async fn call(
         let _: Empty = serde_json::from_value(input)?;
         list(pool, owner).await
     } else {
-        set(pool, owner, serde_json::from_value(input)?).await
+        set(pool, owner, serde_json::from_value(input)?, None).await
     }
 }
 pub(in crate::mira) mod main_binding;
