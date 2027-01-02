@@ -123,6 +123,9 @@ impl RunPrincipal {
     pub(crate) fn chat(&self) -> Uuid {
         self.chat
     }
+    pub(super) fn reads_other_titles(&self) -> bool {
+        self.has_grant("mira:conversations:read") && self.allows("mira_history_search")
+    }
     pub(crate) fn lease(&self) -> Uuid {
         self.lease
     }
@@ -380,9 +383,9 @@ impl RunPrincipal {
         (self.manual && self.allows("ops_jobs_detail"))
             .then_some((account.id, account.credential))
     }
-    pub(super) fn backup_origin(&self) -> Option<(Uuid, Uuid, String)> {
+    pub(super) fn origin(&self, operation: &str) -> Option<(Uuid, Uuid, String)> {
         let account = self.dashboard.as_ref()?;
-        self.allows(super::operations::backup::BACKUP)
+        self.allows(operation)
             .then(|| (account.id, account.credential, account.subject.clone()))
     }
     pub(super) fn endpoint(&self) -> Result<&homelab_mcp_client::Dashboard, Error> {
@@ -667,6 +670,31 @@ fn can_propose_restart(m: &Machine) -> bool {
     m.has_grant("updates:read")
         && m.has_grant("maintenance:restart")
         && m.has_grant("jobs:run")
+}
+
+/// Confirmation authorizes the exact proposal, never a replacement connection.
+pub(super) async fn check_proposal(
+    db: &mut sqlx::PgConnection,
+    run: Uuid,
+    (account, credential, subject): (Uuid, Uuid, String),
+    operation: &str,
+) -> Result<(), Error> {
+    if still_authorized(db, run).await?
+        && let Some(machine) = crate::access::locked(db, account, credential).await?
+        && machine.subject == subject
+        && match operation {
+            super::operations::backup::BACKUP => {
+                super::operations::backup::permitted(&machine)
+            }
+            super::operations::PROPOSE => can_propose_restart(&machine),
+            _ => false,
+        }
+    {
+        return Ok(());
+    }
+    Err(Error::forbidden(
+        "The original run or dashboard access no longer permits this proposal.",
+    ))
 }
 
 fn passes_delegation(operation: &str, working: bool, coding: bool, reacts: bool) -> bool {

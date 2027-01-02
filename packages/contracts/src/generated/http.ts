@@ -1936,6 +1936,8 @@ export interface Event1 {
         | "reply"
         | "attention"
         | "memory"
+        | "knowledge"
+        | "shared_knowledge"
         | "agent"
         | "report"
         | "file"
@@ -1981,6 +1983,8 @@ export interface Definitions {
             | "reply"
             | "attention"
             | "memory"
+            | "knowledge"
+            | "shared_knowledge"
             | "agent"
             | "report"
             | "file"
@@ -2026,6 +2030,8 @@ export interface Poll {
         | "reply"
         | "attention"
         | "memory"
+        | "knowledge"
+        | "shared_knowledge"
         | "agent"
         | "report"
         | "file"
@@ -2068,6 +2074,8 @@ export interface PollResult {
             | "reply"
             | "attention"
             | "memory"
+            | "knowledge"
+            | "shared_knowledge"
             | "agent"
             | "report"
             | "file"
@@ -2109,6 +2117,7 @@ export interface TransportEventPositionsOutput {
     inbox?: string;
     infrastructure?: string;
     jobs?: string;
+    knowledge?: string;
     mail?: string;
     maintenance?: string;
     memory?: string;
@@ -2119,6 +2128,7 @@ export interface TransportEventPositionsOutput {
     report?: string;
     run?: string;
     schedules?: string;
+    shared_knowledge?: string;
     task?: string;
     updates?: string;
     worker?: string;
@@ -2151,6 +2161,8 @@ export interface Subscribe {
         | "reply"
         | "attention"
         | "memory"
+        | "knowledge"
+        | "shared_knowledge"
         | "agent"
         | "report"
         | "file"
@@ -2630,6 +2642,8 @@ export const httpOperations = {
             "reply",
             "attention",
             "memory",
+            "knowledge",
+            "shared_knowledge",
             "agent",
             "report",
             "file",

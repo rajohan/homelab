@@ -1,4 +1,4 @@
-import { type Capability, capabilityDetails } from "@homelab/contracts/operations";
+import { type Capability, capabilityDetails } from "@homelab/contracts/permissions";
 import { Badge, Button, EmptyState, Fieldset, SearchInput, Switch } from "@homelab/ui";
 import { ChevronRight, ListChecks, ListX, SearchX, ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";

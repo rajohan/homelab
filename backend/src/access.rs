@@ -33,6 +33,35 @@ impl Machine {
     pub fn has_grant(&self, grant: &str) -> bool {
         self.capabilities.iter().any(|value| value == grant)
     }
+
+    /// The two versioned lifecycle tools combine reversible edits and deletion.
+    /// Compute the choices once for both discovery and invocation.
+    pub(crate) fn actions(&self, operation: &str) -> Option<&'static [&'static str]> {
+        let delete = match operation {
+            "mira_conversations_change" => "mira:conversations:delete",
+            "mira_reports_change" => "mira:reports:delete",
+            _ => return None,
+        };
+        let edit = crate::mira::grant(operation).is_some_and(|g| self.has_grant(g));
+        Some(match (edit, self.has_grant(delete)) {
+            (true, true) => &["archive", "restore", "delete"],
+            (true, false) => &["archive", "restore"],
+            (false, true) => &["delete"],
+            (false, false) => &[],
+        })
+    }
+
+    pub(crate) fn allows_input(
+        &self,
+        operation: &str,
+        input: &serde_json::Value,
+    ) -> bool {
+        self.actions(operation).is_none_or(|allowed| {
+            input["action"]
+                .as_str()
+                .is_some_and(|action| allowed.contains(&action))
+        })
+    }
     /// Check one MCP operation against the grants in this request's live account snapshot.
     pub fn allows(&self, operation: &str) -> bool {
         if crate::ops::human_control(operation) {
@@ -55,10 +84,22 @@ impl Machine {
                     .iter()
                     .any(|g| self.has_grant(g)))
                 && (operation != "ops_notifications_restartBatch"
-                    || self.has_grant("updates:read"));
+                    || self.has_grant("updates:read"))
+                && (operation != "ops_updates_prepare"
+                    || self.has_grant("updates:refresh")
+                    || self.has_grant("updates:apply"))
+                && (!matches!(
+                    operation,
+                    "ops_updates_check"
+                        | "ops_updates_request"
+                        | "ops_updates_batchRequest"
+                ) || self.has_grant("jobs:run"));
         }
         if !self.personal_owner {
             return false;
+        }
+        if let Some(actions) = self.actions(operation) {
+            return !actions.is_empty();
         }
         if let Some(grant) = crate::mira::grant(operation) {
             return self.has_grant(grant);
@@ -67,11 +108,11 @@ impl Machine {
             "tasks.list" | "tasks.read" | "tasks.references" | "tasks.progress" => {
                 "tasks:read"
             }
-            "tasks.create" | "tasks.update" | "tasks.delete" | "tasks.addProgress" => {
-                "tasks:write"
-            }
+            "tasks.delete" => "tasks:delete",
+            "tasks.create" | "tasks.update" | "tasks.addProgress" => "tasks:write",
             "calendar.get" | "calendar.list" => "calendar:read",
-            "calendar.create" | "calendar.update" | "calendar.delete" => "calendar:write",
+            "calendar.create" | "calendar.update" => "calendar:write",
+            "calendar.delete" => "calendar:delete",
             _ => return false,
         };
         self.has_grant(grant)
@@ -134,6 +175,18 @@ pub async fn authenticate(
     .map_err(unavailable)?;
     tx.commit().await.map_err(unavailable)?;
     Ok(machine)
+}
+
+/// Keep revocation and permission edits ordered with a confirmed queue submission.
+pub(crate) async fn locked(
+    db: &mut sqlx::PgConnection,
+    account: Uuid,
+    credential: Uuid,
+) -> Result<Option<Machine>, sqlx::Error> {
+    sqlx::query("SELECT 1 FROM automation_accounts a JOIN automation_credentials c ON c.account_id=a.id
+        WHERE a.id=$1 AND c.id=$2 FOR SHARE OF a,c")
+        .bind(account).bind(credential).execute(&mut *db).await?;
+    current(db, account, credential).await
 }
 
 /// Recheck a previously authorized subscription against the exact credential and live grants.

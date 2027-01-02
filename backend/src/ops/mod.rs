@@ -60,6 +60,7 @@ pub(crate) mod schedules;
 mod security;
 mod snapshots;
 mod updates;
+pub(crate) use updates::publishers;
 pub(crate) use updates::signals::update_signals;
 mod views;
 mod worker;
@@ -592,7 +593,13 @@ pub(crate) fn human_control(op: &str) -> bool {
                 | "ops_workspace_views"
                 | "ops_workspace_saveViews"
         )
-        || matches!(op, "ops_notifications_phone" | "ops_notifications_setPhone")
+        || matches!(
+            op,
+            "ops_notifications_phone"
+                | "ops_notifications_setPhone"
+                | "ops_notifications_acknowledge"
+                | "ops_notifications_acknowledgeBatch"
+        )
         || op == "ops_backups_request"
         || matches!(op, "ops_security_control" | "ops_security_observe")
         || restart_control(op)

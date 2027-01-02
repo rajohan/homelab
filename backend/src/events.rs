@@ -136,6 +136,18 @@ const STREAMS: &[(&str, &str, Scope, &str)] = &[
         "Changes to your saved memories.",
     ),
     (
+        "knowledge",
+        "mira_knowledge_library",
+        Scope::Operator,
+        "Changes to your knowledge library, including private pages.",
+    ),
+    (
+        "shared_knowledge",
+        "mira_knowledge_list",
+        Scope::Operator,
+        "Refresh shared knowledge after a page changes or is withdrawn.",
+    ),
+    (
         "agent",
         "mira_agents_list",
         Scope::Operator,

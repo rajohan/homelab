@@ -260,6 +260,11 @@ impl Caller {
             Self::Browser(_) => format!("human:{}", self.owner()),
         }
     }
+
+    fn allows_input(&self, operation: &str, input: &Value) -> bool {
+        self.allows(operation)
+            && !matches!(self, Self::Automation(machine) if !machine.allows_input(operation, input))
+    }
 }
 
 tokio::task_local! { static CALLER: Caller; }
@@ -329,7 +334,7 @@ impl App {
             }
             principal => principal,
         };
-        if !caller.allows(op) {
+        if !caller.allows_input(op, &input) {
             return Err(Error::forbidden(
                 "This caller does not have permission for the action.",
             ));

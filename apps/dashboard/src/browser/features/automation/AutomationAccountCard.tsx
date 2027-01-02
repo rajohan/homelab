@@ -1,9 +1,8 @@
-import {
-    type AutomationAccount,
-    type AutomationCredential,
-    type Capability,
-    capabilityDetails,
+import type {
+    AutomationAccount,
+    AutomationCredential,
 } from "@homelab/contracts/operations";
+import { type Capability, capabilityDetails } from "@homelab/contracts/permissions";
 import {
     Badge,
     Button,
@@ -11,8 +10,10 @@ import {
     FeedDisclosure,
     IconButton,
     Notice,
+    OpenArrow,
     Timestamp,
 } from "@homelab/ui";
+import { Link } from "@tanstack/react-router";
 import {
     ChevronRight,
     Fingerprint,
@@ -23,6 +24,15 @@ import {
     Unplug,
     UserRoundX,
 } from "lucide-react";
+
+import { useDetailLink } from "../../layout/detailLink";
+
+const outcomes = {
+    completed: "Completed",
+    failed: "Failed",
+    missingPermission: "Not granted",
+    restricted: "Restricted",
+} as const;
 
 export type AutomationAction =
     | { kind: "rotate"; account: AutomationAccount }
@@ -58,6 +68,7 @@ export function AutomationAccountCard({
     readonly expanded: boolean;
     readonly onToggle: () => void;
 }) {
+    const detailLink = useDetailLink();
     const enabled = !account.disabledAt;
     const allowed = enabled && !stale;
     const expired = (token: AutomationCredential) =>
@@ -109,6 +120,10 @@ export function AutomationAccountCard({
                             {active.length === 1 ? "valid token" : "valid tokens"}
                         </span>
                     )}
+                    {account.publisher && <span>Inventory · {account.publisher}</span>}
+                    {!stale && active.some((token) => token.mira) && (
+                        <span>Mira · Dashboard</span>
+                    )}
                 </span>
             }
         >
@@ -144,7 +159,7 @@ export function AutomationAccountCard({
                     {collapsible ? (
                         <details className="group/access overflow-clip rounded-lg border border-white/10 bg-surface-card">
                             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-primary-200 transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
-                                All {grants.length} permissions
+                                {grants.length} permissions
                                 <ChevronRight
                                     aria-hidden="true"
                                     size={16}
@@ -188,6 +203,7 @@ export function AutomationAccountCard({
                     ) : (
                         <ul className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-2">
                             {credentials.map((token) => {
+                                const action = token.lastAction;
                                 const ended = expired(token);
                                 const canRevoke = allowed && !token.revokedAt;
                                 let validity = <Badge tone="positive">Valid</Badge>;
@@ -200,10 +216,19 @@ export function AutomationAccountCard({
                                 return (
                                     <li
                                         key={token.id}
-                                        className="min-w-0 space-y-2 rounded-lg bg-surface-card p-3 text-xs wrap-anywhere"
+                                        className="flex min-w-0 flex-col gap-2 rounded-lg bg-surface-card p-3 text-xs wrap-anywhere"
                                     >
                                         <div className="flex min-h-11 items-center justify-between gap-2">
-                                            {validity}
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                {validity}
+                                                {token.mira &&
+                                                    enabled &&
+                                                    !ended &&
+                                                    !token.revokedAt &&
+                                                    !stale && (
+                                                        <Badge tone="info">Mira</Badge>
+                                                    )}
+                                            </div>
                                             {canRevoke && (
                                                 <IconButton
                                                     icon={Unplug}
@@ -232,7 +257,7 @@ export function AutomationAccountCard({
                                             <dd>
                                                 <Timestamp value={token.createdAt} />
                                             </dd>
-                                            <dt>Last used</dt>
+                                            <dt>Authenticated</dt>
                                             <dd>
                                                 {token.lastUsedAt ? (
                                                     <Timestamp value={token.lastUsedAt} />
@@ -259,6 +284,48 @@ export function AutomationAccountCard({
                                                 </>
                                             )}
                                         </dl>
+                                        <div className="mt-auto space-y-1 border-t border-white/10 pt-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-primary-400">
+                                                Last tool call
+                                                {action && (
+                                                    <Badge
+                                                        tone={
+                                                            action.result === "completed"
+                                                                ? "positive"
+                                                                : "warning"
+                                                        }
+                                                    >
+                                                        {outcomes[action.result]}
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            {action ? (
+                                                <>
+                                                    <code className="block">
+                                                        {action.operation}
+                                                    </code>
+                                                    <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 text-primary-300">
+                                                        <Timestamp value={action.at} />
+                                                        {action.job && (
+                                                            <Link
+                                                                {...detailLink({
+                                                                    kind: "job",
+                                                                    id: action.job,
+                                                                })}
+                                                                className="record-link ml-auto inline-block py-1"
+                                                            >
+                                                                View job
+                                                                <OpenArrow />
+                                                            </Link>
+                                                        )}
+                                                    </div>
+                                                </>
+                                            ) : (
+                                                <span className="block text-primary-300">
+                                                    None recorded
+                                                </span>
+                                            )}
+                                        </div>
                                     </li>
                                 );
                             })}

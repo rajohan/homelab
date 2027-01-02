@@ -504,6 +504,12 @@ remains safe to repeat.
 
 ## Dashboard observations
 
+For an API account, `mira:observations:read` includes anonymous host and backup
+health and freshness. Named records require the corresponding infrastructure,
+backup, job, alert or update read permission. The latest snapshot check requires
+both job and backup access. Snapshot keys stay internal. Treat `restricted` sections
+and fields listed under `missingPermissions` as unknown.
+
 `mira_dashboard_state` returns `items` and `truncated` for active incidents
 (30), recent jobs (30), snapshot timestamps (50), restart checks (100)
 and installed Homelab containers (100). A truncated result describes

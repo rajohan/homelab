@@ -2,7 +2,7 @@ import * as v from "valibot";
 
 import type { ToolContracts } from "./generated/tools";
 
-export { capabilityDetails, type Capability } from "./permissions";
+export type { Capability } from "./permissions";
 export {
     describeDuration,
     describeSchedule,

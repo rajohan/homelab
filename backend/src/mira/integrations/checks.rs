@@ -90,7 +90,7 @@ impl Target {
         Ok(if missing.is_empty() {
             self.result(
                 Passed,
-                "Mira can read hosts, jobs, incidents, backups and updates.",
+                "Read permissions checked for hosts, jobs, incidents, backups and updates.",
             )
         } else {
             self.result(

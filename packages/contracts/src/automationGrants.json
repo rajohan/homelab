@@ -22,7 +22,7 @@
     "mira:observations:read": {
         "group": "Mira",
         "label": "Read dashboard observations",
-        "description": "Read recorded host health, installed software and backup observations."
+        "description": "Read stored host and backup status. Names, jobs, incidents and installed software require the corresponding read permissions."
     },
     "mira:skills:read": {
         "group": "Mira",
@@ -52,7 +52,12 @@
     "mira:conversations:write": {
         "group": "Mira",
         "label": "Edit conversations",
-        "description": "Create, rename, archive, restore and delete conversations. Mark messages read or unread. Only an operator can move a conversation."
+        "description": "Create, rename, archive and restore conversations and change read status."
+    },
+    "mira:conversations:delete": {
+        "group": "Mira",
+        "label": "Delete conversations",
+        "description": "Delete a conversation and its messages after its work has finished."
     },
     "mira:knowledge:read": {
         "group": "Mira",
@@ -72,7 +77,12 @@
     "mira:memory:write": {
         "group": "Mira",
         "label": "Edit memory",
-        "description": "Create, update or remove your saved memories."
+        "description": "Create, update and restore saved memories."
+    },
+    "mira:memory:delete": {
+        "group": "Mira",
+        "label": "Delete memory",
+        "description": "Move individual memories to the trash."
     },
     "mira:reports:read": {
         "group": "Mira",
@@ -82,7 +92,12 @@
     "mira:reports:write": {
         "group": "Mira",
         "label": "Edit reports",
-        "description": "Update or delete your saved reports."
+        "description": "Publish, archive and restore saved reports."
+    },
+    "mira:reports:delete": {
+        "group": "Mira",
+        "label": "Delete reports",
+        "description": "Remove the contents of a report. Its references and run history remain."
     },
     "mira:files:read": {
         "group": "Mira",
@@ -97,7 +112,12 @@
     "tasks:write": {
         "group": "Tasks",
         "label": "Edit tasks",
-        "description": "Create, update or delete your operator tasks and add progress through MCP."
+        "description": "Create and update tasks and add progress notes."
+    },
+    "tasks:delete": {
+        "group": "Tasks",
+        "label": "Delete tasks",
+        "description": "Delete a task and its progress notes."
     },
     "calendar:read": {
         "group": "Calendar",
@@ -107,7 +127,12 @@
     "calendar:write": {
         "group": "Calendar",
         "label": "Edit calendar",
-        "description": "Create, edit or delete your appointments and personal reminders through MCP."
+        "description": "Create and edit appointments and personal reminders."
+    },
+    "calendar:delete": {
+        "group": "Calendar",
+        "label": "Delete appointments",
+        "description": "Remove appointments and their reminders."
     },
     "maintenance:restart": {
         "group": "Maintenance",

@@ -438,6 +438,13 @@ per account are supported. The UI shows every live token plus recent retired met
 bounded to ten credentials per account. Tokens default to 90 days in the UI; no expiry is
 an explicit option. Auth cookies and browser origins are rejected on the machine endpoint.
 
+**Authenticated** is a successful credential check, recorded at most once a minute.
+**Last tool call** shows the latest completed or rejected MCP operation, its time,
+outcome and a job link when available. This single record excludes arguments and
+response content. Connection checks and permission discovery leave it in place.
+The Mira badge identifies a current executor connection. Publisher labels identify
+configured sources, not proof that a specific client sent a request.
+
 Machine clients use the MCP endpoint at `/mcp` with `Authorization: Bearer <token>` and no
 cookies. It serves the same operation catalog as the dashboard's own `/api/mcp`, and it is not
 an OIDC token endpoint. Reading jobs requires `jobs:read`. Running an action (`ops_jobs_run`)
@@ -449,6 +456,17 @@ Never put bearer tokens in URLs or logs.
 
 `packages/contracts/src/automationGrants.json` lists the permissions used by the Rust service
 and the grouped Settings picker. The service checks each requested operation.
+
+Deletion of tasks, calendar entries, memories, conversations and reports has a
+separate permission per area. Editing a conversation or report permits archive and
+restore. The MCP schema offers only the actions the account can use. A signed-in
+operator still needs recent verification to delete a conversation. A machine client
+uses its own deletion permission. Only operators can acknowledge notifications.
+
+Run lists, search and details require conversation read access to show titles.
+Activity text also requires activity access. Memory and Knowledge have separate
+event streams. Shared Knowledge readers receive a library refresh when a shared page
+changes or leaves the library, without page identifiers or private edits.
 
 Two permissions have different effects for an automation account and a signed-in operator.
 

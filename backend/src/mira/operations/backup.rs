@@ -67,7 +67,7 @@ pub(super) async fn propose(
     let fresh = who.refresh_for(pool, BACKUP).await?;
     let reviewed = Reviewed {
         plan: preview.plan,
-        origin: fresh.backup_origin().ok_or_else(unavailable)?,
+        origin: fresh.origin(BACKUP).ok_or_else(unavailable)?,
         permission_epoch: bound,
     };
     super::offer(
@@ -91,15 +91,6 @@ pub(in crate::mira) async fn queue(
     hash: &str,
 ) -> Result<Uuid, Error> {
     let reviewed = decode(payload, hash)?;
-    let (account, credential, subject) = reviewed.origin;
-    if !crate::mira::authority::still_authorized(tx, run_id).await?
-        || !crate::access::current(&mut **tx, account, credential)
-            .await?
-            .is_some_and(|m| m.subject == subject && permitted(&m))
-    {
-        return Err(Error::forbidden(
-            "The dashboard no longer permits this backup proposal.",
-        ));
-    }
+    crate::mira::authority::check_proposal(tx, run_id, reviewed.origin, BACKUP).await?;
     crate::ops::queue_reviewed_backup(tx, owner, request, &reviewed.plan).await
 }

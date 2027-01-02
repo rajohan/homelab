@@ -44,7 +44,7 @@ pub(super) const OPS: &[Operation] = &[
     Operation::new::<Versioned>(
         "mira_memory_delete",
         "Delete a particular version of a saved memory.",
-        WRITE,
+        "mira:memory:delete",
     ),
     Operation::new::<Versioned>(
         "mira_memory_restore",

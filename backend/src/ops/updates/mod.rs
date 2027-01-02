@@ -25,6 +25,15 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+/// The configured API account names a source. A recent call is separate evidence.
+pub(crate) fn publishers() -> std::collections::HashMap<Uuid, String> {
+    config::load()
+        .into_iter()
+        .flat_map(|c| c.sources)
+        .filter_map(|s| s.publisher.map(|account| (account, s.label)))
+        .collect()
+}
+
 /// Check that the source still belongs to this publisher before using its measured capture.
 async fn publisher_observation(
     pool: &PgPool,

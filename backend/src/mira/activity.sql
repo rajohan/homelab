@@ -15,7 +15,9 @@
     SELECT r.id,r.conversation_id,r.state,r.started_at,r.finished_at
     FROM chats c JOIN mira_runs r ON r.conversation_id=c.id AND r.owner=$1
 ), events AS NOT MATERIALIZED (
-    SELECT t.id,t.run_id,'tool' AS kind,t.tool,t.state,ARRAY[t.message] AS messages,t.created_at,
+    -- A workspace refusal names other conversations in the operator's note.
+    SELECT t.id,t.run_id,'tool' AS kind,t.tool,t.state,
+        ARRAY[CASE WHEN $5 OR t.tool <> 'mira_code_workspace_open' THEN t.message END] AS messages,t.created_at,
         t.finished_at,t.file_path,t.command,t.maintenance_receipt,t.job_status
     FROM scope r JOIN receipts t ON t.run_id=r.id
     UNION ALL
