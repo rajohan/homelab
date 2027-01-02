@@ -82,6 +82,16 @@ async fn lock(db: &mut PgConnection, owner: &str) -> Result<(), Error> {
     Ok(())
 }
 
+pub(in crate::mira) async fn locked_profile(
+    db: &mut PgConnection,
+    owner: &str,
+) -> Result<Option<Machine>, Error> {
+    lock(db, owner).await?;
+    Ok(stored(db, owner)
+        .await?
+        .and_then(|saved| saved.machine(owner)))
+}
+
 pub(in crate::mira) async fn locked(
     db: &mut PgConnection,
     owner: &str,
@@ -200,6 +210,7 @@ fn available() -> Vec<String> {
                         | "backups:propose"
                 )
         })
+        .chain(mira::operator::permissions().map(str::to_owned))
         .collect()
 }
 
@@ -233,7 +244,9 @@ async fn describe(db: &mut PgConnection, owner: &str) -> Result<DashboardProfile
                 .available
                 .iter()
                 .filter(|name| {
-                    !mira::record_delete::profile_only(name) && machine.has_grant(name)
+                    !mira::record_delete::profile_only(name)
+                        && !mira::operator::permissions().any(|key| key == name.as_str())
+                        && machine.has_grant(name)
                 })
                 .cloned()
                 .collect();
@@ -263,9 +276,7 @@ pub(in crate::mira) async fn save(
     input: Value,
 ) -> Result<Value, Error> {
     let edit: EditDashboardProfile = serde_json::from_value(input)?;
-    if edit.revision.len() != 64
-        || edit.capabilities.len() > crate::automation::GRANTS.len()
-    {
+    if edit.revision.len() != 64 {
         return Err(Error::bad("Invalid dashboard profile."));
     }
     let mut tx = pool.begin().await?;
@@ -281,6 +292,9 @@ pub(in crate::mira) async fn save(
         return Err(Error::precondition(
             "Connect the Mira executor before enabling dashboard access.",
         ));
+    }
+    if edit.capabilities.len() > existing.available.len() {
+        return Err(Error::bad("Too many dashboard permissions."));
     }
     let capabilities: Vec<_> = existing
         .available

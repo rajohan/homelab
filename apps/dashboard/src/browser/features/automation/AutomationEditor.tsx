@@ -1,4 +1,5 @@
 import { type AutomationAccount, type Capability } from "@homelab/contracts/operations";
+import { capabilityDetails } from "@homelab/contracts/permissions";
 import { Badge, FormField, Input, Notice } from "@homelab/ui";
 import { useState } from "react";
 
@@ -107,6 +108,7 @@ export function AutomationEditor({
             )}
             {!missing && (
                 <CapabilityPicker
+                    details={capabilityDetails}
                     available={available}
                     value={permissions}
                     onChange={setPermissions}

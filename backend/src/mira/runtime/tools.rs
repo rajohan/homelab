@@ -150,6 +150,8 @@ fn policy(op: &str) -> Policy {
         };
     }
     match op {
+        crate::mira::operator::ACTIONS => Policy::Read,
+        crate::mira::operator::REQUEST => Policy::Transaction,
         "mira_computer_observe" => Policy::ScreenObservation,
         "mira_computer_input" => Policy::ScreenInput,
         "mira_computer_wait" => Policy::Read,
@@ -389,7 +391,9 @@ pub(in crate::mira) async fn call(
             RETURNING (t.command_record->'withheld' = 'false'::jsonb) IS TRUE")
             .bind(rid).bind(state).bind(message).bind(claim.token).bind(detail).bind(turn).bind(follow).bind(change).fetch_optional(pool).await?;
         let Some(recorded) = saved else {
-            if policy.may_settle_error()
+            // The dashboard owner settles a control before the executor sees
+            // the outcome. Preserve its refusal or uncertain result.
+            if (policy.may_settle_error() || operation == crate::mira::operator::REQUEST)
                 && let Err(err) = result
             {
                 return Err(err);

@@ -1,5 +1,4 @@
 import type { MiraDashboardProfile } from "@homelab/contracts/mira";
-import type { Capability } from "@homelab/contracts/permissions";
 import { Badge, Notice, Switch } from "@homelab/ui";
 import { useState } from "react";
 
@@ -7,7 +6,11 @@ import { api } from "../../api/client";
 import { CapabilityPicker } from "../automation/CapabilityPicker";
 import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
-import { dashboardPermissions, knownPermission } from "./dashboardPermissions";
+import {
+    type DashboardPermission,
+    dashboardPermissions,
+    knownPermission,
+} from "./dashboardPermissions";
 
 /** Edit a snapshot so a background refresh cannot replace the operator's draft.
  * @param props - Dashboard binding when the editor opened and the dismissal callback.
@@ -23,7 +26,7 @@ export function DashboardPermissionEditor({
     const separate = profile.version > 0;
     const initial = !separate || profile.enabled;
     const [enabled, setEnabled] = useState(initial);
-    const [permissions, setPermissions] = useState<Capability[]>(() =>
+    const [permissions, setPermissions] = useState<DashboardPermission[]>(() =>
         profile.capabilities.filter(knownPermission)
     );
     const available = profile.available.filter(knownPermission);

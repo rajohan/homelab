@@ -269,6 +269,14 @@ impl RunPrincipal {
                 _ => false,
             };
         }
+        if super::operator::handles(operation) {
+            return self.direct_chat
+                && self.partner().is_none()
+                && self
+                    .dashboard
+                    .as_ref()
+                    .is_some_and(super::operator::available);
+        }
         if let Some(delete) = super::record_delete::action(operation) {
             return self.direct_chat
                 && self.partner().is_none()
@@ -503,6 +511,7 @@ impl RunPrincipal {
         // Recheck the connected account before returning linked conversation
         // names, automatic windows or infrastructure targets on schedules.
         let dashboard = super::dashboard::operation(operation)
+            || super::operator::handles(operation)
             || super::record_delete::action(operation).is_some()
             || operation == "mira_history_titles"
             || matches!(

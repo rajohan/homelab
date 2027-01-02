@@ -128,7 +128,9 @@ async fn dashboard_calls(
     let receipts: Vec<_> = page.rows.iter().map(|row| row.id).collect();
     let calls=sqlx::query_scalar::<_,sqlx::types::Json<DashboardCall>>(
         "SELECT to_jsonb(x) FROM (
-            SELECT d.receipt_id AS receipt,coalesce(a.label,'Mira access') AS account,d.operation,
+            SELECT d.receipt_id AS receipt,
+                CASE WHEN d.id=t.id AND t.tool='mira_dashboard_request' THEN 'Operator approval'
+                    ELSE coalesce(a.label,'Mira access') END AS account,d.operation,
                 CASE WHEN d.state='issued' AND d.expires_at<=clock_timestamp() THEN 'expired'
                      ELSE d.state END AS state,d.job_ids AS jobs
             FROM mira_dashboard_calls d JOIN mira_tool_receipts t ON t.id=d.receipt_id

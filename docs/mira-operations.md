@@ -218,6 +218,25 @@ from the current chat. Its delegated threads go with it. Active work and pending
 code cleanup block deletion of the affected task or conversation. A report
 keeps its references and run history.
 
+**Run other registered jobs** lets the lead in a direct chat use ordinary
+Jobs actions. Each submission needs **Run jobs** and the action's own
+permission. Preparing a release needs `updates:refresh`. Use
+`ops_jobs_run` for `homelab.prepare.<target>` with an optional `prerelease`
+in the payload. Read `ops_releases_deployment_overview` after preparation.
+**Run automatic updates** starts an existing policy. It gives no permission
+to edit the policy or skip an installation check.
+
+For an operator decision, `mira_dashboard_actions` lists the enabled controls
+and the source of their current plans. Request one name to see its input
+schema. Phone delivery includes its current setting. The direct lead uses
+`mira_dashboard_request` with the selected action and arguments. Check the
+target, version and impact in Chat. The card expires in two minutes. A fresh
+operator decision submits that exact request to the ordinary Dashboard handler.
+A change of scope, conversation or plan can invalidate it. A job ID means
+the request was queued. Check Jobs, controller status or the release history
+for the result. Existing single-service restart and PBS proposals have their
+own review cards.
+
 Set `HOMELAB_MIRA_DASHBOARD_OWNER` to the operator ID and
 `HOMELAB_MIRA_DASHBOARD_ORIGIN` to the canonical HTTPS dashboard origin on
 the executor. Choose **Set up** to grant access. To use a linked account instead
@@ -256,7 +275,7 @@ For fresh software inventory, `mira_dashboard_publish_inventory` starts the regi
 | Jobs, workers and schedules | Read jobs and their results, worker activity and capacity, and schedules. Cancel a job, pause or resume workers, or change schedule cadence and enabled state with the current version.                                           |
 | Notifications               | Read operational notifications and publish an operational notification. Acknowledgement and dismissal belong to the signed-in operator.                                                                                           |
 
-Mira returns the dashboard job ID when work is queued. Inspect the corresponding job to verify its terminal outcome. The existing task, calendar, report and integration tools retain their own authorization. Identity, machine credential administration, production deployment and automatic-update policy changes remain operator actions. Morning briefs and daily summaries, including **Run now**, can use the same granted dashboard reads and fixed host inspections as the owner's chat. Their tools permit saving the report and recommending follow-up. Other recurring automations, calendar wakeups and background assessments retain their existing scope. `mira_dashboard_state` reads stored observations. A separate profile limits named results to the areas it can read. A restricted section means the condition is unknown. Profiles without that grant can still see basic host and backup states. With no separate profile, the bounded internal summary is independent of the linked API account. A successful backup and a successful restore test are separate observations.
+Mira returns the dashboard job ID when work is queued. Inspect the corresponding job to verify its terminal outcome. The existing task, calendar, report and integration tools retain their own authorization. The operator confirms deployments, update policy changes, host configuration, host and group restarts, Edge controls and phone delivery changes in Chat or directly on the relevant page. Identity and credential management stay with the operator. Morning briefs and daily summaries, including **Run now**, can use the same granted dashboard reads and fixed host inspections as the owner's chat. Their tools permit saving the report and recommending follow-up. Other recurring automations, calendar wakeups and background assessments retain their existing scope. `mira_dashboard_state` reads stored observations. A separate profile limits named results to the areas it can read. A restricted section means the condition is unknown. Profiles without that grant can still see basic host and backup states. With no separate profile, the bounded internal summary is independent of the linked API account. A successful backup and a successful restore test are separate observations.
 
 ## PBS requests in Chat
 

@@ -53,6 +53,10 @@ fn source(tool: &str, op: &str) -> bool {
             (tool, op),
             (crate::mira::operations::PROPOSE, "ops_maintenance_plans")
                 | (
+                    crate::mira::operator::REQUEST,
+                    "ops_maintenance_plans" | "ops_releases_deployment_overview"
+                )
+                | (
                     crate::mira::operations::backup::BACKUP,
                     "ops_backups_preview"
                 )
@@ -74,7 +78,7 @@ pub(super) async fn issue(
     if !super::operation(op) || !run.allows(op) {
         return Err(denied());
     }
-    super::check_input(op, input)?;
+    super::check_input(run, op, input)?;
     let account = run.connection()?;
     let mut random = [0; 32];
     getrandom::fill(&mut random).map_err(|_| {
@@ -230,7 +234,6 @@ async fn authorize(
     if !super::operation(op) || call.try_get::<&str, _>("operation")? != op {
         return Err(denied());
     }
-    super::check_input(op, input)?;
     let receipt: Uuid = call.try_get("receipt_id")?;
     let Json(scope): Json<Scope> = call.try_get("authority")?;
     let mut tx = pool.begin().await?;
@@ -261,7 +264,8 @@ async fn authorize(
     .filter(|m| m.subject == scope.subject)
     .ok_or_else(denied)?
     .within(&scope.ceiling);
-    run.accept(machine.clone(), op)?;
+    let run = run.accept(machine.clone(), op)?;
+    super::check_input(&run, op, input)?;
     tx.commit().await?;
     Ok(machine)
 }

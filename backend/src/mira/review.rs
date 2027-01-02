@@ -168,20 +168,23 @@ impl Intent {
             .unwrap_or(false)
     }
 
-    pub(super) async fn confirm(
-        self,
+    pub(super) fn matches(&self, input: &Value) -> Result<(), Error> {
+        if turns::fingerprint(input)? != self.original {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn present(
+        &mut self,
         pool: &PgPool,
         who: &RunPrincipal,
         receipt: Uuid,
         tool: &str,
-        mut evidence: Value,
+        evidence: &mut Value,
         message: &str,
-    ) -> Result<Reviewed, Error> {
-        let Self {
-            mut reviewed,
-            original,
-            ..
-        } = self;
+    ) -> Result<(String, i64), Error> {
+        let reviewed = &mut self.reviewed;
         let version = reviewed.version;
         evidence["permissionEpoch"] = json!(reviewed.epoch);
         evidence["conversationVersion"] = json!(version);
@@ -190,7 +193,7 @@ impl Intent {
         evidence["oneUse"] = json!(true);
         // The decision hash includes a fresh receipt and expiry. Keep the
         // underlying request identity across retries with a new call ID.
-        evidence["requestHash"] = json!(original);
+        evidence["requestHash"] = json!(self.original);
         let mut tx = pool.begin().await?;
         proposals::reserve(&mut tx, who).await?;
         reviewed.lock(&mut tx, who).await?;
@@ -202,8 +205,27 @@ impl Intent {
         reviewed.expires = Some(expires);
         evidence["expires"] = json!(expires);
         evidence.sort_all_objects();
-        let hash = turns::fingerprint(&evidence)?;
-        proposals::publish(tx, who, receipt, tool, &evidence, message).await?;
+        let hash = turns::fingerprint(evidence)?;
+        proposals::publish(tx, who, receipt, tool, evidence, message).await?;
+        Ok((hash, expires))
+    }
+
+    pub(super) async fn confirm(
+        mut self,
+        pool: &PgPool,
+        who: &RunPrincipal,
+        receipt: Uuid,
+        tool: &str,
+        mut evidence: Value,
+        message: &str,
+    ) -> Result<Reviewed, Error> {
+        let (hash, expires) = self
+            .present(pool, who, receipt, tool, &mut evidence, message)
+            .await?;
+        let Self {
+            reviewed, original, ..
+        } = self;
+        let version = reviewed.version;
         // Only this waiting call can consume the decision. A new message
         // invalidates both a pending request and an unconsumed approval.
         loop {
@@ -248,11 +270,15 @@ impl Intent {
 // against the task. Dedicated approval/consent endpoints are never substituted
 // for by an ALLOW, and an automation never acquires direct-chat authority.
 pub(super) fn external(op: &str) -> bool {
+    if op == super::operator::REQUEST {
+        return true;
+    }
     if super::record_delete::action(op).is_some() {
         return true;
     }
     if super::dashboard::operation(op) {
-        return !super::dashboard::read(op) && op != "ops_updates_check";
+        return !super::dashboard::read(op)
+            && !matches!(op, "ops_updates_check" | "ops_updates_prepare");
     }
     matches!(
         op,
@@ -287,9 +313,7 @@ pub(super) async fn before(
     let intent = Intent::load(pool, who, receipt, &tool).await?;
     // Bind the review to the real request from the executor, never a rewritten
     // plan or free-form description supplied by a previous tool.
-    if turns::fingerprint(input)? != intent.original {
-        return Err(changed());
-    }
+    intent.matches(input)?;
     let mut evidence = json!({"tool":tool, "arguments":input});
     if let Some(delete) = super::record_delete::action(op) {
         let (title, impact) = delete

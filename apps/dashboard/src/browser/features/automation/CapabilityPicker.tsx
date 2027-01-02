@@ -1,4 +1,3 @@
-import { type Capability, capabilityDetails } from "@homelab/contracts/permissions";
 import { Badge, Button, EmptyState, Fieldset, SearchInput, Switch } from "@homelab/ui";
 import { ChevronRight, ListChecks, ListX, SearchX, ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";
@@ -7,16 +6,18 @@ import { useRef, useState } from "react";
  * @param props - Available permissions, the full selection and a setter for explicit changes.
  * @returns Searchable groups whose bulk actions never change a hidden permission.
  */
-export function CapabilityPicker({
+export function CapabilityPicker<Permission extends string>({
     available,
     value,
-    details = capabilityDetails,
+    details,
     onChange,
 }: {
-    readonly available: readonly Capability[];
-    readonly value: readonly Capability[];
-    readonly details?: typeof capabilityDetails;
-    readonly onChange: (value: Capability[]) => void;
+    readonly available: readonly Permission[];
+    readonly value: readonly Permission[];
+    readonly details: Readonly<
+        Record<Permission, { group: string; label: string; description: string }>
+    >;
+    readonly onChange: (value: Permission[]) => void;
 }) {
     const selection = useRef<HTMLButtonElement>(null);
     const [search, setSearch] = useState("");

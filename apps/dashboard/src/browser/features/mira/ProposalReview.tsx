@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import type { CallCardState } from "./call/callReply";
+import { DashboardActionDetails } from "./DashboardActionDetails";
 
 const labels: Record<string, string> = {
     inboxId: "Mailbox",
@@ -119,12 +120,14 @@ export function ProposalReview({
     const backup = decision?.kind === "queue_backup" ? decision : null;
     const ssh = decision?.kind === "run_ssh";
     const action = decision?.kind === "run_action";
+    const dashboard = action && proposal.tool === "mira_dashboard_request";
     const once = action || ssh;
     const github = ssh && proposal.tool === "mira_github_cli";
     const terminal = ssh && proposal.tool === "mira_homelab_terminal";
     const canApprove = once || decision?.kind === "queue_restart" || mail || backup;
     let description = "Ask for a new request in Chat.";
-    if (action)
+    if (dashboard && proposal.message) description = proposal.message;
+    else if (action)
         description = "Allow this action once? This request expires after two minutes.";
     else if (github)
         description =
@@ -167,8 +170,14 @@ export function ProposalReview({
             <section ref={setRegion} aria-label="Review proposed change">
                 <div className="space-y-4">
                     <p className="text-sm text-primary-300">{description}</p>
-                    {!backup && proposal.message && (
+                    {!backup && !dashboard && proposal.message && (
                         <p className="text-sm text-primary-400">{proposal.message}</p>
+                    )}
+                    {dashboard && (
+                        <DashboardActionDetails
+                            input={proposal.input}
+                            format={(value) => reviewCommand(value, false)}
+                        />
                     )}
                     {backup ? (
                         <>
@@ -192,6 +201,7 @@ export function ProposalReview({
                             )}
                         </>
                     ) : (
+                        !dashboard &&
                         fields.length > 0 && (
                             <dl className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
                                 {fields.map(([key, value]) => (

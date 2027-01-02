@@ -1148,6 +1148,25 @@ export type ArrayOf_Switch = {
 }[];
 export type Action = "archive" | "restore" | "delete";
 export type ArchiveSource = "manual" | "tasks";
+export type DashboardActions =
+    | {
+          actions: {
+              action: string;
+              description: string;
+              inspect: string;
+          }[];
+          [k: string]: unknown;
+      }
+    | {
+          action: string;
+          current?: unknown;
+          description: string;
+          inspect: string;
+          schema: {
+              [k: string]: unknown;
+          };
+          [k: string]: unknown;
+      };
 export type Collection =
     | {
           capturedAt: string;
@@ -1158,6 +1177,19 @@ export type Collection =
           message: string;
           source: string;
           state: "publisher_completed";
+      };
+export type DashboardActionResult =
+    | {
+          status: "saved";
+      }
+    | {
+          id: string;
+          status: "deployment_requested";
+      }
+    | {
+          channel: "job" | "controller";
+          id: string;
+          status: "queued";
       };
 /**
  * The kind of content a file holds, as the library groups it.
@@ -2691,9 +2723,17 @@ export interface ToolContracts {
         input: Empty;
         output: Unread;
     };
+    mira_dashboard_actions: {
+        input: DashboardActionQuery;
+        output: DashboardActions;
+    };
     mira_dashboard_publish_inventory: {
         input: Publish;
         output: Collection;
+    };
+    mira_dashboard_request: {
+        input: DashboardActionRequest;
+        output: DashboardActionResult;
     };
     mira_dashboard_state: {
         input: Empty;
@@ -7091,8 +7131,26 @@ export interface Unread {
      */
     working: string[];
 }
+export interface DashboardActionQuery {
+    /**
+     * Omit to list permitted actions. Supply one exact name to get its input schema.
+     */
+    action?: string | null;
+}
 export interface Publish {
     source: string;
+}
+export interface DashboardActionRequest {
+    /**
+     * Exact action returned by mira_dashboard_actions.
+     */
+    action: string;
+    /**
+     * Arguments for that action. Use the current revision from its read tool.
+     */
+    arguments: {
+        [k: string]: unknown;
+    };
 }
 export interface DashboardState {
     backups: Inventory | null;

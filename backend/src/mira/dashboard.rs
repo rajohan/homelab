@@ -34,20 +34,46 @@ pub(super) fn allows(machine: &Machine, op: &str, manual: bool) -> bool {
             | "ops_updates_check"
             | "ops_updates_request"
             | "ops_updates_batchRequest" => true,
-            "ops_jobs_run" => [
-                "infrastructure:refresh",
-                "alerts:refresh",
-                "backups:refresh",
-                "operations:maintain",
-            ]
-            .iter()
-            .any(|g| machine.has_grant(g)),
+            "ops_updates_prepare" => {
+                machine.is_mira_profile() && machine.has_grant("mira:jobs:submit")
+            }
+            "ops_jobs_run" => {
+                [
+                    "infrastructure:refresh",
+                    "alerts:refresh",
+                    "backups:refresh",
+                    "operations:maintain",
+                ]
+                .iter()
+                .any(|g| machine.has_grant(g))
+                    || (machine.is_mira_profile()
+                        && machine.has_grant("mira:jobs:submit"))
+            }
             _ => false,
         }
 }
 
-/// The generic job endpoint supports more than the manual chat's fixed refresh and retention operations.
-pub(crate) fn check_input(op: &str, input: &Value) -> Result<(), Error> {
+/// Ordinary jobs still check their live definition, action grant and payload
+/// at admission. Only the direct lead can use the expanded set.
+pub(crate) fn check_input(
+    run: &super::authority::RunPrincipal,
+    op: &str,
+    input: &Value,
+) -> Result<(), Error> {
+    if matches!(op, "ops_jobs_run" | "ops_updates_prepare")
+        && run.direct_chat()
+        && run.partner().is_none()
+        && run.connection().is_ok_and(|account| {
+            account.is_mira_profile() && account.has_grant("mira:jobs:submit")
+        })
+    {
+        return Ok(());
+    }
+    if op == "ops_updates_prepare" {
+        return Err(Error::forbidden(
+            "Update preparation requires a direct chat.",
+        ));
+    }
     if op == "ops_jobs_run"
         && (!matches!(
             input["action"].as_str(),
@@ -85,7 +111,7 @@ pub(crate) async fn call(
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
-    check_input(op, &input)?;
+    check_input(run, op, &input)?;
     let endpoint = run.endpoint()?;
     let decision = super::review::before(pool, run, op, &input).await?;
     let current = run.refresh_for(pool, op).await?;

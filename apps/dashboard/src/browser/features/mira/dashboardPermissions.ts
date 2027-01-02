@@ -1,8 +1,64 @@
-import { type Capability, capabilityDetails } from "@homelab/contracts/permissions";
+import { capabilityDetails } from "@homelab/contracts/permissions";
 
 // The same grant can protect a narrower operation when used inside a run.
-export const dashboardPermissions: typeof capabilityDetails = {
+export const dashboardPermissions = {
     ...capabilityDetails,
+    "mira:jobs:submit": {
+        group: "Jobs",
+        label: "Run other registered jobs",
+        description:
+            "Queue checks and prepare releases with Run jobs and the job’s own permission.",
+    },
+    "updates:configure": {
+        group: "Updates",
+        label: "Run automatic updates",
+        description:
+            "Trigger existing policies with Run jobs and Run other registered jobs.",
+    },
+    "mira:deployments:manage": {
+        group: "Releases",
+        label: "Deploy and cancel releases",
+        description:
+            "Ask to deploy a prepared version, cancel a waiting release or recover a stalled executor.",
+    },
+    "mira:deployments:policy": {
+        group: "Releases",
+        label: "Change deployment policy",
+        description: "Ask to change the release window, scope or pause state.",
+    },
+    "mira:updates:policy": {
+        group: "Updates",
+        label: "Change update policies",
+        description: "Ask to change automatic updates for a target, host or fleet.",
+    },
+    "mira:updates:configuration": {
+        group: "Updates",
+        label: "Apply host configuration",
+        description: "Ask to apply reviewed release files and restart affected services.",
+    },
+    "mira:updates:operator": {
+        group: "Updates",
+        label: "Install updates requiring confirmation",
+        description:
+            "Ask to install the latest version or update and restart the Home Assistant VM.",
+    },
+    "mira:maintenance:hosts": {
+        group: "Maintenance",
+        label: "Restart hosts and groups",
+        description: "Ask to restart a host or the reviewed set of services.",
+    },
+    "mira:security:manage": {
+        group: "Monitoring",
+        label: "Manage Edge security",
+        description:
+            "Ask to change blocking, exemptions, lists or CrowdSec registration.",
+    },
+    "mira:notifications:phone": {
+        group: "Notifications",
+        label: "Manage phone alerts",
+        description:
+            "Read delivery status and ask to switch Pushover on or off for everyone.",
+    },
     "mira:agents:read": {
         group: "Mira",
         label: "Search by specialist",
@@ -42,10 +98,12 @@ export const dashboardPermissions: typeof capabilityDetails = {
     },
 };
 
+export type DashboardPermission = keyof typeof dashboardPermissions;
+
 /** Narrow server names before using local labels.
  * @param code - Permission returned by the dashboard.
  * @returns Whether the installed client can edit this permission.
  */
-export function knownPermission(code: string): code is Capability {
+export function knownPermission(code: string): code is DashboardPermission {
     return Object.hasOwn(dashboardPermissions, code);
 }
