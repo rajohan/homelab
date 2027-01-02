@@ -12,12 +12,58 @@ function wording(text: string) {
         .replaceAll(/(?<=\p{N})[.,!](?= \p{L}|$)/gu, "");
 }
 
+// A speaker can move each count before its label and avoid naming the same
+// subjects twice. Generate only ordered readings of a flat numeric list.
+// Do not compare bags of words or numbers: that would hide swapped values.
+function countReadings(markdown: string, literal: string) {
+    const readings = new Set([literal]);
+    const lines = markdown
+        .trim()
+        .split(/\r?\n/u)
+        .filter((line) => line.trim());
+    if (lines.length < 2 || lines.length > 13) return readings;
+    const intro = /^[*+-] /u.test(lines[0]!)
+        ? ""
+        : wording(lines.shift()!.replaceAll("**", ""));
+    const labels: string[] = [];
+    const counts: string[] = [];
+    const original = [intro];
+    for (const line of lines) {
+        const match =
+            /^[*+-] ([\p{L}\p{M}][\p{L}\p{M} -]{0,63}): (\d+(?: (?:av|of|out of) \d+|\/\d+| ?%)?)$/u.exec(
+                line.trim().replaceAll("**", "")
+            );
+        if (!match) return readings;
+        const label = match[1]!;
+        const count = match[2]!;
+        original.push(label, count);
+        labels.push(
+            label.replace(/^\p{Lu}(?=\p{Ll})/u, (letter) => letter.toLowerCase())
+        );
+        counts.push(count);
+    }
+    if (labels.length < 2 || original.join(" ").trim() !== literal) return readings;
+    const items = labels.map((label, i) => counts[i] + " " + label);
+    for (const conjunction of ["og", "and"]) {
+        const join = (words: string[]) =>
+            words.slice(0, -1).join(" ") + " " + conjunction + " " + words.at(-1);
+        const list = join(items);
+        readings.add((intro + " " + list).trim());
+        // Only omit the exact, repeated subject in "All X and Y are ...".
+        const all = conjunction === "og" ? "Alle" : "All";
+        const subject = all + " " + join(labels) + " ";
+        if (intro.startsWith(subject))
+            readings.add(all + " " + intro.slice(subject.length) + " " + list);
+    }
+    return readings;
+}
+
 // One immutable reply can be compared on each incoming speech fragment.
-const previews = new WeakMap<MiraMessage, string>();
+const previews = new WeakMap<MiraMessage, ReadonlySet<string>>();
 function answerWords(answer: MiraMessage) {
     let words = previews.get(answer);
     if (words === undefined) {
-        words = wording(markdownPreview(answer.content));
+        words = countReadings(answer.content, wording(markdownPreview(answer.content)));
         previews.set(answer, words);
     }
     return words;
@@ -61,7 +107,7 @@ export function groupReadbacks(
         if (!(delay >= 0 && delay <= 120_000)) return true;
 
         const words = wording(line.content);
-        if (words.length < 20 || words !== answerWords(answer)) return true;
+        if (words.length < 20 || !answerWords(answer).has(words)) return true;
         spoken.add(answer.id);
         return false;
     });

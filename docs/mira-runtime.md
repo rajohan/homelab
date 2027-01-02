@@ -602,11 +602,16 @@ If a question is missed or the answer is unclear, use the same card in Chat.
 No tool arguments, raw results or private reasoning are forwarded as progress.
 Hanging up leaves accepted work in Chat. Use **Stop** there to cancel it.
 
-A phone icon marks spoken messages. When Live reads a chat reply word for
-word, Chat shows one formatted reply even if a list is spoken as a sentence.
-Corrections, extra details and follow-up questions stay visible. The original
-transcript remains searchable. You can copy a completed spoken reply and
-use **Read aloud** after the call in an active chat.
+The browser keeps audio output active during a call with a low-level local
+signal to reduce clipped opening words on headsets after silence. It plays
+speech directly from WebRTC. The signal is separate from the microphone,
+transcript and level meter and stops when the call ends.
+
+A phone icon after the time marks spoken messages. Chat shows one formatted
+reply for an immediate readback, including a list read with each count before
+its label. Changed counts, extra details and follow-up questions stay visible.
+The original transcript remains searchable. You can copy a completed spoken
+reply and use **Read aloud** after the call in an active chat.
 **Chat settings → Save calls as chat messages** is on by default and applies
 to new calls in that chat across devices. Saved speech is searchable history
 subject to the chat’s context settings.

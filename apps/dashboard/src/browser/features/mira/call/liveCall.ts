@@ -204,6 +204,7 @@ export class LiveCall {
             peer.addTrack(track, mic);
             this.slot = videoSlot(peer);
             this.meter?.listen(mic);
+            this.meter?.warmOutput();
             peer.ontrack = ({ track: output }) => {
                 if (output.kind !== "audio" || signal.aborted) return;
                 const stream = new MediaStream([output]);
@@ -267,6 +268,7 @@ export class LiveCall {
      */
     async play() {
         try {
+            this.meter?.warmOutput();
             await this.audio.play();
             if (this.state.audioBlocked) {
                 this.update({ audioBlocked: false });

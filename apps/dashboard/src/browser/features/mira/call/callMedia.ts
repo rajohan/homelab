@@ -155,16 +155,38 @@ export class CallVideo {
     }
 }
 
-/** A local-only level meter. Nothing is recorded or sent to the speakers. */
+/** Call audio resources. Only the local keep-alive reaches the output here. */
 export class CallMeter {
     private readonly audio = new AudioContext();
     private readonly analyser = this.audio.createAnalyser();
     private readonly values = new Float32Array(512);
+    private output?: OscillatorNode;
 
     /** Start the meter during the user gesture that begins the call. */
     constructor() {
         this.analyser.fftSize = this.values.length;
         void this.audio.resume().catch(() => {});
+    }
+    /** Keep the headset awake across silent WebRTC intervals. Speech stays on
+     * the original audio element, with no extra buffer or microphone loopback.
+     */
+    warmOutput() {
+        if (this.audio.state === "closed") return;
+        if (this.audio.state === "suspended") void this.audio.resume().catch(() => {});
+        if (this.output) return;
+        try {
+            // A silent graph can be suspended. Use a local signal at -66 dBFS
+            // below the speech band, separate from both tracks and the meter.
+            const source = this.audio.createOscillator();
+            source.frequency.value = 30;
+            const level = this.audio.createGain();
+            level.gain.value = 0.0005;
+            source.connect(level).connect(this.audio.destination);
+            source.start();
+            this.output = source;
+        } catch {
+            // Optional on browsers with limited Web Audio support.
+        }
     }
     /** Sample a live audio track without affecting playback.
      * @param stream - Local or remote audio.
@@ -184,6 +206,7 @@ export class CallMeter {
     }
     /** Release all audio nodes when the call ends. */
     close() {
+        this.output?.stop();
         void this.audio.close().catch(() => {});
     }
 }
