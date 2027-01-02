@@ -132,12 +132,12 @@ pub(in crate::mira::integration_records) struct Mailbox {
 }
 
 #[derive(Deserialize)]
-struct Thread {
+pub(super) struct Thread {
     inbox_id: String,
     thread_id: String,
     last_message_id: String,
-    messages: Vec<Detail>,
-    next_page_token: Option<String>,
+    pub(super) messages: Vec<Detail>,
+    pub(super) next_page_token: Option<String>,
 }
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -288,6 +288,40 @@ impl Detail {
     }
 }
 
+/// Always bind thread pages to the authenticated inbox and requested thread,
+/// including on continuation. Browser and scheduled reads project different data.
+pub(super) async fn thread_page(
+    p: &Provider,
+    id: &str,
+    cursor: &Option<String>,
+) -> Result<Thread, Error> {
+    if !mail::valid_id(id) || !cursor_ok(cursor.as_deref()) {
+        return Err(Error::bad("Invalid thread or mail cursor."));
+    }
+    let mut params = vec![("limit", "5")];
+    if let Some(token) = cursor {
+        params.push(("page_token", token));
+    }
+    let page: Thread = p
+        .get(&["threads", id], &params, true)
+        .await?
+        .ok_or_else(|| Error::missing("This thread is no longer available."))?;
+    if page.inbox_id != p.inbox
+        || page.thread_id != id
+        || page.messages.len() > 5
+        || !page_ok(cursor, &page.next_page_token)
+    {
+        return Err(http::failed());
+    }
+    for detail in &page.messages {
+        detail.validate(p)?;
+        if detail.message.thread_id != id {
+            return Err(http::failed());
+        }
+    }
+    Ok(page)
+}
+
 async fn thread(p: &Provider, q: ThreadQuery) -> Result<ThreadPage, Error> {
     if q.inbox_id != p.inbox
         || !mail::valid_id(&q.thread_id)
@@ -311,27 +345,9 @@ async fn thread(p: &Provider, q: ThreadQuery) -> Result<ThreadPage, Error> {
             next_cursor: None,
         });
     }
-    let mut params = vec![("limit", "5")];
-    if let Some(cursor) = &q.cursor {
-        params.push(("page_token", cursor));
-    }
-    let page: Thread = p
-        .get(&["threads", &q.thread_id], &params, true)
-        .await?
-        .ok_or_else(|| Error::missing("This thread is no longer available."))?;
-    if page.inbox_id != p.inbox
-        || page.thread_id != q.thread_id
-        || page.messages.len() > 5
-        || !page_ok(&q.cursor, &page.next_page_token)
-    {
-        return Err(http::failed());
-    }
+    let page = thread_page(p, &q.thread_id, &q.cursor).await?;
     let mut messages = Vec::new();
     for d in page.messages {
-        d.validate(p)?;
-        if d.message.thread_id != q.thread_id {
-            return Err(http::failed());
-        }
         if !Folder::All.includes(&d.message) {
             continue;
         }

@@ -1,4 +1,7 @@
-use super::{executor::collaboration::Peer, integration_records::mail::inbox};
+use super::{
+    automations::MailScope, executor::collaboration::Peer,
+    integration_records::mail::inbox,
+};
 use crate::{Error, access::Machine};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -68,6 +71,7 @@ pub(crate) struct RunPrincipal {
     /// Granted for this mailbox only. Incoming mail runs are also bound to their event.
     mail_management: Option<i32>,
     mail_event: Option<String>,
+    mail_scope: MailScope,
     direct_chat: bool,
     pub(in crate::mira) from_call: bool,
     browser: bool,
@@ -137,6 +141,12 @@ impl RunPrincipal {
     }
     pub(in crate::mira) fn mail_management(&self) -> Option<i32> {
         self.mail_management
+    }
+    pub(in crate::mira) fn mail_scope(&self) -> MailScope {
+        self.mail_scope
+    }
+    pub(in crate::mira) fn mail_reference(&self) -> Option<&str> {
+        self.mail_event.as_deref()
     }
     pub(in crate::mira) fn may_label_mail(&self, inbox: &str, id: &str) -> bool {
         (!self.delegated || self.working)
@@ -315,10 +325,25 @@ impl RunPrincipal {
                 self.manual && crate::mira::runtime::workspace::offered(self.id)
             }
             inbox::COUNTS => {
-                self.brief && !self.delegated && inbox::for_owner(&self.owner)
+                self.mail_scope == MailScope::Counts
+                    && self.contextual
+                    && !self.delegated
+                    && inbox::for_owner(&self.owner)
             }
             // The brief has no other mail tools, including delivery history.
             op if self.brief && op.starts_with("mira_mail_") => false,
+            op if op.starts_with("mira_mail_") && self.mail_scope != MailScope::Inbox => {
+                self.mail_scope.event_only()
+                    && self.mail_event.is_some()
+                    && self.contextual
+                    && match op {
+                        inbox::organize::MANAGE => {
+                            self.mail_management.is_some()
+                                && inbox::organize::for_owner(&self.owner)
+                        }
+                        _ => inbox::handles(op) && inbox::for_owner(&self.owner),
+                    }
+            }
             inbox::organize::MANAGE => {
                 (self.manual || self.mail_event.is_some())
                     && self.mail_management.is_some()
@@ -552,9 +577,16 @@ impl RunPrincipal {
                 WHERE s.owner=r.owner AND s.key=$3 AND s.enabled AND s.changed_at<=r.created_at) AS mail_management,
             CASE WHEN r.automation_id IS NOT NULL THEN (
                 SELECT min(e.reference) FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id
-                WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND d.state='dispatched'
+                WHERE (d.run_id=r.id OR d.run_id IN (SELECT parent_run_id FROM chain))
+                    AND d.automation_id=r.automation_id AND d.state='dispatched'
                     AND e.owner=r.owner AND e.kind='agentmail' HAVING count(*)=1
             ) END AS mail_event,
+            CASE WHEN r.automation_id IS NOT NULL THEN (
+                SELECT jsonb_build_array(a.mail_scope,coalesce(r.mail_scope,'none')) ||
+                    coalesce((SELECT jsonb_agg(coalesce(p.mail_scope,'none')) FROM limits l
+                        JOIN mira_runs p ON p.id=l.parent_run_id AND p.owner=l.owner),'[]'::jsonb)
+                FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner
+            ) END AS mail_scopes,
             EXISTS(SELECT 1 FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL
                 AND a.kind='memory' AND r.automation_kind=a.kind AND r.task_id IS NULL AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_upkeep,
             (NOT EXISTS(SELECT FROM mira_event_deliveries d WHERE d.run_id=r.id)
@@ -603,6 +635,15 @@ impl RunPrincipal {
         .fetch_optional(db).await?.ok_or_else(||Error::forbidden("This Mira run no longer has an active lease or permission."))?;
         let owner: String = row.get("owner");
         let automated = row.get::<Option<Uuid>, _>("automation_id").is_some();
+        let mail_scope = if automated {
+            let sqlx::types::Json(scopes): sqlx::types::Json<Vec<MailScope>> =
+                row.try_get("mail_scopes")?;
+            scopes
+                .into_iter()
+                .fold(MailScope::Inbox, MailScope::intersect)
+        } else {
+            MailScope::Inbox
+        };
         let kind = row.get::<Option<String>, _>("automation_kind");
         let reminder: bool = row.get("reminder");
         let assessment: bool = row.get("assessment");
@@ -639,6 +680,7 @@ impl RunPrincipal {
             manual,
             mail_management: row.get("mail_management"),
             mail_event: row.get("mail_event"),
+            mail_scope,
             report,
             brief: report && kind.as_deref() == Some("brief"),
             scheduled_flow: if automated

@@ -121,7 +121,28 @@ when the first recovery poll happens later.
 Pausing one mail automation stops only that automation; global automatic-work pause
 prevents automatic dispatch. Receipts and pause reasons remain available.
 
-The morning brief gives only its lead access to `mira_mail_counts`. The
+### Mail access per schedule
+
+Choose **Mail access** in **Automations → Schedules**. A new incoming email
+schedule starts with **Triggering message**. The morning brief starts with
+**Counts only**. Other new schedules start with **No access**. Editing another
+field preserves the saved choice.
+
+- **No access** leaves mailbox tools out of the run.
+- **Counts only** lets the lead check totals. This is the widest choice for a morning brief.
+- **Triggering message** restricts reads to the received message recorded by the server.
+- **Received thread** also allows received messages in that message's thread.
+  Use the list page's input cursor as `threadCursor` for reads on later pages.
+- **Inbox** permits ordinary inbox reads within the run's other limits.
+
+Both trigger-based choices require an incoming email event. **Run now** has
+no triggering message. Neither a wider setting nor a delegated step can
+broaden a queued run. Reducing access limits subsequent calls and can discard
+an in-flight result. Assignments, task assessments and code reviews keep
+their own restrictions. Only the triggering message can be marked read or
+organized automatically, including when a whole thread is available.
+
+With **Counts only**, the lead uses `mira_mail_counts`. The
 service returns the received and unread counts for the same 24-hour window
 and applies the inbox's normal eligibility rules. It keeps message fields
 and cursors out of model context and leaves read status unchanged. The

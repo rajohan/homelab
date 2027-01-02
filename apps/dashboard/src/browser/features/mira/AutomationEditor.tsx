@@ -28,6 +28,7 @@ import {
     Clock,
     Code2,
     FileText,
+    Mail,
     PenLine,
     Repeat,
     Timer,
@@ -51,7 +52,9 @@ import {
     type Investigation,
     investigation,
     isInvestigation,
+    mailLabels,
     operationsEvents,
+    scheduleMail,
 } from "./automationSchedule";
 import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { FallbackModel } from "./FallbackModel";
@@ -198,6 +201,18 @@ export function AutomationEditor({
     const windowEnabled = timedCustom && planned && !code;
     const maintenance = windowEnabled && completeScope(scope) ? scope : undefined;
     const invalid = !title.trim() || !prompt.trim() || (windowEnabled && !maintenance);
+    const runKind = (): MiraAutomation["kind"] => {
+        if (active) return "summary";
+        if (review) return "improvement";
+        if (schedule.kind === "event" && schedule.event === "chat_idle") return "memory";
+        if (custom) return timedCustom && code ? "improvement" : "custom";
+        return automation?.kind ?? (report ? "summary" : "custom");
+    };
+    const mail = scheduleMail(runKind(), schedule);
+    const [selectedMail, setMail] = useState(automation?.mailScope);
+    const defaultMail = automation ? "none" : mail.initial;
+    const mailScope =
+        selectedMail && mail.options.includes(selectedMail) ? selectedMail : defaultMail;
     const changedSettings =
         JSON.stringify(settings) !==
         JSON.stringify(automation?.settings ?? miraDefaultChatSettings);
@@ -205,6 +220,7 @@ export function AutomationEditor({
         title !== (automation?.title ?? (preset ? investigationTitle(preset) : "")) ||
         prompt !== (automation?.prompt ?? (preset ? investigatePrompt : "")) ||
         delivery !== (automation?.delivery ?? "changes") ||
+        mailScope !== (automation?.mailScope ?? mail.initial) ||
         changedSettings ||
         changedFlow ||
         windowEnabled !== !!automation?.maintenance ||
@@ -245,13 +261,6 @@ export function AutomationEditor({
         timestamp !== undefined && Number.isFinite(timestamp)
             ? { kind: "once", at: new Date(timestamp).toISOString() }
             : schedule;
-    const runKind = (): MiraAutomation["kind"] => {
-        if (active) return "summary";
-        if (review) return "improvement";
-        if (schedule.kind === "event" && schedule.event === "chat_idle") return "memory";
-        if (custom) return timedCustom && code ? "improvement" : "custom";
-        return automation?.kind ?? (report ? "summary" : "custom");
-    };
     const directory = useFlows();
     const selfReview =
         runKind() === "improvement" &&
@@ -274,6 +283,7 @@ export function AutomationEditor({
             ...(changedSettings && { settings }),
             fallbackModels,
             delivery,
+            mailScope,
             schedule: selectedSchedule,
             ...(flow && { flow }),
             ...(maintenance && { maintenance }),
@@ -610,6 +620,26 @@ export function AutomationEditor({
                         <MaintenanceFields value={scope} onChange={setScope} scheduled />
                     )}
                 </div>
+            )}
+            {mail.options.length > 1 && (
+                <Fieldset
+                    legend={
+                        <span className="inline-flex items-center gap-1.5">
+                            <Mail size={15} aria-hidden="true" /> Mail access
+                        </span>
+                    }
+                >
+                    <Select
+                        label="Mail access"
+                        value={mailScope}
+                        onChange={setMail}
+                        options={mail.options.map((value) => ({
+                            value,
+                            label: mailLabels[value],
+                        }))}
+                        disabled={save.isPending}
+                    />
+                </Fieldset>
             )}
             <AutomationFlow
                 pin={flow}

@@ -24,6 +24,8 @@ pub(in crate::mira) use continuations::request_continuation;
 pub(super) mod controls;
 pub(in crate::mira) mod events;
 mod list;
+mod mail_scope;
+pub(super) use mail_scope::MailScope;
 pub(super) mod presets;
 mod preview;
 pub(super) use list::Schedules;
@@ -74,6 +76,8 @@ struct Definition {
     /// For timed custom work only. Open the window while the automation runs.
     maintenance: Option<Scope>,
     settings: Option<settings::Settings>,
+    /// Omit on edit to preserve the schedule's current mail access.
+    mail_scope: Option<MailScope>,
     /// The model the automation moves to when its model cannot run it, as a list of one.
     /// Empty uses the agent's, else the one in Mira's settings. Leave out to keep the
     /// current choice.
@@ -99,6 +103,7 @@ pub(super) struct Automation {
     #[serde(skip_serializing_if = "Option::is_none")]
     maintenance: Option<Scope>,
     settings: settings::Settings,
+    mail_scope: MailScope,
     /// The model the automation moves to when its model cannot run it, as a list of one.
     /// Empty uses the agent's, else the one in Mira's settings.
     fallback_models: Fallbacks,
@@ -186,8 +191,8 @@ async fn insert(
     settings: Value,
     reason: &str,
 ) -> Result<(), Error> {
-    sqlx::query("INSERT INTO mira_automations(id,owner,title,prompt,kind,delivery,schedule,budget_seconds,next_run_at,settings,fallback_models,maintenance,flow) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11,'[]'::jsonb),$12,$13)")
-     .bind(id).bind(owner).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(json!(d.schedule)).bind(d.budget_seconds).bind(next).bind(settings).bind(d.fallback_models.as_ref().map(|list| json!(list))).bind(d.maintenance.as_ref().map(Json)).bind(d.flow.map(Json)).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO mira_automations(id,owner,title,prompt,kind,delivery,schedule,budget_seconds,next_run_at,settings,fallback_models,maintenance,flow,mail_scope) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11,'[]'::jsonb),$12,$13,$14)")
+     .bind(id).bind(owner).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(json!(d.schedule)).bind(d.budget_seconds).bind(next).bind(settings).bind(d.fallback_models.as_ref().map(|list| json!(list))).bind(d.maintenance.as_ref().map(Json)).bind(d.flow.map(Json)).bind(d.mail(None)?.value()).execute(&mut **tx).await?;
     sqlx::query("INSERT INTO mira_switches(owner,key,enabled,reason) VALUES($1,'automation:'||$2,false,$3)").bind(owner).bind(id.to_string()).bind(reason).execute(&mut **tx).await?;
     Ok(())
 }
@@ -253,7 +258,7 @@ async fn save(
         if !matches!(d.kind, Kind::Improvement) {
             has_improvement(&mut tx, owner, id).await?
         }
-        let (old,saved,flow)=sqlx::query_as::<_,(Value,Value,Option<Json<Versioned>>)>("SELECT schedule,fallback_models,flow FROM mira_automations WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE").bind(id).bind(owner).bind(version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("The automation changed. Refresh before saving."))?;
+        let (old,saved,flow,mail)=sqlx::query_as::<_,(Value,Value,Option<Json<Versioned>>,Json<MailScope>)>("SELECT schedule,fallback_models,flow,to_jsonb(mail_scope) FROM mira_automations WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE").bind(id).bind(owner).bind(version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("The automation changed. Refresh before saving."))?;
         if let Some(list) = &d.fallback_models {
             let saved: Fallbacks = serde_json::from_value(saved).unwrap_or_default();
             list.validate(&mut tx, Some(&saved)).await?;
@@ -263,8 +268,8 @@ async fn save(
         // Recalculate missed occurrences just as on resume.
         sqlx::query("UPDATE mira_automations SET title=$2,prompt=$3,kind=$4,delivery=$5,schedule=$6,budget_seconds=$7,
             next_run_at=CASE WHEN schedule=$6 AND next_run_at>statement_timestamp() THEN next_run_at ELSE $8 END,
-            version=version+1,settings=COALESCE($9,settings),fallback_models=COALESCE($10,fallback_models),maintenance=$11,flow=$12 WHERE id=$1")
-          .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).bind(fallbacks).bind(d.maintenance.as_ref().map(Json)).bind(d.flow.map(Json)).execute(&mut *tx).await?;
+            version=version+1,settings=COALESCE($9,settings),fallback_models=COALESCE($10,fallback_models),maintenance=$11,flow=$12,mail_scope=$13 WHERE id=$1")
+          .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).bind(fallbacks).bind(d.maintenance.as_ref().map(Json)).bind(d.flow.map(Json)).bind(d.mail(Some(mail.0))?.value()).execute(&mut *tx).await?;
         if old["event"] != schedule["event"]
             || old["conditions"] != schedule["conditions"]
             || (schedule["event"].is_string() && flow.map(|p| p.0) != d.flow)
