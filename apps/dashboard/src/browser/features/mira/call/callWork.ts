@@ -16,6 +16,7 @@ type SpokenRequest = {
     extended: number;
     started: number;
     captionsUntil: number;
+    stop: AbortController;
 };
 
 type Update = "thinking" | "commentary" | "instructions";
@@ -54,6 +55,7 @@ export class CallWork {
     private latestCaller = 0;
     private capturedThrough = 0;
     private collecting: SpokenRequest | undefined;
+    private captionOrder = Promise.resolve(0);
     private firstCard: CallerTurn | undefined;
     private readonly capture: (offset: number) => Promise<CallerTurn | undefined>;
     private readonly seen = new Set<string>();
@@ -105,7 +107,7 @@ export class CallWork {
         const turn = this.collecting;
         if (turn && /[\p{L}\p{N}]/u.test(fragment.delta)) {
             if (!caller || fragment.start_ms - this.latestCaller > 2400)
-                this.collecting = undefined;
+                this.endCollection();
             else if (fragment.end_ms > turn.offset) turn.extended = performance.now();
         }
         if (caller && fragment.delta.trim())
@@ -123,25 +125,32 @@ export class CallWork {
     /** Clear the previous question on a change of microphone or speaker state. */
     audioChanged() {
         this.firstCard = undefined;
-        this.collecting = undefined;
+        this.endCollection();
         for (const pending of this.pending) pending.parent = undefined;
         this.current?.reply?.audio(this.listening());
+    }
+
+    private endCollection() {
+        this.collecting?.stop.abort();
+        this.collecting = undefined;
     }
 
     // One uninterrupted request can produce several delegation events. Give
     // the caller time to finish the next clause before sealing the first one.
     // Only a new delegation can advance the boundary of a chat submission.
-    private async spokenRequest(offset: number) {
+    private async captionBoundary(offset: number) {
         const turn = {
             offset,
             extended: 0,
             started: performance.now(),
             captionsUntil: 0,
+            stop: new AbortController(),
         };
         if (!this.running && !this.current) this.collecting = turn;
         await delay(captionGrace, this.signal);
         if (this.collecting === turn && this.listening() && this.speaking())
             turn.extended = performance.now();
+        const listening = AbortSignal.any([turn.stop.signal, this.signal]);
         while (!this.signal.aborted) {
             const speechUntil =
                 this.collecting === turn && turn.extended ? turn.extended + 2400 : 0;
@@ -151,11 +160,21 @@ export class CallWork {
             );
             const remaining = deadline - performance.now();
             if (remaining <= 0) break;
-            await delay(remaining, this.signal);
+            // Wake on an interruption, but keep any grace for a merged clause.
+            await delay(remaining, this.collecting === turn ? listening : this.signal);
         }
-        if (this.collecting === turn) this.collecting = undefined;
+        if (this.collecting === turn) this.endCollection();
+        return turn.offset;
+    }
+
+    private async spokenRequest(offset: number) {
+        // Start both timers immediately. Order only the transcript boundaries:
+        // collecting a later offset first would also consume the earlier words.
+        const boundary = this.captionBoundary(offset);
+        this.captionOrder = this.captionOrder.then(() => boundary);
+        const end = await this.captionOrder;
         if (this.signal.aborted) return;
-        const line = await this.capture(turn.offset);
+        const line = await this.capture(end);
         if (line) this.capturedThrough = Math.max(this.capturedThrough, line.end);
         return line;
     }
@@ -187,7 +206,7 @@ export class CallWork {
             );
             return;
         }
-        this.collecting = undefined;
+        this.endCollection();
         // Suppress an automatic "I'll check" while we are still matching
         // microphone captions to a card or waiting for chat admission.
         let status =
