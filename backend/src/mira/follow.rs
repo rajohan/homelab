@@ -161,7 +161,7 @@ pub(super) async fn settle(pool: &PgPool) -> Result<(), Error> {
         let account: Option<Uuid> = serde_json::from_value(follow["account"].clone())?;
         let allowed = if let Some(account) = account {
             let credential = serde_json::from_value(follow["credential"].clone())?;
-            crate::access::current(&mut *tx, account, credential)
+            super::dashboard::profile::current(&mut tx, &owner, account, credential)
                 .await?
                 .is_some_and(|m| m.allows("ops_jobs_detail"))
         } else {

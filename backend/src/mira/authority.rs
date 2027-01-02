@@ -472,6 +472,7 @@ impl RunPrincipal {
                 super::operations::PUBLISH
                     | super::operations::PROPOSE
                     | super::operations::backup::BACKUP
+                    | "mira_dashboard_state"
                     | "mira_work_results"
                     | "mira_runs_list"
                     | "calendar.list"
@@ -494,10 +495,15 @@ impl RunPrincipal {
             && let Some(account) = &self.dashboard
         {
             now.endpoint = self.endpoint.clone();
-            now.dashboard = crate::access::current(pool, account.id, account.credential)
-                .await?
-                .filter(|fresh| fresh.subject == account.subject)
-                .map(|fresh| fresh.within(account.capabilities()));
+            now.dashboard = super::dashboard::profile::current(
+                &mut *pool.acquire().await?,
+                &self.owner,
+                account.id,
+                account.credential,
+            )
+            .await?
+            .filter(|fresh| fresh.subject == account.subject)
+            .map(|fresh| fresh.within(account.capabilities()));
         }
         now.for_session(self.reviewing_knowledge, self.partner.clone())
     }
@@ -694,12 +700,14 @@ fn can_propose_restart(m: &Machine) -> bool {
 /// Confirmation authorizes the exact proposal, never a replacement connection.
 pub(super) async fn check_proposal(
     db: &mut sqlx::PgConnection,
+    owner: &str,
     run: Uuid,
     (account, credential, subject): (Uuid, Uuid, String),
     operation: &str,
 ) -> Result<(), Error> {
     if still_authorized(db, run).await?
-        && let Some(machine) = crate::access::locked(db, account, credential).await?
+        && let Some(machine) =
+            super::dashboard::profile::locked(db, owner, account, credential).await?
         && machine.subject == subject
         && match operation {
             super::operations::backup::BACKUP => {
@@ -794,10 +802,7 @@ pub(super) async fn dashboard_access(
         return None;
     }
     let origin = std::env::var("HOMELAB_MIRA_DASHBOARD_ORIGIN").ok()?;
-    let token = std::env::var("HOMELAB_MIRA_DASHBOARD_TOKEN").ok()?;
     let client = homelab_mcp_client::Endpoint::new(&origin).ok()?;
-    let machine = crate::access::authenticate(pool, &format!("Bearer {token}"))
-        .await
-        .ok()?;
+    let machine = super::dashboard::profile::configured(pool, owner).await?;
     Some((client, machine))
 }

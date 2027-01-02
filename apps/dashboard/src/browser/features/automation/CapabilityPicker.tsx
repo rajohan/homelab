@@ -10,10 +10,12 @@ import { useRef, useState } from "react";
 export function CapabilityPicker({
     available,
     value,
+    details = capabilityDetails,
     onChange,
 }: {
     readonly available: readonly Capability[];
     readonly value: readonly Capability[];
+    readonly details?: typeof capabilityDetails;
     readonly onChange: (value: Capability[]) => void;
 }) {
     const selection = useRef<HTMLButtonElement>(null);
@@ -23,7 +25,7 @@ export function CapabilityPicker({
     const filtered = !!filter || onlySelected;
     const matches = available.filter((code) => {
         if (onlySelected && !value.includes(code)) return false;
-        const { group, label, description } = capabilityDetails[code];
+        const { group, label, description } = details[code];
         return (
             !filter ||
             [group, label, description, code].some((text) =>
@@ -31,7 +33,7 @@ export function CapabilityPicker({
             )
         );
     });
-    const groups = Map.groupBy(matches, (code) => capabilityDetails[code].group);
+    const groups = Map.groupBy(matches, (code) => details[code].group);
     const selected = matches.filter((code) => value.includes(code)).length;
     const selectLabel = filter ? "Select matches" : "Select all";
     const clearLabel = filter ? "Clear matches" : "Clear selection";
@@ -134,10 +136,8 @@ export function CapabilityPicker({
                                             <Switch
                                                 key={code}
                                                 className="py-3"
-                                                label={capabilityDetails[code].label}
-                                                description={
-                                                    capabilityDetails[code].description
-                                                }
+                                                label={details[code].label}
+                                                description={details[code].description}
                                                 checked={value.includes(code)}
                                                 onChange={(checked) => {
                                                     if (onlySelected && !checked)

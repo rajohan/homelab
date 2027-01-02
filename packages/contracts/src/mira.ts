@@ -40,6 +40,7 @@ export type MiraConversationCursor = NonNullable<
 export type MiraConversationSummary =
     ToolContracts["mira_conversations_list"]["output"]["rows"][number];
 export type MiraRunSummary = ToolContracts["mira_runs_list"]["output"]["rows"][number];
+export type MiraDashboardProfile = ToolContracts["mira_agents_dashboard"]["output"];
 export type MiraProposal = ToolContracts["mira_proposals_list"]["output"][number];
 export type MiraActionCursor = NonNullable<
     ToolContracts["mira_proposals_actions"]["output"]["nextCursor"]

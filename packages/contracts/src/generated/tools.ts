@@ -2377,6 +2377,14 @@ export interface ToolContracts {
         input: Assignments;
         output: AssignmentPage;
     };
+    mira_agents_dashboard: {
+        input: Empty;
+        output: DashboardProfile;
+    };
+    mira_agents_dashboard_save: {
+        input: EditDashboardProfile;
+        output: DashboardProfile;
+    };
     mira_agents_delegate: {
         input: Delegate;
         output: Delegated;
@@ -4704,6 +4712,23 @@ export interface AssignmentPage {
             | "needs_attention";
         stepStartedAt?: string | null;
     }[];
+}
+export interface DashboardProfile {
+    account: string | null;
+    available: string[];
+    capabilities: string[];
+    enabled: boolean;
+    ready: boolean;
+    revision: string;
+    /**
+     * A new generation invalidates unspent authorizations from older versions.
+     */
+    version: number;
+}
+export interface EditDashboardProfile {
+    capabilities: string[];
+    enabled: boolean;
+    revision: string;
 }
 export interface Delegate {
     /**

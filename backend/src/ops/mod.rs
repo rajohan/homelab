@@ -615,6 +615,14 @@ pub fn grant(op: &str) -> Option<&'static str> {
     policy(op).map(|(grant, _)| grant)
 }
 
+/// Resolve the grants for the same set of operational tools the caller offers.
+pub(crate) fn dashboard_grants(allowed: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    TOOLS
+        .iter()
+        .filter_map(|(op, grant, _, _)| allowed(op).then_some(*grant))
+        .collect()
+}
+
 /// Report-only readers must never inherit writes granted by the same capability.
 pub(crate) fn read_only(op: &str) -> bool {
     matches!(policy(op), Some((_, Access::Read)))

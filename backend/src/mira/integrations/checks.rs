@@ -72,10 +72,9 @@ impl Target {
         use State::*;
         let Some(machine) = authority::inspection::observed(pool, owner, None).await?
         else {
-            return Ok(self.result(
-                Failed,
-                "No current Mira account. Check the executor and its API token.",
-            ));
+            return Ok(
+                self.result(Failed, "Check the executor and Mira access in Automations.")
+            );
         };
         let missing = [
             ("ops_infrastructure_inventory", "infrastructure"),
@@ -96,7 +95,7 @@ impl Target {
             self.result(
                 Limited,
                 format!(
-                    "Mira lacks read access to {}. Review API access in Connections.",
+                    "Mira lacks read access to {}. Check Mira access in Automations.",
                     missing.join(", ")
                 ),
             )

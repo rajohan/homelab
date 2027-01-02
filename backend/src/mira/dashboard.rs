@@ -1,7 +1,9 @@
-//! Operational chat actions use the connected automation account. Reports use its read-only subset.
+//! Operational tools use the operator's Dashboard profile or linked account.
+//! Reports use a read-only subset.
 use crate::{Error, access::Machine, ops};
 use serde_json::Value;
 mod permit;
+pub(super) mod profile;
 pub(crate) use permit::Ticket;
 
 /// Report readers share one rule across delegation, provider hints and receipts.

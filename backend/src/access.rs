@@ -14,6 +14,23 @@ pub struct Machine {
 }
 
 impl Machine {
+    /// The internal Dashboard profile has no login or token. It supplies the
+    /// same domain permissions, without access to any personal client tools.
+    pub(crate) fn profile(
+        owner: &str,
+        id: Uuid,
+        generation: Uuid,
+        capabilities: Vec<String>,
+    ) -> Self {
+        Self {
+            subject: owner.to_owned(),
+            personal_owner: false,
+            id,
+            credential: generation,
+            capabilities,
+        }
+    }
+
     fn from_row(row: &sqlx::postgres::PgRow) -> Result<Self, sqlx::Error> {
         let owner: Option<Uuid> = row.try_get("owner")?;
         let account = row.try_get("account_id")?;

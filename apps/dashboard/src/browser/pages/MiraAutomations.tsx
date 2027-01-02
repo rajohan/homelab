@@ -19,6 +19,7 @@ import { MaintenanceWindows } from "../features/calendar/MaintenanceWindows";
 import { isInvestigation } from "../features/mira/automationSchedule";
 import { AutomationSchedules } from "../features/mira/AutomationSchedules";
 import { MiraBrowserControl } from "../features/mira/MiraBrowserControl";
+import { MiraDashboardAccess } from "../features/mira/MiraDashboardAccess";
 import { MiraDisableDialog } from "../features/mira/MiraDisableDialog";
 import { MiraIntegrations } from "../features/mira/MiraIntegrations";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
@@ -164,6 +165,12 @@ export function MiraAutomations() {
                         list: true,
                         label: "Integrations",
                         content: <MiraIntegrations controls={switches} />,
+                    },
+                    {
+                        id: "mira-access",
+                        list: true,
+                        label: "Mira access",
+                        content: <MiraDashboardAccess />,
                     },
                     {
                         id: "browser",
