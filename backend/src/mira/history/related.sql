@@ -13,13 +13,13 @@
                        plainto_tsquery('simple', b.lexeme))::text, ' | ')::tsquery AS q
     FROM terms a JOIN terms b ON a.lexeme < b.lexeme HAVING count(*) > 0
 ), candidates AS MATERIALIZED (
-    SELECT chat, title, id, role, author, created_at, body, q
-    FROM reply CROSS JOIN search
+    SELECT chat, title, id, role, author, created_at, body
+    FROM reply
     -- Keep the partial GIN predicate and a single index search key visible to PostgreSQL.
     WHERE NOT current_chat AND source_state = 'completed'
       AND to_tsvector('simple', source_body) @@ (SELECT q FROM search)
     ORDER BY id DESC LIMIT 48
-), ranked AS (
+), ranked AS MATERIALIZED (
     SELECT candidates.*, cardinality(ARRAY(
         SELECT lexeme FROM terms INTERSECT SELECT unnest(tsvector_to_array(to_tsvector('simple', body)))
     )) AS score FROM candidates
@@ -30,6 +30,9 @@
 SELECT jsonb_build_object(
     'source','/mira/'||chat::text, 'title', left(title,120), 'messageId',id,
     'role',role, 'author',author, 'createdAt',created_at,
-    'excerpt',left(ts_headline('simple', body, q,
+    -- Locating fragments for an OR of pairs can expand every combination
+    -- of matches. The reply already qualified. Locate each word just once.
+    'excerpt',left(ts_headline('simple', body,
+        (SELECT string_agg(array_to_tsvector(ARRAY[lexeme])::text, ' | ')::tsquery FROM terms),
         'StartSel="",StopSel="",MaxWords=56,MinWords=16,MaxFragments=2'),480))
 FROM best ORDER BY score DESC, id DESC LIMIT 2

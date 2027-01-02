@@ -206,7 +206,11 @@ The current conversation is excluded from that search.
 For a manual chat or task, the selected model checks enabled context before work.
 Written requests and requests from a call follow the same path. A local word search
 selects up to two short excerpts from different related chats. At least two terms
-from the request must match the same reply. The model can look up more detail
+from the request must match the same reply. If this lookup exceeds 1.5 seconds,
+the turn continues without automatic excerpts. A direct search has a separate
+five-second limit and reports a failed lookup if it times out. Search expressions determine
+which replies match. Excerpts use the individual words to locate passages within
+those replies. The model can look up more detail
 when needed, including partway through a check. History is reference material
 and cannot approve actions.
 
