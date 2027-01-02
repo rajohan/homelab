@@ -188,6 +188,9 @@ export class CallWork {
     delegate(id: string, offset: number) {
         if (this.signal.aborted || this.seen.has(id)) return;
         this.seen.add(id);
+        // Cancel Live's automatic acknowledgement for each delegation before
+        // waiting for captions. Only the chat can supply a reply ID for progress.
+        this.append("thinking", id, "");
         const turn = this.collecting;
         if (
             turn &&
@@ -209,17 +212,14 @@ export class CallWork {
             return;
         }
         this.endCollection();
-        // Suppress an automatic "I'll check" while we are still matching
-        // microphone captions to a card or waiting for chat admission.
-        let status =
-            "Checking the caller's words. No work has started yet. Wait for a chat card before asking any question, even about format.";
-        if (this.current)
-            status =
-                "A response is still needed. No answer has been confirmed. Wait for the card result.";
-        else if (this.running)
-            status =
-                "Wait for the chat to identify a new request. Do not announce or repeat previous work.";
-        this.append("thinking", id, status);
+        if (this.current || this.running)
+            this.append(
+                "thinking",
+                id,
+                this.current
+                    ? "A response is still needed. No answer has been confirmed. Wait for the card result."
+                    : "Wait for the chat to identify a new request. Do not announce or repeat previous work."
+            );
         if (!this.current && this.pending.length >= 4) {
             this.append(
                 "commentary",

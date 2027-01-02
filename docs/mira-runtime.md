@@ -599,7 +599,9 @@ an action. A confirmed decision applies only to that request. Speech grants no
 lasting permission and never counts as a verified Knowledge decision.
 The call follows the original request and its question continuations. Live gets
 the current phase, active plan step and recent operation names and states.
-It summarizes completed public progress messages and the final answer aloud.
+These status changes stay silent. For longer tasks, Mira writes a short update
+at the start and at meaningful milestones. Live reads completed public updates
+and the final answer aloud, each linked to its chat message.
 A pending decision takes precedence over narration. Mira can continue independent
 work and must wait for an answer before proceeding with the affected step.
 If a question is missed or the answer is unclear, use the same card in Chat.
