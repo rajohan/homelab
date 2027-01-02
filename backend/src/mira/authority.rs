@@ -269,6 +269,16 @@ impl RunPrincipal {
                 _ => false,
             };
         }
+        if let Some(delete) = super::record_delete::action(operation) {
+            return self.direct_chat
+                && self.partner().is_none()
+                && self
+                    .dashboard
+                    .as_ref()
+                    .is_some_and(|m| m.is_mira_profile() && m.has_grant(delete.grant()))
+                && (!matches!(delete, super::record_delete::Action::Conversation)
+                    || self.history);
+        }
         if super::dashboard::operation(operation) {
             return (self.manual || self.report)
                 && self.dashboard.as_ref().is_some_and(|m| {
@@ -389,6 +399,7 @@ impl RunPrincipal {
             "mira_work_results" => self.manual && self.recall && self.partner().is_none(),
             "mira_conversation_history" | "mira_history_read" => self.recall,
             "mira_history_search" => self.history,
+            "mira_history_titles" => self.allows(super::record_delete::CONVERSATION),
             "mira_dashboard_state" => self.manual || self.report,
             "tasks.list" | "tasks.read" | "tasks.progress" | "tasks.references"
             | "mira_reports_list" | "mira_runs_list" => true,
@@ -492,6 +503,8 @@ impl RunPrincipal {
         // Recheck the connected account before returning linked conversation
         // names, automatic windows or infrastructure targets on schedules.
         let dashboard = super::dashboard::operation(operation)
+            || super::record_delete::action(operation).is_some()
+            || operation == "mira_history_titles"
             || matches!(
                 operation,
                 super::operations::PUBLISH

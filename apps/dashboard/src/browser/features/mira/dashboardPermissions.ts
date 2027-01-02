@@ -13,6 +13,22 @@ export const dashboardPermissions: typeof capabilityDetails = {
         label: "Show linked chat titles",
         description: "Include chat titles in run results when chat history is enabled.",
     },
+    "mira:conversations:delete": {
+        group: "Mira",
+        label: "Delete other chats",
+        description:
+            "Delete a finished chat and its threads. Requires chat history in both chats.",
+    },
+    "mira:reports:delete": {
+        group: "Mira",
+        label: "Delete reports",
+        description: "Remove report content and keep its references and run history.",
+    },
+    "tasks:delete": {
+        group: "Tasks",
+        label: "Delete tasks",
+        description: "Remove task details, progress notes and linked code job content.",
+    },
     "updates:publish": {
         group: "Updates",
         label: "Collect update inventory",

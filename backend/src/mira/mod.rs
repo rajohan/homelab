@@ -269,6 +269,7 @@ pub(crate) use proposals::lock_owner as lock_proposals;
 mod questions;
 mod reactions;
 pub(crate) use questions::proposal_questions_transport;
+mod record_delete;
 pub(crate) mod reminders;
 mod reports;
 mod runs;
@@ -379,6 +380,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(reactions::OPS)
         .chain(codex::images::OPS)
         .chain(reports::OPS)
+        .chain(record_delete::OPS)
         .chain(operations::OPS)
         .chain(files::OPS)
         .chain(runtime::workspace::OPS)
@@ -734,6 +736,7 @@ pub async fn call(
 
 pub(crate) fn run_only(operation: &str) -> bool {
     if runtime::workspace::is_tool(operation)
+        || record_delete::OPS.iter().any(|tool| tool.name == operation)
         || crate::browser::model::handles(operation)
         || operations::handles(operation)
         || crate::companion::model::handles(operation)
@@ -759,6 +762,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_attachment_read"
             | "mira_conversation_history"
             | "mira_work_results"
+            | "mira_history_titles"
             | "mira_history_search"
             | "mira_history_read"
             | "mira_request_user_input"

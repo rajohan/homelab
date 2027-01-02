@@ -165,25 +165,41 @@ pub(super) async fn call(
         "mira_reports_change" => {
             let q: Change = serde_json::from_value(input)?;
             let mut tx = pool.begin().await?;
-            let action = q.action.value();
-            let changed=sqlx::query("UPDATE mira_reports SET archived_at=CASE WHEN $4='archive' THEN now() END,
-                deleted_at=CASE WHEN $4='delete' THEN now() END,markdown=CASE WHEN $4='delete' THEN '' ELSE markdown END,
-                title=CASE WHEN $4='delete' THEN 'Deleted report' ELSE title END,version=version+1
-                WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL")
-                .bind(q.id).bind(owner).bind(q.version).bind(action).execute(&mut *tx).await?;
-            require_changed(changed.rows_affected())?;
-            crate::event(
-                &mut tx,
-                owner,
-                &format!("report.{action}"),
-                &q.id.to_string(),
-            )
-            .await?;
+            change_in(&mut tx, owner, q).await?;
             tx.commit().await?;
             Ok(Value::Null)
         }
         _ => Err(Error::missing("Unknown report operation.")),
     }
+}
+
+pub(super) async fn delete_in(
+    tx: &mut turns::Tx<'_>,
+    owner: &str,
+    target: Versioned,
+) -> Result<(), Error> {
+    change_in(
+        tx,
+        owner,
+        Change {
+            id: target.id,
+            version: target.version,
+            action: Action::Delete,
+        },
+    )
+    .await
+}
+
+async fn change_in(tx: &mut turns::Tx<'_>, owner: &str, q: Change) -> Result<(), Error> {
+    let action = q.action.value();
+    let changed=sqlx::query("UPDATE mira_reports SET archived_at=CASE WHEN $4='archive' THEN now() END,
+            deleted_at=CASE WHEN $4='delete' THEN now() END,markdown=CASE WHEN $4='delete' THEN '' ELSE markdown END,
+            title=CASE WHEN $4='delete' THEN 'Deleted report' ELSE title END,version=version+1
+            WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL")
+            .bind(q.id).bind(owner).bind(q.version).bind(action).execute(&mut **tx).await?;
+    require_changed(changed.rows_affected())?;
+    crate::event(tx, owner, &format!("report.{action}"), &q.id.to_string()).await?;
+    Ok(())
 }
 
 pub(super) async fn create_in(

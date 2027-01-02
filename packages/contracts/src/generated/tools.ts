@@ -2651,6 +2651,10 @@ export interface ToolContracts {
         input: Create1;
         output: Record1;
     };
+    mira_conversations_delete: {
+        input: Versioned;
+        output: null;
+    };
     mira_conversations_file: {
         input: FileInput;
         output: Moved;
@@ -2791,6 +2795,10 @@ export interface ToolContracts {
         input: Search1;
         output: SearchPage;
     };
+    mira_history_titles: {
+        input: Titles;
+        output: Page9;
+    };
     mira_homelab_diagnose: {
         input: Diagnose;
         output: InspectionResult;
@@ -2861,11 +2869,11 @@ export interface ToolContracts {
     };
     mira_knowledge_library: {
         input: List2;
-        output: Page9;
+        output: Page10;
     };
     mira_knowledge_list: {
         input: List2;
-        output: Page9;
+        output: Page10;
     };
     mira_knowledge_lookup: {
         input: Search2;
@@ -2921,11 +2929,11 @@ export interface ToolContracts {
     };
     mira_mail_deliveries: {
         input: Before;
-        output: Page10;
+        output: Page11;
     };
     mira_mail_drafts_list: {
         input: Filter1;
-        output: Page10;
+        output: Page11;
     };
     mira_mail_list: {
         input: Window;
@@ -2981,7 +2989,7 @@ export interface ToolContracts {
     };
     mira_memory_list: {
         input: List3;
-        output: Page11;
+        output: Page12;
     };
     mira_memory_restore: {
         input: Versioned;
@@ -3004,8 +3012,8 @@ export interface ToolContracts {
         output: Action4;
     };
     mira_proposals_actions: {
-        input: Page12;
-        output: Page13;
+        input: Page13;
+        output: Page14;
     };
     mira_proposals_answer: {
         input: Answer;
@@ -3031,9 +3039,13 @@ export interface ToolContracts {
         input: Create3;
         output: Record1;
     };
+    mira_reports_delete: {
+        input: Versioned;
+        output: null;
+    };
     mira_reports_list: {
         input: List4;
-        output: Page14;
+        output: Page15;
     };
     mira_reports_read: {
         input: Record;
@@ -3049,7 +3061,7 @@ export interface ToolContracts {
     };
     mira_runs_list: {
         input: List5;
-        output: Page15;
+        output: Page16;
     };
     mira_runs_read: {
         input: Read1;
@@ -3146,7 +3158,7 @@ export interface ToolContracts {
     };
     mira_work_results: {
         input: Request10;
-        output: Page16;
+        output: Page17;
     };
     mira_workspace_show: {
         input: ShowPane;
@@ -3280,8 +3292,8 @@ export interface ToolContracts {
     };
     ops_logs_query: {
         input: Input6;
-        output: Page17 | Projected;
-        unpagedOutput: Page17;
+        output: Page18 | Projected;
+        unpagedOutput: Page18;
     };
     ops_logs_sources: {
         input: OpsAlertsRecurringInput;
@@ -3410,8 +3422,8 @@ export interface ToolContracts {
     };
     ops_security_requests: {
         input: OpsSecurityRequestsInput;
-        output: Page18 | Projected;
-        unpagedOutput: Page18;
+        output: Page19 | Projected;
+        unpagedOutput: Page19;
     };
     ops_security_router: {
         input: OpsAlertsRecurringInput;
@@ -3544,11 +3556,11 @@ export interface ToolContracts {
     };
     tasks_list: {
         input: Filters;
-        output: Page19;
+        output: Page20;
     };
     tasks_progress: {
         input: ProgressPage;
-        output: Page20;
+        output: Page21;
     };
     tasks_read: {
         input: Lookup;
@@ -7809,6 +7821,19 @@ export interface SearchPage {
         title: string;
     }[];
 }
+export interface Titles {
+    before?: string | null;
+    query: string;
+}
+export interface Page9 {
+    nextCursor: string | null;
+    rows: {
+        id: string;
+        title: string;
+        updatedAt: string;
+        version: number;
+    }[];
+}
 export interface Diagnose {
     query: Recipe;
     target: string;
@@ -8088,7 +8113,7 @@ export interface List2 {
     archived?: boolean;
     before?: string | null;
 }
-export interface Page9 {
+export interface Page10 {
     nextCursor: string | null;
     rows: {
         area: string | null;
@@ -8411,7 +8436,7 @@ export interface MailCounts {
     received: number;
     unread: number;
 }
-export interface Page10 {
+export interface Page11 {
     nextCursor: string | null;
     rows: {
         content: {
@@ -8717,7 +8742,7 @@ export interface List3 {
     deleted?: boolean;
     search?: string;
 }
-export interface Page11 {
+export interface Page12 {
     nextCursor: string | null;
     rows: {
         content: string;
@@ -8787,7 +8812,7 @@ export interface Action3 {
     id: string;
     kind: Kind7;
 }
-export interface Page12 {
+export interface Page13 {
     before?: Cursor5 | null;
     id?: string | null;
 }
@@ -8796,7 +8821,7 @@ export interface Cursor5 {
     id: string;
     kind: Kind8;
 }
-export interface Page13 {
+export interface Page14 {
     nextCursor: {
         createdAt: string;
         id: string;
@@ -8856,7 +8881,7 @@ export interface List4 {
     source?: Source6 | null;
     until?: string | null;
 }
-export interface Page14 {
+export interface Page15 {
     nextCursor: string | null;
     rows: {
         archivedAt: string | null;
@@ -8959,7 +8984,7 @@ export interface Sort1 {
     direction: Direction2;
     id: string;
 }
-export interface Page15 {
+export interface Page16 {
     nextCursor: {
         id: string;
         sort: {
@@ -9702,7 +9727,7 @@ export interface Request10 {
     offset?: number;
     receiptId?: string | null;
 }
-export interface Page16 {
+export interface Page17 {
     entries: {
         exitCode: number | null;
         finishedAt: string;
@@ -10739,7 +10764,7 @@ export interface Field {
     name: Identifier;
     value: string;
 }
-export interface Page17 {
+export interface Page18 {
     entries: {
         fields: {
             [k: string]: string;
@@ -11958,7 +11983,7 @@ export interface OpsSecurityRequestsInput {
      */
     search?: string;
 }
-export interface Page18 {
+export interface Page19 {
     /**
      * Items: Ordered by start time and a stable tie breaker in `id`.
      */
@@ -12841,7 +12866,7 @@ export interface Filters {
     search?: string;
     status?: "todo" | "in_progress" | "blocked" | "done";
 }
-export interface Page19 {
+export interface Page20 {
     nextCursor:
         | string
         | {
@@ -12892,7 +12917,7 @@ export interface ProgressPage {
     before?: string;
     id: string;
 }
-export interface Page20 {
+export interface Page21 {
     nextCursor: string | null;
     /**
      * @maxItems 30

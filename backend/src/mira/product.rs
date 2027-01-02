@@ -1,7 +1,8 @@
 use super::{authority::RunPrincipal, *};
 
 pub(crate) fn change(op: &str) -> bool {
-    integration_records::mail::chat::handles(op)
+    record_delete::action(op).is_some()
+        || integration_records::mail::chat::handles(op)
         || integration_records::actions::handles(op)
         || matches!(
             op,
@@ -98,7 +99,7 @@ async fn write_reviewed(
     let mut tx = pool.begin().await?;
     automations::controls(&mut tx, owner).await?;
     proposals::lock_owner(&mut tx, owner).await?;
-    if let Some(decision) = decision {
+    if let Some(decision) = &decision {
         decision.lock(&mut tx, run).await?;
     }
     sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE")
@@ -152,7 +153,12 @@ async fn write_reviewed(
             "For your active task, include work with its current version and status: in_progress, blocked, or done.",
         ));
     }
-    let result = if let Some(mail) = mail.as_ref() {
+    let result = if let Some(delete) = record_delete::action(op) {
+        if decision.is_none() {
+            return Err(Error::forbidden("Deletion requires a reviewed request."));
+        }
+        delete.apply(&mut tx, run, op, input.clone()).await?
+    } else if let Some(mail) = mail.as_ref() {
         mail.apply(&mut tx, run, imported).await?
     } else if let Some(pending) = pending {
         let delivered = files::deliver(&mut tx, run, pending).await?;

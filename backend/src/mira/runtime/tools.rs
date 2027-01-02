@@ -178,6 +178,7 @@ fn policy(op: &str) -> Policy {
         | "mira_conversation_history"
         | "mira_work_results"
         | "mira_history_read"
+        | "mira_history_titles"
         | "mira_history_search"
         | "mira_homelab_targets"
         | "mira_homelab_inspect"

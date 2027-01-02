@@ -209,6 +209,15 @@ control Mira. A saved profile takes precedence even when paused. Changing it
 invalidates outstanding Dashboard authorizations and proposals. Jobs already
 submitted stay in the worker queue.
 
+**Delete tasks**, **Delete reports** and **Delete other chats** are independent
+choices for the lead in a direct chat. Each starts off, even if a linked API
+account can delete records. Mira checks the record title and version before
+review. The usual approval card appears when confirmation is needed. A chat
+must be open to history in both conversations, outside the archive and distinct
+from the current chat. Its delegated threads go with it. Active work and pending
+code cleanup block deletion of the affected task or conversation. A report
+keeps its references and run history.
+
 Set `HOMELAB_MIRA_DASHBOARD_OWNER` to the operator ID and
 `HOMELAB_MIRA_DASHBOARD_ORIGIN` to the canonical HTTPS dashboard origin on
 the executor. Choose **Set up** to grant access. To use a linked account instead

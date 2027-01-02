@@ -248,6 +248,9 @@ impl Intent {
 // against the task. Dedicated approval/consent endpoints are never substituted
 // for by an ALLOW, and an automation never acquires direct-chat authority.
 pub(super) fn external(op: &str) -> bool {
+    if super::record_delete::action(op).is_some() {
+        return true;
+    }
     if super::dashboard::operation(op) {
         return !super::dashboard::read(op) && op != "ops_updates_check";
     }
@@ -287,7 +290,14 @@ pub(super) async fn before(
     if turns::fingerprint(input)? != intent.original {
         return Err(changed());
     }
-    let evidence = json!({"tool":tool, "arguments":input});
+    let mut evidence = json!({"tool":tool, "arguments":input});
+    if let Some(delete) = super::record_delete::action(op) {
+        let (title, impact) = delete
+            .target(&mut *pool.acquire().await?, who, input)
+            .await?;
+        evidence["target"] = json!(title);
+        evidence["impact"] = json!(impact);
+    }
     // Transcribed speech can request work, but it is not a confirmation to
     // send, publish or operate a service. Keep the usual one-use chat control.
     if !who.from_call && intent.permits(&evidence, None).await {

@@ -111,11 +111,21 @@ pub(super) struct Detail {
     pub context: Vec<Neighbor>,
 }
 
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Title {
+    pub id: Uuid,
+    title: String,
+    version: i32,
+    updated_at: String,
+}
+
 pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
     Some(match name {
         "mira_work_results" => serialized_schema::<work::Page>(),
         "mira_conversation_history" => serialized_schema::<BrowsePage>(),
         "mira_history_search" => serialized_schema::<SearchPage>(),
+        "mira_history_titles" => serialized_schema::<crate::mira::output::Page<Title>>(),
         "mira_history_read" => serialized_schema::<Detail>(),
         _ => return None,
     })
