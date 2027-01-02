@@ -16,7 +16,15 @@ pub(crate) fn encode(
     jpeg: bool,
     budget: usize,
 ) -> Result<Option<Vec<u8>>> {
-    Ok(encode_frame(pixels, w, h, jpeg, budget, false)?.map(|(bytes, _, _)| bytes))
+    Ok(encode_frame(pixels, w, h, jpeg, budget, Size::Original)?
+        .map(|(bytes, _, _)| bytes))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Size {
+    Original,
+    Window,
+    Compact,
 }
 
 /// Desktop callers own their scaling. A captured window can use WIC's
@@ -27,7 +35,7 @@ pub(crate) fn encode_frame(
     h: u32,
     jpeg: bool,
     budget: usize,
-    resize_jpeg: bool,
+    size: Size,
 ) -> Result<Option<(Vec<u8>, u32, u32)>> {
     let factory: IWICImagingFactory = unsafe {
         CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?
@@ -104,12 +112,16 @@ pub(crate) fn encode_frame(
         }
     };
     let native = src.cast::<IWICBitmapSource>()?;
-    let original = encode(&native, w, h)?;
-    if jpeg && !resize_jpeg || original.is_some() {
-        return Ok(original.map(|bytes| (bytes, w, h)));
+    let longest = w.max(h);
+    // A compact readback never needs a speculative full-size JPEG. This
+    // also avoids encoding a whole 4K frame just to discard it over budget.
+    if size != Size::Compact || longest <= 1600 {
+        let original = encode(&native, w, h)?;
+        if jpeg && size == Size::Original || original.is_some() {
+            return Ok(original.map(|bytes| (bytes, w, h)));
+        }
     }
     for limit in [1600, 1024, 640] {
-        let longest = w.max(h);
         if longest <= limit {
             continue;
         }
@@ -119,7 +131,14 @@ pub(crate) fn encode_frame(
         }
         let scaler = unsafe { factory.CreateBitmapScaler()? };
         unsafe {
-            scaler.Initialize(&native, sw, sh, WICBitmapInterpolationModeFant)?;
+            // Beyond 2:1, area averaging cuts aliasing and the bytes
+            // sent over the wire. Use linear interpolation for smaller shrinks.
+            let mode = if size == Size::Compact && longest <= 2 * limit {
+                WICBitmapInterpolationModeLinear
+            } else {
+                WICBitmapInterpolationModeFant
+            };
+            scaler.Initialize(&native, sw, sh, mode)?;
         }
         if let Some(output) = encode(&scaler.cast::<IWICBitmapSource>()?, sw, sh)? {
             return Ok(Some((output, sw, sh)));

@@ -3,7 +3,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[path = "sequence.rs"]
+pub(super) mod sequence;
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(super) enum ComputerTarget {
     /// Return only temporary window choices. This gives no input authority.
@@ -12,6 +15,13 @@ pub(super) enum ComputerTarget {
     Window { id: Uuid },
     /// Work visually in this window only, while it has foreground focus.
     Foreground { id: Uuid },
+    /// Select a single exact window title supplied by the operator. No partial matches.
+    Named {
+        #[schemars(length(min = 1, max = 128))]
+        title: String,
+        /// True only for an already focused window. Otherwise stay in the background.
+        foreground: bool,
+    },
     /// Return explicitly to foreground control of the shared displays.
     Desktop,
 }
@@ -25,7 +35,7 @@ pub(super) struct Observe {
     /// Prefer labeled controls for a single window. Fall back to a fresh frame when needed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub elements_only: bool,
-    /// Request a smaller all-displays frame when fine detail is unnecessary.
+    /// Request a smaller window or display frame for motion and quick checks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compact: bool,
     /// For an explicit monitoring request, wake the model on a change or after this many seconds.
@@ -97,6 +107,13 @@ pub(super) enum Direction {
     deny_unknown_fields
 )]
 pub(super) enum Input {
+    /// One focused app window in direct chat. Use 1-6 holds totaling at most
+    /// 2000 ms, or 2-6 steps of visible clicks with optional typing as the last step.
+    Sequence {
+        observation_id: Uuid,
+        #[schemars(length(min = 1, max = 6))]
+        steps: Vec<sequence::Step>,
+    },
     Click {
         observation_id: Uuid,
         x: u16,
@@ -194,6 +211,7 @@ impl Operation {
         match self {
             Self::Observe(_) => "observe",
             Self::Input(input) => match input {
+                Input::Sequence { .. } => "sequence",
                 Input::Click { .. } => "click",
                 Input::ClickElement { .. } => "click_element",
                 Input::Type { .. } => "type",
@@ -218,7 +236,7 @@ impl Operation {
         let input = match self {
             Self::Input(input) => input,
             Self::Observe(options) => {
-                if let Some(target) = options.target {
+                if let Some(target) = &options.target {
                     if !chat || options.changes_since.is_some() {
                         return false;
                     }
@@ -228,9 +246,16 @@ impl Operation {
                                 && !options.compact
                                 && options.watch_seconds.is_none();
                         }
-                        ComputerTarget::Window { id }
-                        | ComputerTarget::Foreground { id }
-                            if id.is_nil() || options.compact =>
+                        ComputerTarget::Named { title, .. }
+                            if title.trim().is_empty()
+                                || title.chars().count() > 128
+                                || title.chars().any(char::is_control) =>
+                        {
+                            return false;
+                        }
+                        ComputerTarget::Foreground { id }
+                        | ComputerTarget::Window { id }
+                            if id.is_nil() =>
                         {
                             return false;
                         }
@@ -254,6 +279,7 @@ impl Operation {
             && (input.guide()
                 || mode == "control"
                     && match input {
+                        Input::Sequence { .. } => chat,
                         Input::ClickElement { .. } => scope == "window" || chat,
                         Input::Type {
                             element_token: Some(_),
@@ -265,6 +291,18 @@ impl Operation {
                     })
     }
 }
+// The Windows supervisor and the backend agree on which outcomes can carry
+// an observation. The worker can report dispatch, never the effect in the app.
+pub(super) fn sequence_result(effect: &str, sent: usize, requested: usize) -> bool {
+    match effect {
+        "unverified" => sent == requested,
+        "refused" => sent == 0,
+        "partial" => sent < requested,
+        "unknown" => sent <= requested,
+        _ => false,
+    }
+}
+
 impl Input {
     // Validate against the largest possible frame before dispatch. The PC
     // still checks the exact frame, token membership and local permissions.
@@ -273,6 +311,9 @@ impl Input {
             return Ok(());
         }
         Err(match self {
+            Self::Sequence { .. } => {
+                "No input sent. Use 1-6 holds totaling at most 2000 ms, or 2-6 steps consisting of clicks and an optional final single-line type. Do not mix movement and clicks."
+            }
             Self::Type {
                 element_token: Some(token),
                 ..
@@ -291,7 +332,8 @@ impl Input {
 
     pub fn observation(&self) -> Uuid {
         match self {
-            Self::Click { observation_id, .. }
+            Self::Sequence { observation_id, .. }
+            | Self::Click { observation_id, .. }
             | Self::ClickElement { observation_id, .. }
             | Self::Type { observation_id, .. }
             | Self::Move { observation_id, .. }
@@ -311,6 +353,7 @@ impl Input {
         let inside =
             |x: &u16, y: &u16| usize::from(*x) < width && usize::from(*y) < height;
         match self {
+            Self::Sequence { steps, .. } => sequence::valid(steps, width, height),
             Self::Click { x, y, .. }
             | Self::Move { x, y, .. }
             | Self::DoubleClick { x, y, .. }

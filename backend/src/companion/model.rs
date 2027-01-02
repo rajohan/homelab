@@ -1,7 +1,7 @@
 //! A direct chat addresses one pinned PC. Only that PC can start its local supervisor.
 use super::{
     Empty,
-    actions::Operation,
+    actions::{Input, Operation},
     commands, consent, device,
     operator::{self, Request},
 };
@@ -290,6 +290,16 @@ async fn enqueue(
     {
         return Err(Error::precondition("Start with a fresh observation in this run."));
     }
+    let step_count = if let Operation::Input(Input::Sequence { steps, .. }) = op {
+        if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=$1 AND owner=$2 AND state IN ('pending','sending'))")
+            .bind(who.id()).bind(who.owner()).fetch_one(&mut *tx).await?
+        {
+            return Err(Error::precondition("Read the operator's new instructions before acting."));
+        }
+        Some(steps.len() as i16)
+    } else {
+        None
+    };
     if let Operation::Input(input) = op {
         let used=sqlx::query("UPDATE mira_computer_commands SET observation_id=NULL WHERE owner=$1 AND run_id=$2 AND run_lease=$3 AND access_id=$4
              AND connection_id=$5 AND target_id=$6 AND state='consumed' AND observation_id=$7 AND created_at>clock_timestamp()-interval '1 minute'")
@@ -301,13 +311,14 @@ async fn enqueue(
         }
     }
     let added=sqlx::query("WITH timing AS MATERIALIZED (SELECT clock_timestamp() AS at)
-        INSERT INTO mira_computer_commands(id,owner,run_id,run_lease,access_id,connection_id,target_id,action,payload,created_at,expires_at)
-        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,at,at+interval '15 seconds' FROM timing
+        INSERT INTO mira_computer_commands(id,owner,run_id,run_lease,access_id,connection_id,target_id,action,payload,step_count,created_at,expires_at)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,at,at+interval '15 seconds' FROM timing
         WHERE (SELECT count(*) FROM mira_computer_commands WHERE state IN ('queued','claimed','completed'))<32
         AND (SELECT count(*) FROM mira_computer_commands WHERE owner=$2 AND state IN ('queued','claimed','completed'))<8
-        AND (SELECT count(*) FROM mira_computer_commands WHERE access_id=$5 AND created_at>at-interval '1 minute')<32
+        AND (SELECT coalesce(sum(coalesce(step_count,1)),0) FROM mira_computer_commands
+             WHERE access_id=$5 AND created_at>at-interval '1 minute')+coalesce($10::smallint,1)<=32
         AND (SELECT count(*) FROM mira_computer_commands WHERE access_id=$5)<16384 ON CONFLICT DO NOTHING")
-        .bind(rid).bind(who.owner()).bind(who.id()).bind(who.lease()).bind(id).bind(connection).bind(target).bind(op.action()).bind(serde_json::to_value(op)?).execute(&mut *tx).await?;
+        .bind(rid).bind(who.owner()).bind(who.id()).bind(who.lease()).bind(id).bind(connection).bind(target).bind(op.action()).bind(serde_json::to_value(op)?).bind(step_count).execute(&mut *tx).await?;
     if added.rows_affected() != 1 {
         return Err(Error::precondition(
             "The computer is busy or has reached its command limit.",
@@ -334,7 +345,7 @@ async fn take(
         return Err(inactive());
     }
     commands::reconcile(&mut tx, who.owner()).await?;
-    let row=sqlx::query("SELECT state,result,action FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND run_id=$3 AND run_lease=$4 AND access_id=$5 FOR UPDATE")
+    let row=sqlx::query("SELECT state,result,action,step_count FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND run_id=$3 AND run_lease=$4 AND access_id=$5 FOR UPDATE")
         .bind(rid).bind(who.owner()).bind(who.id()).bind(who.lease()).bind(grant).fetch_one(&mut *tx).await?;
     let result = match row.get::<&str, _>("state") {
         "queued" | "claimed" => None,
@@ -362,6 +373,12 @@ async fn take(
                 ),
                 "point" | "highlight" => format!(
                     "Visual guide: {}.",
+                    data["effect"].as_str().ok_or_else(inactive)?
+                ),
+                "sequence" => format!(
+                    "Windows sent {} of {} steps ({}).",
+                    data["sentSteps"].as_u64().ok_or_else(inactive)?,
+                    row.try_get::<i16, _>("step_count")?,
                     data["effect"].as_str().ok_or_else(inactive)?
                 ),
                 _ if data["effect"] == "unverified"

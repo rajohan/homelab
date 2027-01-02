@@ -63,7 +63,7 @@ impl Rpc {
             timeout: wait,
         };
         let reader = tokio::spawn(async move {
-            let mut stream = BufReader::new(stdout);
+            let mut stream = BufReader::with_capacity(frame.min(64 * 1024), stdout);
             let mut line = Vec::new();
             loop {
                 line.clear();

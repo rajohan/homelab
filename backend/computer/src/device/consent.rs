@@ -1,6 +1,6 @@
 use super::{
     Device, Failure, Result,
-    actions::Operation,
+    actions::{Input, Operation},
     cancelled,
     host::{self, Driver},
     rpc::Rpc,
@@ -160,7 +160,7 @@ impl Grant<'_> {
             }
             let mut dispatched = false;
             let operation = async {
-                self.check(surface).await?;
+                let permit = self.check(surface).await?;
                 let observe = matches!(command.operation, Operation::Observe(_));
                 if !command.operation.permitted(
                     &self.request.mode,
@@ -171,7 +171,7 @@ impl Grant<'_> {
                 }
                 let mut result = if let Operation::Observe(options) = &command.operation
                     && let Some(reply) = driver
-                        .select_target(surface, &mut selection, options.target)
+                        .select_target(surface, &mut selection, options.target.clone())
                         .await?
                 {
                     if options.changes_since.is_some() {
@@ -179,6 +179,17 @@ impl Grant<'_> {
                     } else {
                         reply
                     }
+                } else if matches!(
+                    command.operation,
+                    Operation::Input(Input::Sequence { .. })
+                ) && (permit.saturating_duration_since(Instant::now())
+                    < Duration::from_secs(3)
+                    || until.saturating_duration_since(Instant::now())
+                        < Duration::from_secs(5))
+                {
+                    // The claim clock includes long polling. Leave room for
+                    // a full hold, release and acknowledgement on the PC.
+                    json!({"effect":"refused","sentSteps":0})
                 } else {
                     if observe && driver.rotate_due() {
                         driver.close_worker().await?;
@@ -192,6 +203,11 @@ impl Grant<'_> {
                         .await?
                 };
                 let delivered = Instant::now();
+                // A revoked permit after a known native outcome ends this
+                // grant just like monitor(). Keep transport and receipt
+                // failures strict. Never resend an unacknowledged action.
+                let unknown = result["effect"] == "unknown";
+                dispatched = unknown;
                 self.check(surface).await?;
                 // Inspect on the PC, without another model turn. Never repeat an
                 // action on an uncertain result. Guide marks do not send input.
@@ -202,6 +218,8 @@ impl Grant<'_> {
                         Some("confirmed" | "unverified")
                     )
                     && !driver.rotate_due()
+                    && until.saturating_duration_since(Instant::now())
+                        >= Duration::from_secs(2)
                 {
                     // Let the window process queued Windows input. Count the
                     // permit round trip towards this short repaint interval.
@@ -224,7 +242,7 @@ impl Grant<'_> {
                         result["observation"] = after;
                     }
                 }
-                let unknown = result["effect"] == "unknown";
+                dispatched = !observe;
                 let mut receipt = self.binding();
                 receipt["commandId"] = json!(command.command_id);
                 receipt["result"] = result;

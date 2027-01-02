@@ -70,8 +70,9 @@ The Windows computer worker loads the official CUA Driver DLL through its public
 
 ## Window authority and observations
 
-In direct chat Mira starts with window choices on the selected PC. She can
-use controls in the background, or work visually in one focused window.
+In direct chat Mira selects one window on the chosen PC. She can use an
+exact title you provide or get temporary window choices. She can work
+with controls in the background or visually in one focused window.
 Only an explicit desktop target captures all displays. A manual invitation
 uses the target and delivery mode the operator selected. Each window is bound
 to its executable, PID, process creation time and native handle. The SDK
@@ -81,15 +82,17 @@ sharing for origin isolation. View mode accepts guidance but no input.
 
 The paired companion checks the current owner/run lease, local stop, pauses, connection generation and interactive OS desktop state before each call and before returning results. The driver's `desktopUnlocked` and `desktopCaptureAuthorized` fields report capture permission, **not** Windows lock state. A paired Windows companion must run in the user's interactive session and supply an independently qualified lock/sleep/disconnect check.
 
-An observation expires after one minute and permits at most one input. A new
-observation invalidates the previous one. Overlapping calls are refused.
+An observation expires after one minute and permits at most one input
+request, including a single sequence. A new observation invalidates
+the previous one. Overlapping calls are refused.
 Control trees set `coordinateInput` to false. A focused visual window uses
 Windows Graphics Capture for the selected window alone. Gestures are mapped
 from the returned frame into its visible bounds. The worker checks focus,
 operator activity, window placement, hit targets and the pixels around each
 press or release. Losing focus or moving the window invalidates input. A clickable token and a text field token have different formats and
 cannot substitute for each other. Screen content and labels are untrusted.
-An incomplete tree needs a fresh image. PNG and JPEG frames pass the same
+An incomplete tree needs a fresh image. In direct chat, `elementsOnly`
+uses a compact image if controls alone are insufficient. PNG and JPEG frames pass the same
 size, signature and dimension checks as the runtime image transport.
 
 Input never automatically changes delivery mode or retries. Driver effects remain `confirmed`, `partial`, `unverified`, `refused` or `unknown`. A resolved native call is not proof that the application changed. Errors or cancellations after dispatch are conservatively `unknown` and retire the session. Local stop immediately blocks new calls, aborts admitted calls and releases the native runtime. The native driver runs in a supervised child. Requests have a maximum ten-second deadline; cancellation, invalid replies or timeout retire that child and wait for exit, forcing termination after a two-second grace period. No input is automatically replayed on a replacement process.
@@ -399,13 +402,19 @@ The producer requires a live executor lease and a committed `running` receipt fo
 
 Commands expire after at most fifteen seconds from admission and at most ten seconds from claim. Expired queued work is refused; expired or revoked dispatched work becomes unknown. Both clear content and retire that access. Human/local stop, reconnect, device revocation and conversation deletion erase outstanding content immediately. Periodic resource cleanup handles expiry, worker loss and pauses even while the model provider is unavailable. Expiry also denies fresh PC permits before cleanup runs; the existing local permit and operation deadlines remain mandatory.
 
-Storage is bounded to one outstanding command per access, eight per account and thirty-two globally, with at most 32 per minute and 16,384 in total for each grant. Both model runtimes allow up to 16,384 tool calls per turn; explicitly selected run deadlines and stop controls still apply. Ordinary direct Chat has no elapsed-time limit. The server refuses excess work before dispatch, so the companion's non-evicting replay history cannot unexpectedly terminate a retained grant. If cleanup stops, admission fails at capacity. Replay tombstones contain no input or image payload. A consumed observation retains only its opaque observation ID, bound to the originating run and lease; retained grants reject input using another reply's observation before it reaches the PC. Observation results reuse the runtime image validation and dimension checks. No command data is copied to audit logs.
+Storage is bounded to one outstanding command per access, eight per account and thirty-two globally, with at most 32 actions per minute and 16,384 command receipts per grant. Each step in a sequence counts separately towards the per-minute limit. Both model runtimes allow up to 16,384 tool calls per turn. Run deadlines and stop controls still apply. Ordinary direct Chat has no elapsed-time limit. The server refuses excess work before dispatch, so the companion's non-evicting replay history cannot unexpectedly terminate a retained grant. If cleanup stops, admission fails at capacity. Replay tombstones contain no input or image payload. A consumed observation retains only its opaque observation ID, bound to the originating run and lease; retained grants reject input using another reply's observation before it reaches the PC. Observation results reuse the runtime image validation and dimension checks. No command data is copied to audit logs.
 
 ## Executor visual tools
 
 Manual runs expose `mira_computer_observe` and `mira_computer_input` through the ordinary durable tool receipt router. Only trusted service context supplies the committed receipt ID, owner and run lease. The model cannot choose a different PC, enable control or accept a local prompt. Automated runs cannot use either tool.
 
-In direct chat, `target: {"kind":"windows"}` returns up to 64 short window
+If the operator gives a window's exact title, use
+`target: {"kind":"named","title":"Example","foreground":false}` in direct chat.
+Use `true` for gestures only when the window already has focus. Windows
+requires a unique match and checks the window identity again. An ambiguous
+match or incomplete inventory returns `unavailable`.
+
+Otherwise `target: {"kind":"windows"}` returns up to 64 short window
 labels and random IDs valid for one minute. This list grants no input.
 Use `target: {"kind":"window","id":"…"}` for direct controls. If an
 app needs keyboard input or gestures, use `target: {"kind":"foreground","id":"…"}`
@@ -755,12 +764,13 @@ provider cannot block a screenshot.
 
 The helper crops invisible resize margins from known whole-window WGC surfaces
 to physical DWM frame bounds with a one-pixel inset, matching the existing window
-coordinate convention. Unknown origins are refused. Raw PNGs are capped at 1792
-KiB so Base64 plus the worst-case escaped accessibility tree fits both private
-transport envelopes. Dense images are resampled from the already cropped target
+coordinate convention. Unknown origins are refused. In direct chat a
+background window can supply a compact JPEG with `compact: true`. A full
+read uses PNG. Both are capped at 1792 KiB so the encoded frame and
+accessibility tree fit in the private transport. Dense images are resampled from the already cropped target
 with bounded 1600, 1024 and 640 pixel attempts, preserving aspect ratio. This does
 not expand capture scope or enable coordinate input. Changed bounds, unsupported
-capture, timeouts, excessive frames and invalid or incomplete PNGs fail without exporting pixels. A
+capture, timeouts, excessive frames and invalid or incomplete images fail without exporting pixels. A
 missing helper fails package validation before pairing. The helper inherits the
 worker's Windows process job; Stop aborts a pending capture and cleanup waits for
 its exit. View-only policy and the adapter both refuse input.
@@ -794,12 +804,52 @@ For apps that require native gestures Mira can work inside one focused window.
 Windows mouse input can move the system pointer. Switching apps or using
 the mouse can interrupt a foreground gesture without ending the session.
 Desktop tasks can expose all displays, including other apps and notifications.
-Camera and screen sharing in a call are
-independent of PC control.
+The selected chat model plans the work and reviews the result in both
+text and voice conversations. Sharing a camera or screen in a call grants
+no PC control.
 
 A manual window invitation allows background clicks or foreground input
 according to the local selection. Changing the display layout during display
 sharing, disconnecting or locking Windows ends control.
+
+### Short sequences in one focused window
+
+In direct chat the selected model can send up to six steps in one
+`mira_computer_input` request. Windows handles the timing locally and
+can return a fresh frame at the end. Use separate requests when the next
+step depends on a new screen, a decision or confirmation.
+
+For movement, a `hold` step keeps up to four letters, digits, arrow keys
+or Space down for 16 to 2000 ms. The whole sequence can last up to two
+seconds. Optional `dx` and `dy` move the pointer during a step. Use an
+empty key list to move only the mouse. For example, these steps hold W
+throughout and add A while moving right for the middle 320 ms.
+
+```json
+{
+    "action": "sequence",
+    "observationId": "<current observation ID>",
+    "steps": [
+        { "action": "hold", "keys": ["w"], "durationMs": 240 },
+        { "action": "hold", "keys": ["w", "a"], "durationMs": 320, "dx": 40 },
+        { "action": "hold", "keys": ["w"], "durationMs": 180 }
+    ]
+}
+```
+
+The worker checks focus and activity throughout each hold. It releases the
+keys it pressed on completion or interruption. Apps decide whether to accept
+Windows input. Relative motion requires the app to confine the cursor to its
+window. Otherwise the worker checks each destination inside the window.
+
+For predictable form entry, group visible clicks with an optional final
+`type` into a native, editable, non-password Windows text field. The worker
+checks each click against the original frame and verifies the focused field
+before typing. Movement and form steps use separate requests. `sentSteps`
+counts complete steps. On a partial result, the next step may also have
+started. Check the window before continuing. Never replay uncertain input.
+
+### Page keys and displays
 
 During an active session, address the PC explicitly for a single page key.
 For example, type or say “Press Page Down on my PC” or “På PC-en, trykk
@@ -830,8 +880,8 @@ ends. The extra pixels stay on the PC. If a menu or list changes at the
 target, Mira must observe again. A moving image can also prevent a click.
 The worker rechecks foreground, input activity and held modifiers before
 dispatch. Keystrokes also require the same focused control.
-Post-action display images and observations with `compact: true` use up to
-1600 pixels on the longest side. The default observation supports finer
+For displays and focused windows, post-action images and observations
+with `compact: true` use up to 1600 pixels on the longest side. The default observation supports finer
 detail up to 3200 pixels. Use the dimensions of the
 returned frame for the next action. View-only mode cannot send input. Existing
 primary-display-only grants retain their original scope.

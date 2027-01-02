@@ -90,13 +90,17 @@ pub(super) enum Delivered {
 #[serde(deny_unknown_fields)]
 pub(super) struct Effect<'a, T> {
     effect: T,
+    /// Fully dispatched steps. Partial may include part of the next step.
+    #[serde(rename = "sentSteps")]
+    #[schemars(range(max = 6))]
+    sent_steps: Option<u8>,
     #[serde(borrow)]
     observation: Option<Observation<'a>>,
 }
 
 pub(super) type CompletedEffect<'a> = Effect<'a, Delivered>;
 
-fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
+fn result(action: &str, data: &Value, count: Option<i16>) -> Result<Option<Uuid>, Error> {
     let invalid = || Error::bad("Invalid companion command result.");
     let o = if action == "observe" {
         match ReadResult::deserialize(data)? {
@@ -131,6 +135,21 @@ fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
         }
     } else {
         let outcome = Effect::<&str>::deserialize(data)?;
+        if let Some(count) = count {
+            let sent = usize::from(outcome.sent_steps.ok_or_else(invalid)?);
+            let valid =
+                super::actions::sequence_result(outcome.effect, sent, count as usize);
+            if !valid
+                || outcome
+                    .observation
+                    .as_ref()
+                    .is_some_and(|o| o.background == Some(true))
+            {
+                return Err(invalid());
+            }
+        } else if data.get("sentSteps").is_some() {
+            return Err(invalid());
+        }
         if outcome.effect != "unknown" {
             Delivered::deserialize(&data["effect"]).map_err(|_| invalid())?;
         }
@@ -235,9 +254,11 @@ pub(super) async fn claim(
     reconcile(&mut tx, &owner).await?;
     let mut command = Value::Null;
     if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some(row)=sqlx::query(
-        "SELECT c.id,c.payload,(c.action='press' AND r.provider_turn='computer:'||r.id::text
+        "SELECT c.id,c.payload,((c.action='press' AND r.provider_turn='computer:'||r.id::text
             AND (r.created_at<=clock_timestamp()-interval '3 seconds'
-                OR EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=r.id))) IS TRUE AS stale
+                OR EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=r.id)))
+            OR (c.action='sequence' AND (c.created_at<=clock_timestamp()-interval '3 seconds'
+                OR EXISTS(SELECT FROM mira_chat_inputs WHERE run_id=r.id AND owner=r.owner AND state IN ('pending','sending'))))) IS TRUE AS stale
          FROM mira_computer_commands c JOIN mira_runs r ON r.id=c.run_id
          WHERE c.owner=$1 AND c.access_id=$2 AND c.connection_id=$3 AND c.target_id=$4
             AND c.state='queued' AND c.expires_at>clock_timestamp() FOR UPDATE OF c")
@@ -246,10 +267,11 @@ pub(super) async fn claim(
         if op.permitted(grant.try_get("mode")?,grant.try_get("scope")?,grant.try_get("automatic")?){
             let id:Uuid=row.try_get("id")?;
             if row.try_get::<bool,_>("stale")? {
-                // A short navigation command became obsolete before pickup.
+                // A short navigation command or sequence became obsolete before pickup.
                 // It never reached Windows. Keep the existing sharing session.
                 sqlx::query("UPDATE mira_computer_commands SET state='completed',payload=NULL,
-                    result=jsonb_build_object('effect','refused'),finished_at=clock_timestamp() WHERE id=$1")
+                    result=CASE WHEN action='sequence' THEN jsonb_build_object('effect','refused','sentSteps',0)
+                           ELSE jsonb_build_object('effect','refused') END,finished_at=clock_timestamp() WHERE id=$1")
                     .bind(id).execute(&mut *tx).await?;
                 super::wake::signal(&mut tx,id).await?;
                 tx.commit().await?;
@@ -286,14 +308,14 @@ pub(super) async fn finish(
     let mut tx = pool.begin().await?;
     let (dev, owner) = device::require(&mut tx, token, Some(b.connection_id)).await?;
     let mut accepted = false;
-    if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some((action,marker))=sqlx::query_as::<_,(String,Option<Uuid>)>("SELECT action, observation_id FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
+    if let Some(grant)=bound(&mut tx,&owner,dev,&b).await? && let Some((action,marker,count))=sqlx::query_as::<_,(String,Option<Uuid>,Option<i16>)>("SELECT action, observation_id, step_count FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND access_id=$3 AND connection_id=$4 AND target_id=$5 AND state='claimed' FOR UPDATE")
        .bind(f.command_id).bind(&owner).bind(b.access_id).bind(b.connection_id).bind(b.target_id).fetch_optional(&mut *tx).await?{
         if marker.is_some_and(|id| !id.is_nil()) != f.result.get("comparison").is_some() ||
            (marker == Some(Uuid::nil())) != f.result.get("windows").is_some() ||
            (f.result.get("unavailable").is_some() && !grant.try_get::<bool,_>("automatic")? && grant.try_get::<&str,_>("scope")? != "window") {
             return Err(Error::bad("The result does not match the computer request."));
         }
-        let observed=result(&action,&f.result)?;
+        let observed=result(&action,&f.result,count)?;
         if f.result["effect"]!="unknown"{accepted=sqlx::query("UPDATE mira_computer_commands SET state='completed',result=$1,observation_id=$2,finished_at=clock_timestamp() WHERE id=$3 AND state='claimed' AND expires_at>clock_timestamp()")
             .bind(&f.result).bind(observed).bind(f.command_id).execute(&mut *tx).await?.rows_affected()==1;}
         if !accepted{retire(&mut tx,&owner,b.access_id).await?;}

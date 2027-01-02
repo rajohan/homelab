@@ -164,6 +164,7 @@ pub(crate) fn get(hwnd: HWND) -> Result<Identity> {
         })
     }
 }
+pub(crate) const MAX_WINDOWS: usize = 200;
 pub(crate) fn inventory() -> Result<Vec<Identity>> {
     crate::browser::ready_desktop()?;
     unsafe extern "system" fn enumerate(hwnd: HWND, data: isize) -> i32 {
@@ -174,11 +175,11 @@ pub(crate) fn inventory() -> Result<Vec<Identity>> {
         {
             result.push(window);
         }
-        i32::from(result.len() < 200)
+        i32::from(result.len() < MAX_WINDOWS)
     }
     let mut out = Vec::new();
     let ok = unsafe { EnumWindows(Some(enumerate), (&raw mut out) as isize) };
-    if ok == 0 && out.len() < 200 {
+    if ok == 0 && out.len() < MAX_WINDOWS {
         return Err("Window enumeration unavailable".into());
     }
     Ok(out)

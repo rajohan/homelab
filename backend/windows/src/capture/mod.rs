@@ -37,11 +37,12 @@ use windows_sys::Win32::{
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 // Warm protocol, mirrored in backend/computer/src/driver/session/capture.rs:
-//   request:  "MWQ1" + 16-byte nonce
-//   response: "MWR1" + echoed nonce + little-endian u32 PNG length + PNG
+//   request:  "MWQ1" (PNG) or "MWC1" (compact JPEG) + 16-byte nonce
+//   response: "MWR1" + echoed nonce + little-endian u32 length + requested image
 //   moving:   "MWB1" + echoed nonce + little-endian zero, no image
 // All other failures terminate the helper.
 const REQUEST_MAGIC: &[u8; 4] = b"MWQ1";
+const COMPACT_MAGIC: &[u8; 4] = b"MWC1";
 const RESPONSE_MAGIC: &[u8; 4] = b"MWR1";
 const BUSY_MAGIC: &[u8; 4] = b"MWB1";
 const REQUEST_BYTES: usize = 20;
@@ -350,14 +351,26 @@ fn read_frame(
 fn capture(
     target: &Target,
     gpu: &Gpu,
+    compact: bool,
     connected: impl Fn() -> Result<()>,
 ) -> Result<Option<Vec<u8>>> {
     let Some(frame) = read_frame(target, gpu, connected)? else {
         return Ok(None);
     };
-    image::encode(&frame.pixels, frame.width, frame.height, false, 1792 * 1024)?
-        .map(Some)
-        .ok_or_else(|| "PNG exceeds capture budget".into())
+    image::encode_frame(
+        &frame.pixels,
+        frame.width,
+        frame.height,
+        compact,
+        1792 * 1024,
+        if compact {
+            image::Size::Compact
+        } else {
+            image::Size::Original
+        },
+    )?
+    .map(|(data, _, _)| Some(data))
+    .ok_or_else(|| "Image exceeds capture budget".into())
 }
 fn pending(input: &File) -> Result<usize> {
     let mut available = 0;
@@ -378,7 +391,7 @@ fn pending(input: &File) -> Result<usize> {
 }
 // Polls instead of blocking in a read: a pending synchronous read would defeat the
 // idle limit and can deadlock graphics DLLs that query stdin while loading.
-fn next_request(input: &mut File) -> Result<Option<[u8; 16]>> {
+fn next_request(input: &mut File) -> Result<Option<([u8; 16], bool)>> {
     let deadline = Instant::now() + IDLE_LIMIT;
     loop {
         match pending(input) {
@@ -395,21 +408,21 @@ fn next_request(input: &mut File) -> Result<Option<[u8; 16]>> {
     let mut request = [0; REQUEST_BYTES];
     input.read_exact(&mut request)?;
     let (magic, nonce) = request.split_at(REQUEST_MAGIC.len());
-    if magic != REQUEST_MAGIC {
+    if magic != REQUEST_MAGIC && magic != COMPACT_MAGIC {
         return Err("Invalid capture request".into());
     }
-    Ok(Some(nonce.try_into()?))
+    Ok(Some((nonce.try_into()?, magic == COMPACT_MAGIC)))
 }
 fn serve(target: &Target, mut gpu: Gpu) -> Result<()> {
     // Unbuffered handles keep PeekNamedPipe authoritative for unread input.
     let mut input = File::from(io::stdin().as_handle().try_clone_to_owned()?);
     let mut output = File::from(io::stdout().as_handle().try_clone_to_owned()?);
-    while let Some(nonce) = next_request(&mut input)? {
+    while let Some((nonce, compact)) = next_request(&mut input)? {
         target.check()?;
         if unsafe { gpu.device.GetDeviceRemovedReason() }.is_err() {
             gpu = Gpu::new()?;
         }
-        let bytes = capture(target, &gpu, || match pending(&input)? {
+        let bytes = capture(target, &gpu, compact, || match pending(&input)? {
             0 => Ok(()),
             _ => Err("Overlapping capture request".into()),
         })?;
@@ -476,7 +489,8 @@ pub fn run() -> Result<()> {
     if warm {
         return serve(&target, gpu);
     }
-    let bytes = capture(&target, &gpu, || Ok(()))?.ok_or("Window frame unavailable")?;
+    let bytes =
+        capture(&target, &gpu, false, || Ok(()))?.ok_or("Window frame unavailable")?;
     target.check()?;
     io::stdout().lock().write_all(&bytes)?;
     Ok(())
