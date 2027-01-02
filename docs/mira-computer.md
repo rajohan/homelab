@@ -430,7 +430,11 @@ edit fields. Use `type` with the current `text_field` token to replace a field's
 whole value. The worker checks the same control, process, label, bounds and a
 local digest of the previous value immediately before writing. Password,
 disabled, read-only and offscreen fields are excluded. A field token never
-sends keyboard input. The worker verifies the result by reading back the value.
+sends keyboard input. For a standard Windows Edit control, the worker also
+checks that the control's native handle still identifies the same editable
+child of the selected window and replaces its text directly without asking
+the provider to focus it. Other fields use the provider's value pattern.
+The worker verifies the result by reading back the value.
 Use `click_element` with a clickable control token. A `text_field` token is
 only for `type`. If validation rejects a reference before dispatch, observe
 the same window again and use its current controls. This requires no change
@@ -505,11 +509,12 @@ can rewrite the same user's installed files.
 Each presence generation runs the consent loop and a sequential command
 loop. Only the local controller, server acceptance and current readiness
 permits together can start the supervised worker. Viewing cannot send input.
-Ctrl+C, local Stop, expiry or network loss retire the generation and join
-native cleanup before replacement; uncertain input is never replayed. Unconfirmed
-cleanup is terminal. A temporary command-polling outage may reconnect only after
-confirmed cleanup; failed input/result delivery remains terminal. No PC listener
-or public endpoint is added.
+A negative acknowledgement for the exact command ends the current grant.
+The paired PC stays connected once local cleanup succeeds. A delivery timeout
+or a lost acknowledgement retires the connection generation. After cleanup,
+the companion can reconnect and verify the pairing again. It never replays
+uncertain input. A malformed receipt, failed cleanup or revoked pairing stops
+the connection. Local Stop and Ctrl+C take precedence over reconnecting.
 
 Explicit operator invitations use the packaged dashboard modal. Its response
 goes only to the local controller. Escape declines. After acceptance a compact
@@ -787,8 +792,9 @@ the current grant. After confirmed native cleanup,
 the paired companion reconnects before accepting another run.
 The new connection invalidates the old grant even if its best-effort stop message
 was lost; it never resumes old consent or replays the failed read.
-Unconfirmed cleanup and interrupted input remain terminal. Stop and expiry
-block another automatic start in the same run. A new PC or a follow-up
+Unconfirmed cleanup stops the connection. An interrupted input ends the
+grant even if the paired PC reconnects. Stop and expiry block another
+automatic start in the same run. A new PC or a follow-up
 message from a different device cannot switch the chat's selected PC.
 
 Direct control clicks use the SDK's `ClickPosition.Element` interface.

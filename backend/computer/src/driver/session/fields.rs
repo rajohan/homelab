@@ -25,6 +25,14 @@ use windows::{
     },
     core::BSTR,
 };
+use windows_sys::Win32::UI::{
+    Input::KeyboardAndMouse::IsWindowEnabled,
+    WindowsAndMessaging::{
+        ES_PASSWORD, ES_READONLY, GA_ROOT, GWL_STYLE, GetAncestor, GetClassNameW,
+        GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, SMTO_ABORTIFHUNG,
+        SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_SETTEXT,
+    },
+};
 
 struct Apartment;
 
@@ -38,6 +46,8 @@ impl Drop for Apartment {
 
 #[derive(PartialEq)]
 struct State {
+    handle: HWND,
+    native_edit: bool,
     label: String,
     rect: [i32; 4],
     value: [u8; 32],
@@ -171,13 +181,79 @@ impl Fields {
                     .ok()?
                     .replace(char::is_control, " ")
             };
+            let handle = element.CurrentNativeWindowHandle().ok()?;
+            let native_edit = if handle.0.is_null() {
+                false
+            } else {
+                let mut class = [0; 64];
+                let len = GetClassNameW(handle.0, class.as_mut_ptr(), class.len() as i32);
+                if len == 0 {
+                    return None;
+                }
+                String::from_utf16_lossy(&class[..len as usize])
+                    .eq_ignore_ascii_case("Edit")
+            };
+            if native_edit {
+                let exact = self.client.ElementFromHandle(handle).ok()?;
+                if !self.client.CompareElements(element, &exact).ok()?.as_bool() {
+                    return None;
+                }
+            }
             let state = State {
+                handle,
+                native_edit,
                 label,
                 rect: [r.left, r.top, r.right, r.bottom],
                 // Do not send field contents to the model or retain plaintext.
                 value: Sha256::digest(String::from_utf16(&value).ok()?.as_bytes()).into(),
             };
             Some((state, pattern))
+        }
+    }
+
+    // The standard Edit UIA provider can activate an inactive window on
+    // SetValue. Address that exact child directly, without focusing it.
+    fn set_value(
+        &self,
+        state: &State,
+        pattern: &IUIAutomationValuePattern,
+        value: &BSTR,
+    ) -> Result<(), &'static str> {
+        // SAFETY: The observed element and its native handle were revalidated.
+        // WM_SETTEXT is a system message and Windows marshals the terminated
+        // string for the recipient. Never retry with a different input method.
+        unsafe {
+            if !state.native_edit {
+                return pattern.SetValue(value).map_err(|_| "unknown");
+            }
+            let handle = state.handle.0;
+            let mut pid = 0;
+            let style = GetWindowLongW(handle, GWL_STYLE);
+            if GetWindowThreadProcessId(handle, &mut pid) == 0
+                || pid != self.pid as u32
+                || GetAncestor(handle, GA_ROOT) != self.window.0
+                || state.handle == self.window
+                || style == 0
+                || style & (ES_PASSWORD | ES_READONLY) != 0
+                || IsWindowEnabled(handle) == 0
+                || IsWindowVisible(handle) == 0
+            {
+                return Err("refused");
+            }
+            let mut result = 0;
+            let sent = SendMessageTimeoutW(
+                handle,
+                WM_SETTEXT,
+                0,
+                value.as_ptr() as isize,
+                SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
+                300,
+                &mut result,
+            );
+            if sent == 0 || result == 0 {
+                return Err("unknown");
+            }
+            Ok(())
         }
     }
 
@@ -213,8 +289,8 @@ impl Fields {
             if state != field.state || !ready() {
                 return "refused";
             }
-            if pattern.SetValue(&value).is_err() {
-                return "unknown";
+            if let Err(effect) = self.set_value(&state, &pattern, &value) {
+                return effect;
             }
             if pattern.CurrentValue().is_ok_and(|v| v == value) {
                 "confirmed"

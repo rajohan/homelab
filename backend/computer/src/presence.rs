@@ -74,6 +74,11 @@ async fn heartbeat(
     for sequence in 1..=i32::MAX {
         sleep(delay).await;
         let started = Instant::now();
+        // An immediately ready HTTP failure can win a timeout even after
+        // the lease has expired. Retire this generation before another try.
+        if started >= deadline {
+            return Err(Failure::Unavailable);
+        }
         let receipt = timeout_at(
             deadline,
             client::post::<Lease>(
@@ -95,6 +100,9 @@ async fn heartbeat(
             }
             Err(failure) => return Err(failure),
         };
+        if Instant::now() >= deadline {
+            return Err(Failure::Unavailable);
+        }
         if receipt.control_allowed || receipt.lease_seconds != 45 {
             return Err(Failure::InvalidReceipt);
         }
