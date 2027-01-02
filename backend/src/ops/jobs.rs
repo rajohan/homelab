@@ -364,7 +364,10 @@ async fn detail(pool: &PgPool, owner: &str, req: Detail) -> Result<Value, Error>
         JOIN mira_tool_receipts t ON t.id=d.receipt_id
         JOIN mira_runs r ON r.id=t.run_id AND r.owner=$1
         JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL
-        JOIN job_runs j ON j.id=$2 AND j.requested_by='automation:'||d.account_id::text
+        JOIN job_runs j ON j.id=$2 AND (
+            (d.id<>t.id AND j.requested_by='automation:'||d.account_id::text)
+            OR (d.id=t.id AND t.tool='mira_dashboard_request' AND t.state='approved'
+                AND j.requested_by='human:'||r.owner))
         WHERE d.job_ids <> '{}' AND d.job_ids @> ARRAY[$2::uuid] AND d.state='completed'
         ORDER BY d.id LIMIT 1"
     ).bind(owner).bind(req.id).fetch_optional(pool).await? {

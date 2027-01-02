@@ -346,6 +346,7 @@ pub(super) async fn decide(
             .await?;
     }
     let mut retained = None;
+    let mut dispatch = None;
     let (result, message) = if !decision.approve {
         if payload["oneUse"] == true
             && let Some(hash) = payload["requestHash"].as_str()
@@ -433,7 +434,20 @@ pub(super) async fn decide(
                 if !live {
                     return Err(Error::conflict("This request expired."));
                 }
-                retained = Some(payload);
+                if tool == operator::REQUEST {
+                    dispatch = Some(
+                        operator::Dispatch::claim(
+                            &mut tx,
+                            owner,
+                            decision.id,
+                            receipt.try_get("run_id")?,
+                            &payload,
+                        )
+                        .await?,
+                    );
+                } else {
+                    retained = Some(payload);
+                }
                 (
                     DecisionResult::Approved,
                     "Approved once for this action.".to_owned(),
@@ -516,5 +530,8 @@ pub(super) async fn decide(
     )
     .await?;
     tx.commit().await?;
+    if let Some(request) = dispatch {
+        request.execute(pool, owner).await?;
+    }
     Ok(json!(result))
 }

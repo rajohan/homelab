@@ -50,6 +50,8 @@ pub(super) struct Presets {
 
 pub(crate) fn schema(name: &str) -> Option<Value> {
     Some(match name {
+        operator::ACTIONS => serialized_schema::<operator::Controls>(),
+        operator::REQUEST => serialized_schema::<operator::Outcome>(),
         "mira_dashboard_state" => observations::output_schema(),
         "mira_runtime_models" => serialized_schema::<settings::Catalog>(),
         "mira_runs_list" => {

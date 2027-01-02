@@ -262,6 +262,7 @@ pub(crate) use lifecycle::reopen as reopen_task_chat;
 pub(crate) mod memory;
 mod observations;
 mod operations;
+mod operator;
 pub(crate) mod output;
 pub(crate) mod product;
 mod proposals;
@@ -381,6 +382,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(codex::images::OPS)
         .chain(reports::OPS)
         .chain(record_delete::OPS)
+        .chain(operator::OPS)
         .chain(operations::OPS)
         .chain(files::OPS)
         .chain(runtime::workspace::OPS)
@@ -588,6 +590,9 @@ pub async fn call(
         let receipt = active_receipt()?;
         return operations::call(pool, &who, receipt, op, input).await;
     }
+    if operator::handles(op) {
+        return operator::call(pool, &active_run()?, op, input).await;
+    }
     if crate::browser::model::handles(op) || crate::companion::model::handles(op) {
         let who = active_run()?;
         let id = active_receipt()?;
@@ -737,6 +742,7 @@ pub async fn call(
 pub(crate) fn run_only(operation: &str) -> bool {
     if runtime::workspace::is_tool(operation)
         || record_delete::OPS.iter().any(|tool| tool.name == operation)
+        || operator::handles(operation)
         || crate::browser::model::handles(operation)
         || operations::handles(operation)
         || crate::companion::model::handles(operation)

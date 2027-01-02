@@ -25,6 +25,7 @@ pub(super) fn jobs(operation: &str, value: &Value) -> Option<Vec<Uuid>> {
         }
         "ops_applications_request"
         | "ops_jobs_run"
+        | "ops_updates_prepare"
         | "ops_updates_request"
         | "ops_updates_check" => vec![value["id"].as_str()?.parse().ok()?],
         _ => return None,
